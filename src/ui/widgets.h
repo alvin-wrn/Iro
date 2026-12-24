@@ -22,9 +22,10 @@ bool segments(u32 id, Rect r, const char *const *labels, int n, int *v, u32 off)
 /* A row that can be chosen, with an optional second line. */
 bool choice_row(u32 id, Rect r, const char *label, const char *detail, bool on);
 
-/* A value in one row: the name and the number are over the bar itself. Dragging
-   sets it, a double click lets it be typed. curve > 1 gives more room to small
-   values. */
+/* A value in one row: the name and the number are over the bar itself. The left
+   button puts it where the mouse is; the right one moves it from where it was,
+   ten times slower with Shift. A click on the number, or two anywhere, lets it be
+   typed. curve > 1 gives more room to small values. */
 bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, double curve, const char *unit);
 
 /* The name at the left and the control at the right. */
@@ -36,6 +37,8 @@ bool dropdown(u32 id, Rect r, const char *const *names, int n, const u8 *groups,
 /* True when the text was accepted: Enter, or leaving the field. */
 bool text_field(u32 id, Rect r, char *buf, size_t cap, Align align);
 void text_field_begin(u32 id, const char *s);           /* as if it had been clicked */
+/* What is searched for: buf follows each key. True when it changed. */
+bool search_field(u32 id, Rect r, char *buf, size_t cap, const char *hint);
 bool text_field_open(u32 id);                           /* it is being typed in */
 bool number_field(u32 id, Rect r, double *v, double lo, double hi, int decimals, const char *unit);
 

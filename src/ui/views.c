@@ -12,6 +12,7 @@ typedef struct {
     CmdVec list[2];
     int cur;
     bool dirty, live;
+    float margin;
     double wake;
 } View;
 
@@ -67,8 +68,11 @@ void ui_view(u32 id, Rect r, ViewFn fn, void *user)
     v->fn = fn;
     v->user = user;
     v->live = true;
+    v->margin = 0;
     vec_push(&order, v);
 }
+
+void ui_view_shadow(float margin) { order.v[order.n - 1]->margin = margin; }
 
 void ui_dirty(u32 id)
 {
@@ -178,7 +182,7 @@ static void place(void)
     hover_view = 0;
     if (in.inside || active)
         for (int i = order.n - 1; i >= 0 && !hover_view; i--)
-            if (order.v[i]->id != TIP_VIEW && rect_has(order.v[i]->r, in.x, in.y)) hover_view = order.v[i]->id;
+            if (order.v[i]->id != TIP_VIEW && rect_has(rect_inset(order.v[i]->r, order.v[i]->margin), in.x, in.y)) hover_view = order.v[i]->id;
     if (active_view) hover_view = active_view;
 }
 
@@ -272,7 +276,7 @@ void ui_mouse_move(float x, float y)
     touch_hover();
     if (active_view) return;
     for (int i = order.n - 1; i >= 0; i--)
-        if (order.v[i]->id != TIP_VIEW && rect_has(order.v[i]->r, x, y)) { ui_dirty(order.v[i]->id); return; }
+        if (order.v[i]->id != TIP_VIEW && rect_has(rect_inset(order.v[i]->r, order.v[i]->margin), x, y)) { ui_dirty(order.v[i]->id); return; }
 }
 
 void ui_mouse_leave(void)
@@ -360,6 +364,7 @@ void ui_tip(u32 id, Rect r, const char *text)
 }
 
 u32 ui_active(void) { return active; }
+void ui_grab(u32 id) { active = id; active_view = running->id; }
 void ui_release(void) { active = active_view = 0; }
 u32 ui_focus(void) { return focus; }
 void ui_set_focus(u32 id) { focus = id; ui_dirty_all(); }

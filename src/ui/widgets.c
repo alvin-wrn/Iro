@@ -91,6 +91,8 @@ bool choice_row(u32 id, Rect r, const char *label, const char *detail, bool on)
 bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, double curve, const char *unit)
 {
     static double first;                /* what it was before the first click of two */
+    static float from, last;            /* where the drag began, and where along the bar it goes */
+    static bool on_number;
     double before = *v;
     u32 typing = id ^ 0x5F1Du;
     r.y1 = fmin2(r.y1, r.y0 + dp(ROW_H));
@@ -109,13 +111,33 @@ bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, 
         return true;
     }
     Act a = ui_act(id, r);
+    bool pulled = false;
+    if (a.hot && in.pressed[MOUSE_RIGHT] && !ui_active()) {
+        ui_grab(id);
+        from = in.x;
+        last = (float)pow((*v - lo) / (hi - lo), 1 / curve);
+    }
+    if (ui_active() == id && in.down[MOUSE_RIGHT] && !in.down[MOUSE_LEFT]) {
+        pulled = true;
+        if (in.x != from) {
+            last = fclamp(last + (in.x - from) / fmax2(1, rect_w(r)) * (in.shift ? .1f : 1), 0, 1);
+            from = in.x;
+            *v = lo + (hi - lo) * pow(last, curve);
+            if (whole) *v = floor(*v + .5);
+            snprintf(s, sizeof s, whole ? "%.0f%s" : "%.2f%s", *v, unit);
+        }
+    }
+    float number = r.x1 - text_dp(FONT_REGULAR, TEXT_SMALL, s) - dp(12);
+    if (a.pressed) { on_number = in.x >= number; from = in.x; }
+    if (on_number && a.held && fabsf(in.x - from) > dp(3)) on_number = false;
+    if (a.hot && in.x >= number && !ui_active()) ui_set_cursor(CURSOR_TEXT);
     if (a.pressed && !a.twice) first = *v;
-    if (a.pressed && a.twice) {
-        *v = first;
+    if ((a.pressed && a.twice) || (a.clicked && on_number)) {
+        if (a.twice) *v = first;
         snprintf(s, sizeof s, whole ? "%.0f" : "%.2f", *v);
         ui_release();
         text_field_begin(typing, s);
-    } else if (a.held) {
+    } else if (a.held && !on_number) {
         double t = fclamp((in.x - r.x0) / fmax2(1, rect_w(r) - 1), 0, 1);
         *v = lo + (hi - lo) * pow(t, curve);
         if (whole) *v = floor(*v + .5);
@@ -126,8 +148,8 @@ bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, 
         *v = n < lo ? lo : n > hi ? hi : n;
         in.wheel = 0;
     }
-    float t = (float)pow((*v - lo) / (hi - lo), 1 / curve), x = floorf(r.x0 + rect_w(r) * fclamp(t, 0, 1) + .5f);
-    bool lit = a.hot || a.held;
+    float t = (float)pow(fmax(0, (*v - lo) / (hi - lo)), 1 / curve), x = floorf(r.x0 + rect_w(r) * fclamp(t, 0, 1) + .5f);
+    bool lit = a.hot || a.held || pulled;
     draw_rect(r, ROUND, lit ? theme.hover : theme.raised);
     if (x > r.x0) {
         clip_push((Rect){ r.x0, r.y0, x, r.y1 });
@@ -166,7 +188,7 @@ bool dropdown(u32 id, Rect r, const char *const *names, int n, const u8 *groups,
     draw_icon(cut_right(&t, dp(20)), "chevron", 12, theme.muted);
     t.x0 += dp(7);
     draw_text(t, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.text, *v >= 0 && *v < n ? names[*v] : "");
-    if (a.clicked) {
+    if (a.pressed) {                    /* with the press, not the release: it is seen sooner */
         MenuItem *m = mem_alloc((size_t)n * sizeof *m);
         for (int i = 0; i < n; i++) {
             str_copy(m[i].label, sizeof m[i].label, names[i]);

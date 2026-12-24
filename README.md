@@ -10,10 +10,13 @@ Iro is young, and still being built from the ground up.
 
 ## What it does
 
-- **Projects with several canvases**, each with its size, layers and guides. Sizes for screen, print, social media, film, photography, comics and icons, or by proportion, in pixels, millimeters, centimeters, inches, points or picas.
+- **Projects with several canvases**, each with its size, layers and guides. Sizes for screen, print, social media, film, photography, comics and icons, or by proportion, in pixels, millimeters, centimeters, inches, points or picas, with square pixels or not. The templates can be searched, edited, cloned and marked as favorites, and you can add your own.
+- **A home** with your recent projects, when none is open.
+- **Three ways to keep the files of a project**: linked from where they are, copied into the folder of the project, or all inside a single `.irop`, which is a ZIP.
+- **Transform** a layer or a canvas: flip, turn by any angle and scale.
 - **Color modes**: RGB, HSB, CMYK, grayscale and bitmap. The screen shows what each one can give.
 - **Layers** with blend modes, opacity, locking of the layer or of its transparency, merging and flattening.
-- **Rulers, guides and a magnet** whose reach and force can be set.
+- **Rulers, guides and a magnet** whose reach and force can be set, and a **grid** with the thirds, the golden section and spiral, diagonals and safe areas over it.
 - **Saves** its own [project file](docs/project-format.md) and **exports** PNG, JPEG, TIFF and BMP, with the color profile inside: sRGB, Display P3, Adobe RGB compatible, CMYK, gray or bitmap.
 - **A workspace of your own.** Panels can be docked at any side, grouped in tabs, or left floating.
 - **Tools**: move, brush, eraser, eyedropper, hand and zoom, and undo for everything.
@@ -23,7 +26,7 @@ Iro is young, and still being built from the ground up.
 - **Draws with what suits best**: dedicated graphics card, integrated graphics card or processor. In automatic mode it looks at the hardware and at the power supply; you can choose by hand at any time, without restarting.
 - **Add-ons**: languages, themes and extensions, installed from inside the program.
 
-What it does not do yet: open images of other formats, selections, transforming, text, pen pressure.
+What it does not do yet: open images of other formats, placing pictures, selections, text, pen pressure.
 
 The CMYK of Iro is a model of its own for two kinds of printing, not the measured profile of a press. Ask your printer how they want the file.
 

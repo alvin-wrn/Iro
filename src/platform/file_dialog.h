@@ -7,7 +7,7 @@
 typedef struct { const char *name, *pattern; } FileKind;        /* "PNG", "*.png" */
 
 typedef struct {
-    bool save;
+    bool save, folders;                 /* folders: one of them is chosen, not a file */
     void *owner;                        /* the window that waits */
     const char *title;
     FileKind kind[8];

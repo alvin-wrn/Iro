@@ -16,7 +16,7 @@ typedef struct {
     bool cmyk;                  /* 0 is no ink */
     int stride;                 /* bytes in a row */
     int quality;
-    double dpi;
+    double dpi, dpi_x;                  /* of the rows, and of the columns: not the same when pixels are not square */
     StrBuf icc;                 /* or empty */
     const char *icc_name;
     u32 at4;                    /* not 0: goes in the fourth byte of the file at the end */

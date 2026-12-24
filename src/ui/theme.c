@@ -2,9 +2,9 @@
 #include "core/json.h"
 
 #define IRO_DARK {                                                                          \
-    .window = 0xFF161616, .surface = 0xFF212121, .raised = 0xFF2D2D2D, .hover = 0xFF383838, \
-    .press = 0xFF454545, .text = 0xFFDCDCDC, .muted = 0xFF949494, .accent = 0xFFD9C6B0,     \
-    .on_accent = 0xFF1A1A1A, .popup = 0xFF292929, .pasteboard = 0xFF1A1A1A,                 \
+    .window = 0xFF1A1A1A, .surface = 0xFF242424, .raised = 0xFF303030, .hover = 0xFF3B3B3B, \
+    .press = 0xFF484848, .text = 0xFFDCDCDC, .muted = 0xFF949494, .accent = 0xFFD9C6B0,     \
+    .on_accent = 0xFF1A1A1A, .popup = 0xFF2C2C2C, .pasteboard = 0xFF1A1A1A,                 \
     .checker_a = 0xFF3C3C3C, .checker_b = 0xFF303030, .danger = 0xFFDC6E62, .shadow = 0x99000000 }
 
 Theme theme = IRO_DARK;

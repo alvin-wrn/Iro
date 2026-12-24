@@ -1,6 +1,9 @@
 #include "files/project_file.h"
 #include "core/deflate.h"
 #include "core/json.h"
+#include "doc/compose.h"
+#include "files/resources.h"
+#include "files/zip.h"
 #include "jobs/jobs.h"
 #include "platform/fs.h"
 
@@ -33,7 +36,35 @@ static void put_together(const u8 *in, u32 *px)
         }
 }
 
+const char *project_ext(Media m) { return m == MEDIA_PACK ? "irop" : "iro"; }
+
+#define INNER "project.iro"             /* its name in the archive of a self-contained one */
+
 /* ---- saving ---- */
+
+/* The project by itself, or as one entry of an archive; places count from its beginning. */
+typedef struct { FsOut *f; ZipOut *z; u64 base; } Out;
+static void add(Out *o, const void *data, size_t n) { if (o->z) zip_add(o->z, data, n); else fs_out_add(o->f, data, n); }
+static u64 at(const Out *o) { return fs_out_at(o->f) - o->base; }
+
+static void preview(Out *o, const Project *p, JsonOut *w)
+{
+    const Canvas *c = p->canvas.v[p->active];
+    double cw = c->w * p->aspect, k = PREVIEW / fmax(cw, c->h);
+    int pw = iclamp((int)(cw * fmin(k, 1) + .5), 1, PREVIEW), ph = iclamp((int)(c->h * fmin(k, 1) + .5), 1, PREVIEW);
+    size_t n = (size_t)pw * (size_t)ph * 4;
+    u32 *px = mem_alloc(n);
+    StrBuf b = { 0 };
+    compose_preview(c, pw, ph, px, p->mode, p->print);
+    deflate_piece(&b, px, n, true);
+    jw_begin(w, "preview", '[');
+    double v[] = { pw, ph, (double)at(o), (double)b.n };
+    for (int i = 0; i < 4; i++) jw_num(w, NULL, v[i]);
+    jw_end(w, ']');
+    add(o, b.s, b.n);
+    sb_free(&b);
+    mem_free(px);
+}
 
 typedef struct { const Block *b; Entry e; StrBuf out; } Piece;
 
@@ -96,15 +127,13 @@ static void index_canvas(JsonOut *w, const Canvas *c, int *first, const int *cou
     jw_end(w, '}');
 }
 
-bool project_save(const Project *p, const char *path)
+static void write(const Project *p, Out *f, char (*rel)[520])
 {
-    FsOut *f = fs_out_open(path);
-    if (!f) return false;
     VEC(Entry) table = { 0 };
     VEC(int) counts = { 0 };
     int batch = jobs_workers() * 4 + 4, n = 0;
     Piece *piece = mem_alloc((size_t)batch * sizeof *piece);
-    fs_out_add(f, HEAD, 8);
+    add(f, HEAD, 8);
     for (int ci = 0; ci < p->canvas.n; ci++)
         for (int li = 0; li < p->canvas.v[ci]->layer.n; li++) {
             const Store *s = p->canvas.v[ci]->layer.v[li].store;
@@ -118,8 +147,8 @@ bool project_save(const Project *p, const char *path)
                 if (n < batch && !(end && n)) continue;
                 jobs_for(n, pack, piece);
                 for (int k = 0; k < n; k++) {
-                    piece[k].e.at = fs_out_at(f);
-                    fs_out_add(f, piece[k].out.s, piece[k].out.n);
+                    piece[k].e.at = at(f);
+                    add(f, piece[k].out.s, piece[k].out.n);
                     vec_push(&table, piece[k].e);
                     sb_free(&piece[k].out);
                 }
@@ -135,22 +164,64 @@ bool project_save(const Project *p, const char *path)
     jw_str(&w, "print", print_ids[p->print]);
     jw_num(&w, "dpi", p->dpi);
     jw_str(&w, "unit", unit_names[p->unit]);
+    jw_num(&w, "pixelAspect", p->aspect);
+    jw_str(&w, "media", media_ids[p->media]);
+    preview(f, p, &w);
+    if (p->res.n) {
+        jw_begin(&w, "resources", '[');
+        for (int i = 0; i < p->res.n; i++) {
+            jw_begin(&w, NULL, '{');
+            jw_str(&w, "name", p->res.v[i].name);
+            jw_str(&w, "path", rel[i]);
+            jw_end(&w, '}');
+        }
+        jw_end(&w, ']');
+    }
     jw_num(&w, "activeCanvas", p->active);
     jw_begin(&w, "canvases", '[');
     for (int i = 0; i < p->canvas.n; i++) { index_canvas(&w, p->canvas.v[i], &first, counts.v + k); k += p->canvas.v[i]->layer.n; }
     jw_end(&w, ']');
     jw_end(&w, '}');
-    Tail t = { .table = fs_out_at(f), .entries = (u32)table.n, .index_size = (u32)w.sb.n, .index_crc = crc32_add(0, w.sb.s, w.sb.n), .version = VERSION };
-    fs_out_add(f, table.v, (size_t)table.n * sizeof(Entry));
-    t.index = fs_out_at(f);
-    fs_out_add(f, w.sb.s, w.sb.n);
+    Tail t = { .table = at(f), .entries = (u32)table.n, .index_size = (u32)w.sb.n, .index_crc = crc32_add(0, w.sb.s, w.sb.n), .version = VERSION };
+    add(f, table.v, (size_t)table.n * sizeof(Entry));
+    t.index = at(f);
+    add(f, w.sb.s, w.sb.n);
     memcpy(t.mark, TAIL, 8);
-    fs_out_add(f, &t, sizeof t);
+    add(f, &t, sizeof t);
     sb_free(&w.sb);
     vec_free(&table);
     vec_free(&counts);
     mem_free(piece);
-    return fs_out_close(f, true);
+}
+
+bool project_save(const Project *p, const char *path, int *missing)
+{
+    MovedVec moved = { 0 };
+    FsOut *f = fs_out_open(path);
+    if (!f) return false;
+    char (*rel)[520] = mem_alloc((size_t)(p->res.n + 1) * sizeof *rel);
+    ZipOut z = { .f = f };
+    Out o = { .f = f, .z = p->media == MEDIA_PACK ? &z : NULL };
+    *missing = 0;
+    if (o.z) {
+        *missing = resources_to_zip(p, &z, path, rel, &moved);
+        zip_begin(&z, INNER);
+        o.base = fs_out_at(f);
+    } else if (p->media == MEDIA_FOLDER) {
+        char folder[1024];
+        str_copy(folder, sizeof folder, path);
+        char *cut = strrchr(folder, '\\');
+        if (cut) *cut = 0;
+        *missing = resources_to_folder(p, folder, rel, &moved);
+    } else
+        for (int i = 0; i < p->res.n; i++) { resource_where(p, &p->res.v[i], rel[i], sizeof rel[i]); *missing += !resource_exists(p, &p->res.v[i]); }
+    write(p, &o, rel);
+    bool ok = true;
+    if (o.z) { zip_end(&z); ok = zip_close(&z); }
+    ok = fs_out_close(f, ok);
+    if (ok) resources_moved(&moved); else vec_free(&moved);
+    mem_free(rel);
+    return ok;
 }
 
 /* ---- opening ---- */
@@ -229,32 +300,110 @@ static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l,
     return NULL;
 }
 
+/* The part of the file that is the project itself. */
+static bool project_part(const FsMap *file, FsMap *m)
+{
+    *m = *file;
+    if (m->n < 4 || memcmp(m->p, "PK\3\4", 4)) return true;
+    ZipList list = { 0 };
+    const u8 *p = NULL;
+    if (zip_list(file, &list))
+        for (int i = 0; i < list.n; i++)
+            if (!strcmp(list.v[i].name, INNER) && !list.v[i].deflated && (p = zip_data(file, &list.v[i])) != NULL) { *m = (FsMap){ p, list.v[i].size }; break; }
+    vec_free(&list);
+    return p != NULL;
+}
+
+static bool read_tail(const FsMap *m, Tail *t, const char **why)
+{
+    *why = "file.error.broken";
+    if (m->n < 8 + sizeof *t || memcmp(m->p, HEAD, 8)) return false;
+    memcpy(t, m->p + m->n - sizeof *t, sizeof *t);
+    u64 end = m->n - sizeof *t;
+    if (memcmp(t->mark, TAIL, 8)) return false;
+    if (t->version > VERSION) { *why = "file.error.newer"; return false; }
+    return t->index <= end && t->index_size <= end - t->index && t->table <= t->index && t->entries < 1 << 28
+        && (u64)t->entries * sizeof(Entry) <= t->index - t->table && crc32_add(0, m->p + t->index, t->index_size) == t->index_crc;
+}
+
+static void read_resources(const Json *j, Project *p, const char *path, bool zip)
+{
+    char folder[1024], s[2048];
+    str_copy(folder, sizeof folder, path);
+    char *cut = strrchr(folder, '\\');
+    if (cut) *cut = 0;
+    json_each(r, json_get(j, "resources")) {
+        const char *at_ = json_str(r, "path", ""), *name = json_str(r, "name", "");
+        if (!*at_ || !*name || strpbrk(name, "\\/:|")) continue;
+        /* only what stays in its folder is relative */
+        if (!fs_path_is_safe(at_)) str_copy(s, sizeof s, at_);
+        else snprintf(s, sizeof s, zip ? "%s|%s" : "%s\\%s", zip ? path : folder, at_);
+        if (!zip) for (char *c = s; *c; c++) if (*c == '/') *c = '\\';
+        project_add_resource(p, s, name);
+    }
+}
+
 Project *project_load(const char *path, const char **why)
 {
-    FsMap m;
+    FsMap file, m;
     Tail t;
     Project *p = NULL;
     *why = "file.error.read";
-    if (!fs_map(path, &m)) return NULL;
+    if (!fs_map(path, &file)) return NULL;
     *why = "file.error.broken";
-    if (m.n >= 8 + sizeof t && !memcmp(m.p, HEAD, 8)) {
-        memcpy(&t, m.p + m.n - sizeof t, sizeof t);
-        u64 end = m.n - sizeof t;
-        if (t.version > VERSION && !memcmp(t.mark, TAIL, 8)) *why = "file.error.newer";
-        else if (!memcmp(t.mark, TAIL, 8) && t.index <= end && t.index_size <= end - t.index && t.table <= t.index && t.entries < 1 << 28
-                 && (u64)t.entries * sizeof(Entry) <= t.index - t.table && crc32_add(0, m.p + t.index, t.index_size) == t.index_crc) {
-            JsonDoc d;
-            Load l = { &m, mem_alloc((t.entries + 1) * sizeof(Want)), 0 };
-            int n = 0;
-            if (json_parse(&d, (const char *)m.p + t.index, t.index_size)) {
-                p = read_index(d.root, m.p + t.table, t.entries, &l, &n);
-                json_free(&d);
+    if (project_part(&file, &m) && read_tail(&m, &t, why)) {
+        JsonDoc d;
+        Load l = { &m, mem_alloc((t.entries + 1) * sizeof(Want)), 0 };
+        int n = 0;
+        if (json_parse(&d, (const char *)m.p + t.index, t.index_size)) {
+            p = read_index(d.root, m.p + t.table, t.entries, &l, &n);
+            if (p) {
+                double a = json_num(d.root, "pixelAspect", 1);
+                p->aspect = a >= .1 && a <= 10 ? a : 1;
+                for (int i = 0; i < MEDIA_COUNT; i++) if (!strcmp(json_str(d.root, "media", ""), media_ids[i])) p->media = (Media)i;
+                read_resources(d.root, p, path, m.p != file.p);
             }
-            if (p) jobs_for(n, unpack, &l);
-            if (p && l.bad) { project_free(p); p = NULL; }
-            mem_free(l.v);
+            json_free(&d);
         }
+        if (p) jobs_for(n, unpack, &l);
+        if (p && l.bad) { project_free(p); p = NULL; }
+        mem_free(l.v);
     }
-    fs_unmap(&m);
+    fs_unmap(&file);
     return p;
+}
+
+bool project_peek(const char *path, Peek *o)
+{
+    FsMap file, m;
+    Tail t;
+    JsonDoc d;
+    const char *why;
+    memset(o, 0, sizeof *o);
+    if (!fs_map(path, &file)) return false;
+    bool ok = project_part(&file, &m) && read_tail(&m, &t, &why) && json_parse(&d, (const char *)m.p + t.index, t.index_size);
+    if (ok) {
+        const Json *j = d.root, *list = json_get(j, "canvases"), *c = list ? list->child : NULL;
+        int active = (int)json_num(j, "activeCanvas", 0);
+        o->canvases = list ? list->count : 0;
+        while (c && c->next && active-- > 0) c = c->next;
+        o->w = number(c, "width", 1, CANVAS_MOST, 1);
+        o->h = number(c, "height", 1, CANVAS_MOST, 1);
+        o->aspect = fmin(10, fmax(.1, json_num(j, "pixelAspect", 1)));
+        for (int i = 0; i < CM_COUNT; i++) if (!strcmp(json_str(j, "mode", ""), color_mode_ids[i])) o->mode = (ColorMode)i;
+        str_copy(o->name, sizeof o->name, json_str(j, "name", ""));
+        double v[4] = { 0 };
+        int n = 0;
+        json_each(k, json_get(j, "preview")) if (n < 4) v[n++] = k->num;
+        if (v[0] >= 1 && v[1] >= 1 && v[0] <= PREVIEW && v[1] <= PREVIEW && v[2] >= 0 && v[3] > 0 && v[2] + v[3] <= (double)m.n) {
+            size_t size = (size_t)v[0] * (size_t)v[1] * 4;
+            o->px = mem_alloc(size);
+            o->pw = (int)v[0];
+            o->ph = (int)v[1];
+            if (!inflate_exact((u8 *)o->px, size, m.p + (u64)v[2], (size_t)v[3])) { mem_free(o->px); o->px = NULL; }
+        }
+        json_free(&d);
+    }
+    fs_unmap(&file);
+    return ok;
 }

@@ -59,11 +59,11 @@ void picture_draw(const Canvas *c)
     if (c->paper) draw_rect(page, 0, c->paper); else draw_checker(page, dp(8));
     clip_push(page);
     Rect see = rect_and(page, v->box);
-    float step = TILE * v->zoom;
+    float step = TILE * v->zoom, wide = step * v->ax;
     int x0 = 0, x1 = -1, y0 = 0, y1 = -1;
     if (!rect_empty(see)) {
-        x0 = imax(0, (int)floorf((see.x0 - page.x0) / step));
-        x1 = imin(c->tw - 1, (int)floorf((see.x1 - page.x0) / step));
+        x0 = imax(0, (int)floorf((see.x0 - page.x0) / wide));
+        x1 = imin(c->tw - 1, (int)floorf((see.x1 - page.x0) / wide));
         y0 = imax(0, (int)floorf((see.y0 - page.y0) / step));
         y1 = imin(c->th - 1, (int)floorf((see.y1 - page.y0) / step));
     }
@@ -82,12 +82,12 @@ void picture_draw(const Canvas *c)
         ask |= t->rev != t->made;
         late |= !refresh(t, s);
         /* whole pixels, shared by neighbours, so that no seam shows */
-        Rect r = { floorf(page.x0 + (float)x * step + .5f), floorf(page.y0 + (float)y * step + .5f),
-                   floorf(page.x0 + (float)(x + 1) * step + .5f), floorf(page.y0 + (float)(y + 1) * step + .5f) };
+        Rect r = { floorf(page.x0 + (float)x * wide + .5f), floorf(page.y0 + (float)y * step + .5f),
+                   floorf(page.x0 + (float)(x + 1) * wide + .5f), floorf(page.y0 + (float)(y + 1) * step + .5f) };
         /* and each pixel is taken from where it really falls: all at the same scale */
-        float ex = page.x0 + (float)x * step, ey = page.y0 + (float)y * step;
-        Rect uv = { (r.x0 - ex) / step, (r.y0 - ey) / step, (r.x1 - ex) / step, (r.y1 - ey) / step };
-        if (s->tex) draw_image(r, uv, s->tex, (u32)s->rev, v->zoom >= 1);
+        float ex = page.x0 + (float)x * wide, ey = page.y0 + (float)y * step;
+        Rect uv = { (r.x0 - ex) / wide, (r.y0 - ey) / step, (r.x1 - ex) / wide, (r.y1 - ey) / step };
+        if (s->tex) draw_image(r, uv, s->tex, (u32)s->rev, v->zoom >= (v->ax == 1 ? 1 : 2));
     }
     clip_pop();
     if (ask) paint_show();

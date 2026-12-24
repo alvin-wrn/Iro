@@ -21,6 +21,8 @@ const char *config_addons(void)
     return s;
 }
 
+void config_file(const char *name, char *out, size_t cap) { snprintf(out, cap, "%s\\%s", folder, name); }
+
 static void path(StrBuf *b) { sb_printf(b, "%s/config.json", folder); }
 
 void config_load(const char *dir)

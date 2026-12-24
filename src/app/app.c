@@ -2,6 +2,7 @@
 #include "app/commands.h"
 #include "app/config.h"
 #include "app/files.h"
+#include "app/library.h"
 #include "canvas/view.h"
 #include "core/str.h"
 #include "doc/paint.h"
@@ -37,11 +38,14 @@ static void layout(void)
     }
     Rect status = cut_bottom(&r, dp(STATUS_H));
     r = (Rect){ r.x0 + dp(3), r.y0, r.x1 - dp(3), r.y1 };
-    dock_layout(r);
-    if (dock_empty()) welcome_layout(r);
+    if (!project_current()) home_layout(r);
+    else {
+        dock_layout(r);
+        if (dock_empty()) welcome_layout(r);
+    }
     titlebar_layout(title, false);
     statusbar_layout(status);
-    dock_overlay();
+    if (project_current()) dock_overlay();
     dialog_layout();
     menu_layout();
 }
@@ -161,7 +165,7 @@ static bool closing(void)
 
 static const WindowEvents events = {
     .resized = resized, .scaled = scaled, .key = key, .key_up = key_up,
-    .power = device_power_changed, .tick = jobs_drain_ui, .closing = closing,
+    .surroundings = device_surroundings_changed, .tick = jobs_drain_ui, .closing = closing,
 };
 
 /* ---- the loop ---- */
@@ -178,11 +182,14 @@ static void loop(void)
         if (hidden) { wait = -1; continue; }
         double now = clock_now(), next = ui_next_event(), frame = 1.0 / window_refresh_rate();
         bool due = ui_pending() || (next >= 0 && next <= 0);
+        double awake = device_keep_awake(now - window_last_input() < 120);
+        if (awake >= 0 && (next < 0 || awake < next)) next = awake;
         if (!due) { wait = next; continue; }
         if (now - last < frame * .9) { wait = fmax(frame - (now - last), 1e-4); continue; }
         last = now;
         ui_frame(true);
         next = ui_next_event();
+        if (awake >= 0 && (next < 0 || awake < next)) next = awake;
         wait = ui_pending() ? 1e-4 : next;
     }
 }
@@ -190,6 +197,7 @@ static void loop(void)
 int app_run(const char *data, const char *project)
 {
     config_load(data);
+    library_load();
     addons_set_folder(config_addons());
     setup = !config.ready;
     tools_register();
@@ -197,6 +205,7 @@ int app_run(const char *data, const char *project)
     panel_layers_register();
     panel_canvases_register();
     panel_guides_register();
+    panel_resources_register();
     panel_tools_register();
     panel_color_register();
     panel_tool_options_register();

@@ -7,7 +7,9 @@
 
 typedef enum {
     /* the project */
-    EDIT_PROJECT,           /* text: name; a: mode; b: print; c: unit; v: dpi */
+    EDIT_PROJECT,           /* text: name; a: mode; b: print; c: unit; v: dpi; d: Media + 1; m[0]: aspect of the pixel; 0 = as it was */
+    EDIT_RESOURCE_ADD,      /* path */
+    EDIT_RESOURCE_DELETE,   /* a: which one; the file stays where it is */
     /* the canvases; `canvas` says which, 0 = the active one */
     EDIT_CANVAS_ADD,        /* made: the canvas, which it takes */
     EDIT_CANVAS_DELETE,
@@ -17,6 +19,7 @@ typedef enum {
     EDIT_CANVAS_ORDER,      /* a: its new place */
     EDIT_CANVAS_SIZE,       /* a, b: size; c, d: where the old corner goes */
     EDIT_CANVAS_PAPER,      /* a: 0xFFRRGGBB, or 0 */
+    EDIT_CANVAS_TURN,       /* a: one of Turn, with everything on it */
     /* the layers of that canvas; `layer` says which, 0 = the active one */
     EDIT_LAYER_ADD,         /* text: name, to which a number is added */
     EDIT_LAYER_DELETE,
@@ -31,6 +34,8 @@ typedef enum {
     EDIT_LAYER_FLATTEN,     /* all that are seen, into one */
     EDIT_LAYER_CLEAR,
     EDIT_LAYER_SHIFT,       /* a, b: from where it was when the gesture began */
+    EDIT_LAYER_TURN,        /* a: one of Turn, around the middle of what it has */
+    EDIT_LAYER_SCALE,       /* m: degrees, and how many times wider and higher; b: smooth; as SHIFT, from the beginning of the gesture */
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where */
@@ -41,8 +46,8 @@ typedef struct {
     EditKind kind;
     u32 canvas, layer;
     int a, b, c, d;
-    double v;
-    char text[96];
+    double v, m[6];
+    char text[96], path[520];
     Canvas *made;
     u32 gesture;            /* those with the same one, not 0, are undone together */
 } Edit;

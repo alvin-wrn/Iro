@@ -75,7 +75,7 @@ void rulers_draw(const Project *p, Rect top, Rect left, Rect corner)
     double k = unit_px(p->unit, p->dpi) * view_now.zoom;
     draw_rect(top, 0, theme.surface);
     draw_rect(left, 0, theme.surface);
-    ruler(top, true, k, p->unit);
+    ruler(top, true, k * view_aspect(), p->unit);
     ruler(left, false, k, p->unit);
     Act a = ui_act(ui_id("unit", 0), corner);
     draw_rect(corner, 0, a.hot ? theme.hover : theme.raised);

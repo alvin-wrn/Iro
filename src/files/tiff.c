@@ -48,7 +48,7 @@ static void tail(Image *im, u64 at, StrBuf *out)
 {
     const Strip *s = im->own;
     StrBuf dir = { 0 }, data = { 0 }, v = { 0 };
-    int n = 0, res = (int)(im->dpi * 100 + .5);
+    int n = 0, res = (int)(im->dpi * 100 + .5), res_x = (int)(im->dpi_x * 100 + .5);
     u32 base = (u32)at;
     if (base & 1) { put8(out, 0); base++; }
 #define ENTRY(tag, type, count, ...) do { v.n = 0; __VA_ARGS__; entry(&dir, &data, base, tag, type, (u32)(count), &v); n++; } while (0)
@@ -61,7 +61,7 @@ static void tail(Image *im, u64 at, StrBuf *out)
     ENTRY(277, T_SHORT, 1, put_le16(&v, (u32)im->channels));
     ENTRY(278, T_LONG, 1, put_le32(&v, BAND));
     ENTRY(279, T_LONG, im->bands, for (int i = 0; i < im->bands; i++) put_le32(&v, s[i].size));
-    ENTRY(282, T_RATIO, 1, put_le32(&v, (u32)res); put_le32(&v, 100));
+    ENTRY(282, T_RATIO, 1, put_le32(&v, (u32)res_x); put_le32(&v, 100));
     ENTRY(283, T_RATIO, 1, put_le32(&v, (u32)res); put_le32(&v, 100));
     ENTRY(296, T_SHORT, 1, put_le16(&v, 2));
     ENTRY(305, T_ASCII, 4, sb_add(&v, "Iro", 4));

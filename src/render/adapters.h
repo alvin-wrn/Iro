@@ -11,4 +11,7 @@ typedef struct { Adapter v[4]; int n; } Adapters;       /* one of each kind at m
 void adapters_find(Adapters *out);                      /* slow: call it from a job */
 const Adapter *adapters_get(const Adapters *a, bool dedicated);
 
+/* The card that feeds the screen the window is on. */
+bool adapters_of_window(HWND w, LUID *out);
+
 #endif

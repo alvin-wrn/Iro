@@ -69,6 +69,15 @@ void draw_hue_ring(float cx, float cy, float radius, float thick)
     emit(CMD_HUE_RING, (Rect){ cx - radius, cy - radius, cx + radius, cy + radius })->radius = thick;
 }
 
+void draw_line(float x0, float y0, float x1, float y1, float thick, u32 color)
+{
+    float m = thick / 2 + 1;
+    Cmd *c = emit(CMD_LINE, (Rect){ fmin2(x0, x1) - m, fmin2(y0, y1) - m, fmax2(x0, x1) + m, fmax2(y0, y1) + m });
+    c->uv = (Rect){ x0, y0, x1, y1 };
+    c->radius = thick;
+    c->color[0] = color;
+}
+
 void draw_checker(Rect r, float cell)
 {
     Cmd *c = emit(CMD_CHECKER, r);

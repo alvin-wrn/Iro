@@ -159,7 +159,7 @@ static void draw(Rect r, void *user)
 {
     (void)user;
     follow_project();
-    if (ui_over(r) && in.released[MOUSE_RIGHT]) command_menu("color", (Rect){ in.x, in.y, in.x, in.y });
+    if (ui_over(r) && in.released[MOUSE_RIGHT] && !ui_active()) command_menu("color", (Rect){ in.x, in.y, in.x, in.y });
     r = rect_inset(r, dp(8));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &scroll);
     float top = c.y0, d = fclamp(rect_w(c), dp(100), dp(150));
@@ -175,5 +175,5 @@ static void draw(Rect r, void *user)
 }
 void panel_color_register(void)
 {
-    panel_add(&(Panel){ .id = "color", .title = "panel.color", .icon = "color", .home = HOME_RIGHT, .size = 256, .draw = draw });
+    panel_add(&(Panel){ .id = "color", .works = true, .title = "panel.color", .icon = "color", .home = HOME_RIGHT, .size = 256, .draw = draw });
 }

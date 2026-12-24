@@ -15,7 +15,8 @@ typedef enum {
     CMD_SHADOW,         /* around a box that is the rect minus a on each side */
     CMD_ARC,            /* radius = thickness, a = start, b = length; clockwise from the top */
     CMD_HUE_RING,       /* radius = thickness */
-    CMD_CHECKER         /* squares of a pixels, in the first two colours */
+    CMD_CHECKER,        /* squares of a pixels, in the first two colours */
+    CMD_LINE            /* from uv.x0, uv.y0 to uv.x1, uv.y1; radius = thickness */
 } CmdKind;
 
 /* Uploaded to the graphics card as it is: 96 bytes, everything 4 bytes wide. */

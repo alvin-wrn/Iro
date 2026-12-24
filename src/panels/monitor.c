@@ -213,7 +213,7 @@ static void threads_card(Rect r, const Sample *s)
 static void iro_card(Rect r, const Sample *s)
 {
     static const char *const modes[] = { "render.auto", "render.dedicated", "render.integrated", "render.cpu" };
-    static const char *const why[] = { "why.chosen", "why.plugged", "why.battery", "why.saver", "why.remote", "why.only", "why.nogpu", "why.failed", "why.starting" };
+    static const char *const why[] = { "why.chosen", "why.plugged", "why.battery", "why.saver", "why.remote", "why.only", "why.nogpu", "why.failed", "why.starting", "why.screen" };
     Power p = power_now();
     UiStats u = ui_stats();
     char v[5][64];

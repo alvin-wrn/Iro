@@ -39,6 +39,7 @@ void ui_set_size(int w, int h);
 Rect ui_window(void);
 /* From the layout function, in order from back to front. */
 void ui_view(u32 id, Rect r, ViewFn fn, void *user);
+void ui_view_shadow(float margin);  /* that much around the last one is only its shadow: the mouse goes through */
 void ui_dirty(u32 id);
 void ui_dirty_all(void);
 void ui_redraw_all(void);           /* the pixels themselves were lost */
@@ -83,6 +84,7 @@ void draw_shadow(Rect box, float radius, float blur);
 void draw_arc(float cx, float cy, float radius, float thickness, float from, float length, u32 color);
 void draw_hue_ring(float cx, float cy, float radius, float thickness);
 void draw_checker(Rect r, float cell);
+void draw_line(float x0, float y0, float x1, float y1, float thickness, u32 color);
 void draw_image(Rect r, Rect uv, u32 tex, u32 rev, bool hard);
 /* On one line, centred in height, cut with "…" when it does not fit. Returns its width. */
 float draw_text(Rect r, Align align, FontKind kind, float size, u32 color, const char *s);
@@ -102,6 +104,7 @@ void ui_set_cursor(Cursor c);
 void ui_tip(u32 id, Rect r, const char *text);
 u32 ui_active(void);
 void ui_release(void);
+void ui_grab(u32 id);                /* it keeps the mouse until every button is up, as with the left one */
 u32 ui_focus(void);
 void ui_set_focus(u32 id);
 void ui_wake_after(double seconds);     /* run this view again then */

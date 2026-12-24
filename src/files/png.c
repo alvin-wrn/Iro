@@ -33,8 +33,8 @@ static void head(Image *im, StrBuf *out)
         chunk(out, "iCCP", b.s, b.n);
     }
     b.n = 0;
-    u32 meter = (u32)(im->dpi / .0254 + .5);
-    put_be32(&b, meter);
+    u32 meter = (u32)(im->dpi / .0254 + .5), meter_x = (u32)(im->dpi_x / .0254 + .5);
+    put_be32(&b, meter_x);
     put_be32(&b, meter);
     put8(&b, 1);
     chunk(out, "pHYs", b.s, b.n);

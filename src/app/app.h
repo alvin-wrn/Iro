@@ -15,6 +15,9 @@ void titlebar_layout(Rect r, bool setup);
 #define TITLE_H 30.f
 void statusbar_layout(Rect r);
 #define STATUS_H 22.f
+/* With no project open, instead of the workspace. */
+void home_layout(Rect r);
+void template_shape(Rect r, double w, double h, u32 color);     /* a page of those proportions, in the middle of r */
 void welcome_layout(Rect r);            /* the workspace with nothing open */
 void setup_layout(Rect r);              /* the first window */
 void setup_start(void);
@@ -25,10 +28,12 @@ void commands_register(void);
 void notice_say(const char *text, bool bad);
 
 void project_dialog_new(void);
+void project_dialog_from(const char *template_id);
 void project_dialog_edit(void);
 void canvas_dialog_add(void);
 void canvas_dialog_size(void);
 void export_dialog(void);
+void transform_dialog(void);
 
 void monitor_sampled(void);             /* panels/monitor.c */
 

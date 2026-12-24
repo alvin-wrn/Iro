@@ -22,6 +22,7 @@ typedef struct {
     void (*up)(const ToolEvent *e, void *user);
     float (*options)(Rect r, void *user);               /* returns the height it used */
     float (*size)(void *user);  /* diameter of the circle at the pointer; NULL = none */
+    void (*resize)(void *user, float size);             /* Alt and the wheel; NULL = it has no size */
     void *user;
     const void *owner;
 } Tool;

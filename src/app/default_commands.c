@@ -7,6 +7,7 @@
 #include "core/str.h"
 #include "doc/edit.h"
 #include "doc/paint.h"
+#include "doc/transform.h"
 #include "dock/dock.h"
 #include "i18n/lang.h"
 #include "panels/panel.h"
@@ -56,6 +57,10 @@ ACT(layer_show, turn(EDIT_LAYER_HIDDEN, layer()->hidden))
 ACT(layer_lock, turn(EDIT_LAYER_LOCKED, layer()->locked))
 ACT(layer_alpha, turn(EDIT_LAYER_KEEP_ALPHA, layer()->keep_alpha))
 
+static void turn_layer(void *t) { edit_do((Edit){ .kind = EDIT_LAYER_TURN, .a = (int)(intptr_t)t }); }
+static void turn_canvas(void *t) { edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = (int)(intptr_t)t }); }
+ACT(transform, transform_dialog())
+
 ACT(zoom_in, view_zoom_center(1.5f))
 ACT(zoom_out, view_zoom_center(1 / 1.5f))
 ACT(fit, view_fit())
@@ -64,6 +69,12 @@ ACT(rulers, flip(&assist.rulers))
 ACT(guides, flip(&assist.guides))
 ACT(snap, flip(&assist.snap))
 ACT(guides_lock, flip(&assist.locked))
+ACT(grid, flip(&assist.grid))
+ACT(aspect, flip(&assist.aspect))
+ACT(grid_settings, dock_open("guides"))
+ACT(overlay_turn, assist.overlay_turn = (assist.overlay_turn + 1) % 4; ui_dirty_all())
+static void overlay(void *i) { flip(&assist.overlay[(intptr_t)i]); }
+static bool has_overlay(void *i) { return assist.overlay[(intptr_t)i]; }
 ACT(guides_clear, edit(EDIT_GUIDE_CLEAR, ""))
 
 ACT(reset, dock_default())
@@ -84,9 +95,14 @@ ASK(has_rulers, assist.rulers)
 ASK(has_guides, assist.guides)
 ASK(has_snap, assist.snap)
 ASK(has_lock, assist.locked)
+ASK(has_grid, assist.grid)
+ASK(has_aspect, assist.aspect)
+ASK(not_square, project_current() && project_current()->aspect != 1)
+ASK(can_turn, assist.overlay[OVER_SPIRAL] || assist.overlay[OVER_TRIANGLES])
 ASK(any_guide, project_canvas() && project_canvas()->guide.n > 0)
 ASK(tab_floats, dock_is_floating(dock_context()))
 static bool panel_open(void *id) { return dock_is_open(id); }
+static bool panel_can(void *id) { const Panel *p = panel_find(id); return project_current() || (p && !p->works); }
 
 void commands_register(void)
 {
@@ -103,11 +119,13 @@ void commands_register(void)
 
         { .id = "edit.undo", .label = "edit.undo", .icon = "undo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .run = undo, .enabled = can_undo },
         { .id = "edit.redo", .label = "edit.redo", .icon = "redo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .shift = true, .run = redo, .enabled = can_redo },
-        { .id = "edit.swap", .label = "color.swap", .icon = "swap", .menu = "edit color", .group = 1, .key = 'X', .run = swap },
+        { .id = "edit.transform", .label = "transform", .icon = "transform", .menu = "edit layer canvas", .group = 1, .sub = "transform", .enabled = has },
+        { .id = "edit.swap", .label = "color.swap", .icon = "swap", .menu = "edit color", .group = 2, .key = 'X', .run = swap },
 
         { .id = "image.add", .label = "image.add", .icon = "new", .menu = "image", .group = 0, .run = canvas_add, .enabled = has },
         { .id = "image.copy", .label = "image.copy", .icon = "copy", .menu = "image", .group = 0, .run = canvas_copy_, .enabled = has },
         { .id = "image.size", .label = "image.size", .icon = "resize-canvas", .menu = "image", .group = 1, .run = canvas_size, .enabled = has },
+        { .id = "image.turn", .label = "image.turn", .icon = "rotate-right", .menu = "image", .group = 1, .sub = "image.turn", .enabled = has },
         { .id = "image.delete", .label = "image.delete", .icon = "trash", .menu = "image", .group = 2, .run = canvas_delete, .enabled = several },
 
         { .id = "layer.add", .label = "layer.add", .icon = "plus", .menu = "layer", .group = 0, .key = 'N', .ctrl = true, .shift = true, .run = layer_add, .enabled = has },
@@ -127,14 +145,36 @@ void commands_register(void)
         { .id = "view.rulers", .label = "view.rulers", .icon = "ruler", .menu = "view canvas", .group = 2, .key = 'R', .ctrl = true, .run = rulers, .checked = has_rulers },
         { .id = "view.guides", .label = "view.guides", .icon = "guide", .menu = "view canvas", .group = 2, .key = 'H', .ctrl = true, .run = guides, .checked = has_guides },
         { .id = "view.snap", .label = "view.snap", .icon = "magnet", .menu = "view canvas", .group = 2, .key = 'M', .ctrl = true, .run = snap, .checked = has_snap },
-        { .id = "guides.lock", .label = "guides.lock", .icon = "lock", .menu = "view", .group = 3, .run = guides_lock, .checked = has_lock },
-        { .id = "guides.clear", .label = "guides.clear", .icon = "clear", .menu = "view", .group = 3, .run = guides_clear, .enabled = any_guide },
+        { .id = "view.grid", .label = "view.grid", .icon = "grid", .menu = "view canvas", .group = 3, .key = 'R', .ctrl = true, .shift = true, .run = grid, .checked = has_grid },
+        { .id = "view.compose", .label = "view.compose", .icon = "compose", .menu = "view canvas", .group = 3, .sub = "compose" },
+        { .id = "view.aspect", .label = "view.aspect", .icon = "pixel", .menu = "view", .group = 3, .run = aspect, .enabled = not_square, .checked = has_aspect },
+        { .id = "view.grid.settings", .label = "view.grid.settings", .icon = "sliders", .menu = "view compose", .group = 5, .run = grid_settings, .enabled = has },
+        { .id = "compose.turn", .label = "compose.turn", .icon = "rotate-right", .menu = "compose", .group = 1, .run = overlay_turn, .enabled = can_turn },
+        { .id = "guides.lock", .label = "guides.lock", .icon = "lock", .menu = "view", .group = 4, .run = guides_lock, .checked = has_lock },
+        { .id = "guides.clear", .label = "guides.clear", .icon = "clear", .menu = "view", .group = 4, .run = guides_clear, .enabled = any_guide },
 
         { .id = "window.reset", .label = "window.reset", .icon = "layout", .menu = "window", .group = 1, .run = reset },
         { .id = "tab.float", .label = "tab.float", .icon = "float", .menu = "tab", .group = 0, .run = float_tab, .checked = tab_floats },
         { .id = "tab.close", .label = "tab.close", .icon = "close", .menu = "tab", .group = 1, .run = close_tab },
     };
     for (int i = 0; i < COUNT(all); i++) command_add(&all[i]);
+    static const struct { const char *name, *icon; } turns[TURN_COUNT] = { { "turn.flip.h", "flip-h" }, { "turn.flip.v", "flip-v" }, { "turn.right", "rotate-right" }, { "turn.left", "rotate-left" }, { "turn.half", "rotate-half" } };
+    for (int k = 0; k < 2; k++)
+        for (int i = 0; i < TURN_COUNT; i++) {
+            Command c = { .group = i > 1, .run = k ? turn_canvas : turn_layer, .enabled = has, .user = (void *)(intptr_t)i };
+            snprintf(c.id, sizeof c.id, "%s.%s", k ? "image" : "layer", turns[i].name);
+            str_copy(c.label, sizeof c.label, turns[i].name);
+            str_copy(c.icon, sizeof c.icon, turns[i].icon);
+            str_copy(c.menu, sizeof c.menu, k ? "image.turn" : "transform");
+            command_add(&c);
+        }
+    command_add(&(Command){ .id = "layer.transform", .label = "transform.free", .icon = "transform", .menu = "transform", .group = 2, .key = 'T', .ctrl = true, .run = transform, .enabled = has });
+    for (int i = 0; i < OVERLAYS; i++) {
+        Command c = { .menu = "compose", .run = overlay, .checked = has_overlay, .enabled = has, .user = (void *)(intptr_t)i };
+        snprintf(c.id, sizeof c.id, "compose.%s", overlay_ids[i]);
+        str_copy(c.label, sizeof c.label, c.id);
+        command_add(&c);
+    }
     command_add(&(Command){ .id = "edit.redo2", .label = "edit.redo", .key = 'Y', .ctrl = true, .run = redo, .enabled = can_redo });
     /* one entry for each window; those of extensions come with theirs */
     for (int i = 0; i < panel_count(); i++) command_add_panel(panel_at(i));
@@ -142,7 +182,7 @@ void commands_register(void)
 
 void command_add_panel(const Panel *p)
 {
-    Command c = { .menu = "window", .group = 0, .run = toggle_panel, .checked = panel_open, .user = (void *)p->id, .owner = p->owner };
+    Command c = { .menu = "window", .group = 0, .run = toggle_panel, .checked = panel_open, .enabled = panel_can, .user = (void *)p->id, .owner = p->owner };
     snprintf(c.id, sizeof c.id, "w:%.60s", p->id);
     snprintf(c.label, sizeof c.label, "%s", p->title);
     snprintf(c.icon, sizeof c.icon, "%s", p->icon);

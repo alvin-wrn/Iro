@@ -5,7 +5,7 @@
 #include <shobjidl.h>
 
 typedef struct {
-    bool save;
+    bool save, folders;
     HWND owner;
     wchar_t *title, *folder, *name, *ext, *kind[8][2];
     int kinds, chosen;
@@ -39,14 +39,16 @@ static void show(Ask *a)
     PWSTR path = NULL;
     if (FAILED(CoCreateInstance(a->save ? &CLSID_FileSaveDialog : &CLSID_FileOpenDialog, NULL, CLSCTX_INPROC_SERVER, &IID_IFileDialog, (void **)&d))) return;
     for (int i = 0; i < a->kinds; i++) spec[i] = (COMDLG_FILTERSPEC){ a->kind[i][0], a->kind[i][1] };
-    IFileDialog_SetFileTypes(d, (UINT)a->kinds, spec);
-    IFileDialog_SetFileTypeIndex(d, (UINT)a->chosen + 1);
+    if (a->kinds) {
+        IFileDialog_SetFileTypes(d, (UINT)a->kinds, spec);
+        IFileDialog_SetFileTypeIndex(d, (UINT)a->chosen + 1);
+    }
     IFileDialog_SetTitle(d, a->title);
     if (a->ext) IFileDialog_SetDefaultExtension(d, a->ext);
     if (a->name) IFileDialog_SetFileName(d, a->name);
     if (a->folder && SUCCEEDED(SHCreateItemFromParsingName(a->folder, NULL, &IID_IShellItem, (void **)&folder))) IFileDialog_SetFolder(d, folder);
     IFileDialog_GetOptions(d, &o);
-    IFileDialog_SetOptions(d, o | FOS_FORCEFILESYSTEM);
+    IFileDialog_SetOptions(d, o | FOS_FORCEFILESYSTEM | (a->folders ? FOS_PICKFOLDERS : 0));
     if (SUCCEEDED(IFileDialog_Show(d, a->owner)) && SUCCEEDED(IFileDialog_GetResult(d, &item)) && SUCCEEDED(IShellItem_GetDisplayName(item, SIGDN_FILESYSPATH, &path))) {
         a->path = wide_to_utf8(path);
         CoTaskMemFree(path);
@@ -70,6 +72,7 @@ bool file_ask(const FileAsk *q)
     if (open_now) return false;
     Ask *a = mem_alloc(sizeof *a);
     a->save = q->save;
+    a->folders = q->folders;
     a->owner = q->owner;
     a->title = copy(q->title);
     a->folder = copy(q->folder);

@@ -41,10 +41,10 @@ static void draw_tools(Rect r, void *user)
 
 void panel_tool_options_register(void)
 {
-    panel_add(&(Panel){ .id = "tool-options", .title = "panel.options", .icon = "sliders", .home = HOME_RIGHT, .size = 256, .draw = draw_options });
+    panel_add(&(Panel){ .id = "tool-options", .works = true, .title = "panel.options", .icon = "sliders", .home = HOME_RIGHT, .size = 256, .draw = draw_options });
 }
 
 void panel_tools_register(void)
 {
-    panel_add(&(Panel){ .id = "tools", .title = "panel.tools", .icon = "tools", .home = HOME_LEFT, .size = 38, .draw = draw_tools });
+    panel_add(&(Panel){ .id = "tools", .works = true, .title = "panel.tools", .icon = "tools", .home = HOME_LEFT, .size = 38, .draw = draw_tools });
 }

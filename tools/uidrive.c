@@ -3,7 +3,10 @@
 
      move x y | down x y | up x y | click x y | right x y | double x y
      drag x0 y0 x1 y1 | wheel x y notches | key vk | ctrl vk | type text | wait ms
-     size w h | shot file.bmp | close                                         */
+     size w h | shot file.bmp | close
+     rdrag x0 y0 x1 y1: with the right button
+     lat x y px py n ms: clicks n times at x y, every ms, and says how long the
+     pixel px py takes to change on the real screen (the window must be in sight) */
 #include "core/str.h"
 #include "platform/fs.h"
 #include "platform/win.h"
@@ -42,6 +45,49 @@ static int shot(const char *path)
     sb_add(&b, (char *)&bi.bmiHeader, 40);
     sb_add(&b, px, (size_t)(w * h * 4));
     return fs_write(path, b.s, b.n) ? 0 : 1;
+}
+
+static COLORREF on_screen(HDC screen, HDC dc, u32 *px, POINT p)
+{
+    BitBlt(dc, 0, 0, 1, 1, screen, p.x, p.y, SRCCOPY);
+    GdiFlush();
+    return *px & 0xFFFFFF;
+}
+
+static void latency(int x, int y, int px, int py, int n, int every)
+{
+    LARGE_INTEGER f, a, b;
+    POINT p = { px, py };
+    ClientToScreen(found, &p);
+    HDC screen = GetDC(NULL), dc = CreateCompatibleDC(screen);
+    BITMAPINFO bi = { .bmiHeader = { sizeof(BITMAPINFOHEADER), 1, -1, 1, 32, BI_RGB, 0, 0, 0, 0, 0 } };
+    u32 *bits;
+    SelectObject(dc, CreateDIBSection(dc, &bi, DIB_RGB_COLORS, (void **)&bits, NULL, 0));
+    QueryPerformanceFrequency(&f);
+    /* what covers it would be measured instead */
+    SetWindowPos(found, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    PostMessageW(found, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+    Sleep((DWORD)every);
+    if (GetAncestor(WindowFromPoint(p), GA_ROOT) != found) printf("(covered) ");
+    for (int i = 0; i < n; i++) {
+        COLORREF was = on_screen(screen, dc, bits, p);
+        double ms = 0;
+        QueryPerformanceCounter(&a);
+        /* the real mouse is elsewhere, and Windows says so after each false move */
+        PostMessageW(found, WM_MOUSEMOVE, 0, MAKELPARAM(x + (i & 1), y));
+        PostMessageW(found, WM_LBUTTONDOWN, MK_LBUTTON, MAKELPARAM(x, y));
+        PostMessageW(found, WM_LBUTTONUP, 0, MAKELPARAM(x, y));
+        for (bool same = true; same && ms < 1000;) {
+            same = on_screen(screen, dc, bits, p) == was;
+            QueryPerformanceCounter(&b);
+            ms = (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart;
+        }
+        printf("%.0f%s ", ms, ms < 1000 ? "" : GetAncestor(WindowFromPoint(p), GA_ROOT) != found ? "(covered)" : "(no change)");
+        fflush(stdout);
+        Sleep((DWORD)every);
+    }
+    SetWindowPos(found, HWND_NOTOPMOST, 0, 0, 0, 0, SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE);
+    puts("ms");
 }
 
 int main(int argc, char **argv)
@@ -83,10 +129,21 @@ int main(int argc, char **argv)
             Sleep(60);
             keys[VK_CONTROL] = 0;
             SetKeyboardState(keys);
+            PostMessageW(found, WM_KEYUP, VK_CONTROL, 0);
+            Sleep(30);
             AttachThreadInput(me, them, FALSE);
             i++;
         }
         else if (!strcmp(a, "type")) { for (const char *p = argv[++i]; *p;) { PostMessageW(found, WM_CHAR, utf8_next(&p), 0); Sleep(15); } }
+        else if (!strcmp(a, "lat")) { latency(x, y, N(3), N(4), N(5), N(6)); i += 6; }
+        else if (!strcmp(a, "rdrag")) {
+            int x1 = N(3), y1 = N(4);
+            send(WM_MOUSEMOVE, 0, x, y);
+            send(WM_RBUTTONDOWN, MK_RBUTTON, x, y);
+            for (int k = 1; k <= 16; k++) send(WM_MOUSEMOVE, MK_RBUTTON, x + (x1 - x) * k / 16, y + (y1 - y) * k / 16);
+            send(WM_RBUTTONUP, 0, x1, y1);
+            i += 4;
+        }
         else if (!strcmp(a, "wait")) { Sleep((DWORD)x); i++; }
         else if (!strcmp(a, "size")) { SetWindowPos(found, NULL, 0, 0, x, y, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); Sleep(80); i += 2; }
         else if (!strcmp(a, "shot")) { Sleep(150); if (shot(argv[++i])) return 1; }

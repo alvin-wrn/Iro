@@ -115,6 +115,7 @@ static void describe(Work *w)
     im->stride = im->bits ? (im->w + 7) / 8 : im->w * im->channels;
     im->quality = iclamp(w->o->quality, 1, 100);
     im->dpi = w->p->dpi;
+    im->dpi_x = w->p->dpi / w->p->aspect;
     if (im->bits || !w->o->profile) return;
     if (im->cmyk) icc_print(&im->icc, c == OUT_CMYK_WEB ? PRINT_WEB : PRINT_COATED);
     else if (c == OUT_GRAY) icc_grey(&im->icc);

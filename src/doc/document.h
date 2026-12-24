@@ -103,6 +103,17 @@ typedef struct {
     Surface *surface;
 } Canvas;
 
+/* A file the project uses and that is not a drawing: a font, a photograph. Where
+   its copy goes is decided when the project is saved. */
+typedef enum { RES_FONT, RES_IMAGE, RES_FILE, RES_KINDS } ResourceKind;
+extern const char *const resource_folders[RES_KINDS];           /* "fonts", "images", "files" */
+/* How a project keeps its resources: linked where they are, copied beside it in its
+   folder, or inside the file. */
+typedef enum { MEDIA_LINK, MEDIA_FOLDER, MEDIA_PACK, MEDIA_COUNT } Media;
+extern const char *const media_ids[MEDIA_COUNT];
+typedef struct { ResourceKind kind; char name[128], path[520]; } Resource;     /* the name is unique in the project */
+ResourceKind resource_kind(const char *name);
+
 typedef struct {
     volatile LONG refs;
     u32 id;
@@ -110,7 +121,10 @@ typedef struct {
     ColorMode mode;
     Print print;                        /* for CMYK */
     double dpi;
+    double aspect;                      /* width of a pixel for a height of 1: not square in some video */
     Unit unit;                          /* for rulers and measures */
+    Media media;
+    VEC(Resource) res;
     VEC(Canvas *) canvas;               /* never empty */
     int active;
     u32 changes;                        /* of a frozen one: paint_changes() when it was taken */
@@ -126,6 +140,7 @@ Canvas *canvas_ref(Canvas *c);
 void canvas_free(Canvas *c);
 Canvas *canvas_copy(const Canvas *c);           /* shares the pixels */
 void project_add(Project *p, Canvas *c, int at);        /* takes it */
+void project_add_resource(Project *p, const char *path, const char *name);      /* name: NULL, that of the file */
 /* For changing a canvas of a project nobody else has yet: puts a copy in its place. */
 Canvas *project_edit(Project *p, int i);
 int project_find(const Project *p, u32 canvas);         /* -1 when it is not there */

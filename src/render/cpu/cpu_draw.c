@@ -205,6 +205,27 @@ static void draw_ring(u32 *px, int stride, IRect a, const Cmd *c)
         }
 }
 
+/* Of each row only the part near the line is looked at. */
+static void draw_line(u32 *px, int stride, IRect a, const Cmd *c)
+{
+    float x0 = c->uv.x0, y0 = c->uv.y0, dx = c->uv.x1 - x0, dy = c->uv.y1 - y0, len2 = dx * dx + dy * dy, half = c->radius / 2;
+    float reach = fabsf(dy) > 1e-3f ? (half + 1) * sqrtf(len2) / fabsf(dy) + 1 : 1e9f;
+    u32 col = premul(c->color[0]);
+    for (int y = a.y0; y < a.y1; y++) {
+        u32 *d = px + (size_t)y * (size_t)stride;
+        float fy = (float)y + .5f, mid = reach < 1e8f ? x0 + (fy - y0) * dx / dy : 0;
+        int from = a.x0, to = a.x1;
+        if (reach < 1e8f) {
+            from = (int)fclamp(floorf(mid - reach), (float)a.x0, (float)a.x1);
+            to = (int)fclamp(ceilf(mid + reach), (float)a.x0, (float)a.x1);
+        }
+        for (int x = from; x < to; x++) {
+            float qx = (float)x + .5f - x0, qy = fy - y0, t = len2 > 0 ? fclamp((qx * dx + qy * dy) / len2, 0, 1) : 0;
+            cover(d + x, col, fmin2(1, half + .5f - hypotf(qx - t * dx, qy - t * dy)));
+        }
+    }
+}
+
 static void draw_checker(u32 *px, int stride, IRect a, const Cmd *c)
 {
     int size = imax(1, (int)c->a), ox = (int)c->r.x0, oy = (int)c->r.y0;
@@ -236,6 +257,7 @@ void cpu_draw(u32 *px, int stride, IRect area, const CmdList *lists, int nlists)
             case CMD_SHADOW: draw_shadow(px, stride, a, c); break;
             case CMD_ARC: case CMD_HUE_RING: draw_ring(px, stride, a, c); break;
             case CMD_CHECKER: draw_checker(px, stride, a, c); break;
+            case CMD_LINE: draw_line(px, stride, a, c); break;
             }
         }
 }

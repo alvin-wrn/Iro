@@ -1,4 +1,5 @@
 #include "window/window.h"
+#include "platform/clock.h"
 #include "render/device.h"
 #include "ui/ui.h"
 #include "window/frame.h"
@@ -13,6 +14,7 @@ static float scale = 1;
 static int min_w, min_h;
 static bool active, quit, tracking;
 static HANDLE timer;
+static double last_input;
 static LPCWSTR shape;
 static u16 half;                /* the first part of a character that comes in two */
 
@@ -146,6 +148,9 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         events->key_up((int)w);
         if (m == WM_SYSKEYUP) break;
         return 0;
+    case WM_SYSCOMMAND:         /* Alt alone goes with the mouse here: it opens no menu */
+        if ((w & 0xFFF0) == SC_KEYMENU && !l) return 0;
+        break;
     case WM_CHAR:
         if (w >= 0xD800 && w < 0xDC00) half = (u16)w;
         else if (w >= 0xDC00 && w < 0xE000 && half) { ui_char(0x10000 + ((u32)(half - 0xD800) << 10) + (u32)(w - 0xDC00)); half = 0; }
@@ -153,9 +158,16 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         ui_frame(false);
         return 0;
     case WM_POWERBROADCAST:
-        if (w == PBT_APMPOWERSTATUSCHANGE || w == PBT_APMRESUMEAUTOMATIC) events->power();
+        if (w == PBT_APMPOWERSTATUSCHANGE || w == PBT_APMRESUMEAUTOMATIC) events->surroundings();
         return TRUE;
-    case WM_DISPLAYCHANGE: ui_redraw_all(); return 0;
+    case WM_DISPLAYCHANGE: ui_redraw_all(); events->surroundings(); return 0;
+    case WM_MOVE: {
+        static HMONITOR on;
+        HMONITOR m_ = MonitorFromWindow(h, MONITOR_DEFAULTTONEAREST);
+        if (on && on != m_) events->surroundings();
+        on = m_;
+        return 0;
+    }
     case WM_WAKE: events->tick(); return 0;
     case WM_CLOSE: if (events->closing()) DestroyWindow(h); return 0;
     case WM_QUERYENDSESSION: events->closing(); return TRUE;
@@ -242,6 +254,8 @@ bool window_is_maximized(void) { return IsZoomed(hwnd); }
 bool window_is_minimized(void) { return IsIconic(hwnd); }
 bool window_is_active(void) { return active; }
 
+double window_last_input(void) { return last_input; }
+
 int window_refresh_rate(void)
 {
     static double when;
@@ -271,6 +285,7 @@ bool window_pump(double wait)
     }
     while (PeekMessageW(&m, NULL, 0, 0, PM_REMOVE)) {
         if (m.message == WM_QUIT) { quit = true; break; }
+        if ((m.message >= WM_MOUSEFIRST && m.message <= WM_MOUSELAST) || (m.message >= WM_KEYFIRST && m.message <= WM_KEYLAST)) last_input = clock_now();
         TranslateMessage(&m);
         DispatchMessageW(&m);
     }

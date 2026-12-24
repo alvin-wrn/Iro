@@ -62,3 +62,30 @@ const Adapter *adapters_get(const Adapters *a, bool dedicated)
     for (int i = 0; i < a->n; i++) if (a->v[i].dedicated == dedicated) return &a->v[i];
     return NULL;
 }
+
+/* DXGI may say that the outputs belong to the card it is asked for, so Windows'
+   own table of screens is read. */
+bool adapters_of_window(HWND w, LUID *out)
+{
+    MONITORINFOEXW mi = { .cbSize = sizeof mi };
+    UINT32 np = 0, nm = 0;
+    bool found = false;
+    if (!GetMonitorInfoW(MonitorFromWindow(w, MONITOR_DEFAULTTONEAREST), (MONITORINFO *)&mi)) return false;
+    if (GetDisplayConfigBufferSizes(QDC_ONLY_ACTIVE_PATHS, &np, &nm) || !np) return false;
+    DISPLAYCONFIG_PATH_INFO *path = mem_alloc(np * sizeof *path);
+    DISPLAYCONFIG_MODE_INFO *mode = mem_alloc((nm + 1) * sizeof *mode);
+    if (!QueryDisplayConfig(QDC_ONLY_ACTIVE_PATHS, &np, path, &nm, mode, NULL))
+        for (UINT32 i = 0; i < np && !found; i++) {
+            DISPLAYCONFIG_SOURCE_DEVICE_NAME n = { 0 };
+            n.header.type = DISPLAYCONFIG_DEVICE_INFO_GET_SOURCE_NAME;
+            n.header.size = sizeof n;
+            n.header.adapterId = path[i].sourceInfo.adapterId;
+            n.header.id = path[i].sourceInfo.id;
+            if (DisplayConfigGetDeviceInfo(&n.header) || wcscmp(n.viewGdiDeviceName, mi.szDevice)) continue;
+            *out = path[i].sourceInfo.adapterId;
+            found = true;
+        }
+    mem_free(path);
+    mem_free(mode);
+    return found;
+}

@@ -84,6 +84,11 @@ float4 ps(V i) : SV_Target
         }
         return k * saturate(half_w + .5 - d);
     }
+    case 7: {
+        float2 q = p - c.uv.xy, d = c.uv.zw - c.uv.xy;
+        float n = dot(d, d);
+        return premul(c.color.x) * saturate(c.radius / 2 + .5 - length(q - d * (n > 0 ? saturate(dot(q, d) / n) : 0)));
+    }
     default: {
         int2 cell = int2(floor((p - c.r.xy) / c.a));
         return premul(((cell.x + cell.y) & 1) ? c.color.y : c.color.x);

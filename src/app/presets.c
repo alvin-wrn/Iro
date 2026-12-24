@@ -23,6 +23,7 @@ static const Preset film[] = {
     { "UHD 16:9", 3840, 2160, SCREEN }, { "DCI 2K Flat 1.85:1", 1998, 1080, SCREEN }, { "DCI 2K Scope 2.39:1", 2048, 858, SCREEN },
     { "DCI 4K Flat 1.85:1", 3996, 2160, SCREEN }, { "DCI 4K Scope 2.39:1", 4096, 1716, SCREEN }, { "DCI 4K Full", 4096, 2160, SCREEN },
     { "Univisium 2:1", 3840, 1920, SCREEN }, { "Academy 1.37:1", 2960, 2160, SCREEN }, { "preset.vertical", 1080, 1920, SCREEN }, { "Full Dome 1:1", 4096, 4096, SCREEN },
+    { "HDV 1080", 1440, 1080, SCREEN, 4 / 3. }, { "Anamorphic 2x", 1828, 1556, SCREEN, 2 }, { "D1/DV NTSC", 720, 480, SCREEN, 10 / 11. }, { "D1/DV PAL", 720, 576, SCREEN, 59 / 54. },
 };
 static const Preset photo[] = {
     { "10 \xC3\x97 15", 10, 15, UNIT_CM, 300, CM_RGB }, { "13 \xC3\x97 18", 13, 18, UNIT_CM, 300, CM_RGB }, { "15 \xC3\x97 20", 15, 20, UNIT_CM, 300, CM_RGB },

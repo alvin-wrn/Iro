@@ -38,14 +38,12 @@ static void sample(const Store *s, u32 *row, int n, double step, int y)
     }
 }
 
-static void thumb(const Canvas *c, const Store *one, u32 *out, ColorMode mode, Print print)
+static void small(const Canvas *c, const Store *one, int w, int h, u32 *out, ColorMode mode, Print print)
 {
-    int w, h;
-    thumb_size(c->w, c->h, &w, &h);
-    u32 row[THUMB * SUB], over[THUMB * SUB], sum[THUMB][4];
+    u32 *row = mem_alloc((size_t)w * (SUB * 2 + 4) * sizeof *row), *over = row + w * SUB, (*sum)[4] = (u32 (*)[4])(over + w * SUB);
     double sx = (double)c->w / (w * SUB), sy = (double)c->h / (h * SUB);
     for (int y = 0; y < h; y++) {
-        memset(sum, 0, sizeof sum);
+        memset(sum, 0, (size_t)w * sizeof *sum);
         for (int j = 0; j < SUB; j++) {
             int at = imin(c->h - 1, (int)((y * SUB + j + .5) * sy));
             if (one) sample(one, row, w * SUB, sx, at);
@@ -67,7 +65,17 @@ static void thumb(const Canvas *c, const Store *one, u32 *out, ColorMode mode, P
             out[y * w + i] = v;
         }
     }
+    mem_free(row);
 }
+
+static void thumb(const Canvas *c, const Store *one, u32 *out, ColorMode mode, Print print)
+{
+    int w, h;
+    thumb_size(c->w, c->h, &w, &h);
+    small(c, one, w, h, out, mode, print);
+}
+
+void compose_preview(const Canvas *c, int w, int h, u32 *out, ColorMode mode, Print print) { small(c, NULL, w, h, out, mode, print); }
 
 void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print) { thumb(c, NULL, out, mode, print); }
 void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out) { thumb(c, s, out, CM_RGB, PRINT_COATED); }

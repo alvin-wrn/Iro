@@ -2,7 +2,10 @@
 #include "gfx/atlas.h"
 #include "jobs/jobs.h"
 #include "render/cpu/cpu.h"
+#include "platform/clock.h"
 #include "render/d3d11/d3d11_backend.h"
+
+#define AWAKE .1                /* seconds between two touches */
 
 static HWND window, surface;            /* each renderer draws on its own child window */
 static Renderer *now;
@@ -12,6 +15,8 @@ static RenderWhy why = WHY_STARTING;
 static Adapters cards;
 static bool known, broken[MODE_COUNT];
 static void (*on_change)(void);
+static ScreenCard screen;
+static bool other;              /* the card that draws is not the one of the screen */
 static u32 request;                     /* an answer to an old question is thrown away */
 
 /* The surface takes no input: everything goes to the window below. */
@@ -64,7 +69,7 @@ static void use_cpu(void)
     install(s, cpu_renderer_new(s), MODE_CPU);
 }
 
-typedef struct { u32 id; RenderMode m; LUID luid; GpuDevice *dev; bool look; Adapters found; } Request;
+typedef struct { u32 id; RenderMode m; bool other; LUID luid; GpuDevice *dev; bool look; Adapters found; } Request;
 
 static void decide(void);
 
@@ -74,8 +79,8 @@ static void gpu_ready(void *arg)
     if (q->id != request || !window) gpu_device_free(q->dev);
     else {
         HWND s = q->dev ? new_surface() : NULL;
-        Renderer *r = s ? d3d11_renderer_new(q->dev, s, width, height) : NULL;
-        if (r) install(s, r, q->m);
+        Renderer *r = s ? d3d11_renderer_new(q->dev, s, width, height, q->other) : NULL;
+        if (r) { other = q->other; install(s, r, q->m); }
         else {
             if (s) DestroyWindow(s);
             broken[q->m] = true;
@@ -97,14 +102,21 @@ static void decide(void)
     if (!known) return;
     const Adapter *d = broken[MODE_DEDICATED] ? NULL : adapters_get(&cards, true);
     const Adapter *i = broken[MODE_INTEGRATED] ? NULL : adapters_get(&cards, false);
-    RenderMode want = policy_choose(mode, d != NULL, i != NULL, power_now(), GetSystemMetrics(SM_REMOTESESSION) != 0, &why);
+    LUID luid;
+    screen = SCREEN_UNKNOWN;
+    if (adapters_of_window(window, &luid))
+        for (int k = 0; k < cards.n; k++)
+            if (cards.v[k].luid.LowPart == luid.LowPart && cards.v[k].luid.HighPart == luid.HighPart) screen = cards.v[k].dedicated ? SCREEN_DEDICATED : SCREEN_INTEGRATED;
+    RenderMode want = policy_choose(mode, d != NULL, i != NULL, screen, power_now(), GetSystemMetrics(SM_REMOTESESSION) != 0, &why);
     if (want == MODE_CPU && cards.n && why == WHY_NO_GPU) why = WHY_FAILED;
     request++;
-    if (want == active) { if (on_change) on_change(); return; }
+    bool far_ = (want == MODE_DEDICATED && screen == SCREEN_INTEGRATED) || (want == MODE_INTEGRATED && screen == SCREEN_DEDICATED);
+    if (want == active && (want == MODE_CPU || far_ == other)) { if (on_change) on_change(); return; }
     if (want == MODE_CPU) { use_cpu(); return; }
     Request *q = mem_alloc(sizeof *q);
     q->id = request;
     q->m = want;
+    q->other = far_;
     q->luid = (want == MODE_DEDICATED ? d : i)->luid;
     jobs_run_blocking(open_gpu, q);
 }
@@ -153,7 +165,16 @@ void device_set_mode(RenderMode m)
     decide();
 }
 
-void device_power_changed(void) { if (mode == MODE_AUTO) decide(); }
+void device_surroundings_changed(void) { decide(); }
+
+double device_keep_awake(bool in_use)
+{
+    static double last;
+    if (!in_use || !other || !now || active == MODE_CPU) return -1;
+    double t = clock_now();
+    if (t - last >= AWAKE) { last = t; d3d11_touch(now); }
+    return AWAKE - (t - last);
+}
 
 void device_resize(int w, int h)
 {

@@ -19,7 +19,9 @@ typedef struct { ID3D11Texture2D *t; ID3D11ShaderResourceView *v; u32 rev; int w
 typedef struct {
     Renderer base;
     GpuDevice d;
-    IDXGISwapChain1 *chain;
+    HWND hwnd;
+    IDXGISwapChain1 *chain;             /* NULL when the screen hangs from another card */
+    ID3D11Texture2D *staging;           /* then the pixels go through here */
     ID3D11Texture2D *scene;             /* keeps the whole window between frames */
     ID3D11RenderTargetView *target;
     ID3D11Buffer *view, *cmds;
@@ -51,6 +53,12 @@ GpuDevice *gpu_device_new(LUID luid)
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreateVertexShader(d->dev, shader_vs, sizeof shader_vs, NULL, &d->vs);
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreatePixelShader(d->dev, shader_ps, sizeof shader_ps, NULL, &d->ps);
     if (FAILED(hr)) { gpu_device_free(d); return NULL; }
+    /* one frame waiting at most: with more, what is seen falls behind the mouse */
+    IDXGIDevice1 *x = NULL;
+    if (SUCCEEDED(ID3D11Device_QueryInterface(d->dev, &IID_IDXGIDevice1, (void **)&x))) {
+        IDXGIDevice1_SetMaximumFrameLatency(x, 1);
+        IDXGIDevice1_Release(x);
+    }
     return d;
 }
 
@@ -87,6 +95,14 @@ static bool make_scene(Gpu *g)
     RELEASE(g->scene);
     D3D11_TEXTURE2D_DESC td = { (UINT)g->w, (UINT)g->h, 1, 1, DXGI_FORMAT_B8G8R8A8_UNORM, { 1, 0 }, D3D11_USAGE_DEFAULT, D3D11_BIND_RENDER_TARGET, 0, 0 };
     g->first = true;
+    RELEASE(g->staging);
+    if (!g->chain) {
+        D3D11_TEXTURE2D_DESC sd = td;
+        sd.Usage = D3D11_USAGE_STAGING;
+        sd.BindFlags = 0;
+        sd.CPUAccessFlags = D3D11_CPU_ACCESS_READ;
+        if (FAILED(ID3D11Device_CreateTexture2D(g->d.dev, &sd, NULL, &g->staging))) return false;
+    }
     return SUCCEEDED(ID3D11Device_CreateTexture2D(g->d.dev, &td, NULL, &g->scene))
         && SUCCEEDED(ID3D11Device_CreateRenderTargetView(g->d.dev, (ID3D11Resource *)g->scene, NULL, &g->target));
 }
@@ -100,7 +116,7 @@ static bool resize(Renderer *base, int w, int h)
     g->w = w;
     g->h = h;
     ID3D11DeviceContext_OMSetRenderTargets(g->d.ctx, 0, NULL, NULL);
-    if (FAILED(IDXGISwapChain1_ResizeBuffers(g->chain, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0))) return false;
+    if (g->chain && FAILED(IDXGISwapChain1_ResizeBuffers(g->chain, 0, (UINT)w, (UINT)h, DXGI_FORMAT_UNKNOWN, 0))) return false;
     return make_scene(g);
 }
 
@@ -209,6 +225,28 @@ static void draw_area(Gpu *g, const Frame *f, IRect r)
     batch(g, tex, start, n);
 }
 
+/* Handing frames to a screen of another card can take the driver seconds, or lose
+   them until the next one. Only what changed is read back, and Windows puts it there. */
+static bool carry(Gpu *g, const Damage *d)
+{
+    D3D11_MAPPED_SUBRESOURCE m;
+    for (int i = 0; i < d->n; i++) {
+        D3D11_BOX b = { (UINT)d->v[i].x0, (UINT)d->v[i].y0, 0, (UINT)d->v[i].x1, (UINT)d->v[i].y1, 1 };
+        ID3D11DeviceContext_CopySubresourceRegion(g->d.ctx, (ID3D11Resource *)g->staging, 0, b.left, b.top, 0, (ID3D11Resource *)g->scene, 0, &b);
+    }
+    if (FAILED(ID3D11DeviceContext_Map(g->d.ctx, (ID3D11Resource *)g->staging, 0, D3D11_MAP_READ, 0, &m))) return false;
+    HDC dc = GetDC(g->hwnd);
+    for (int i = 0; i < d->n; i++) {
+        IRect r = d->v[i];
+        int w = r.x1 - r.x0, h = r.y1 - r.y0;
+        BITMAPINFO bi = { .bmiHeader = { sizeof(BITMAPINFOHEADER), (LONG)(m.RowPitch / 4), -h, 1, 32, BI_RGB, 0, 0, 0, 0, 0 } };
+        SetDIBitsToDevice(dc, r.x0, r.y0, (DWORD)w, (DWORD)h, r.x0, 0, 0, (UINT)h, (const u8 *)m.pData + (size_t)r.y0 * m.RowPitch, &bi, DIB_RGB_COLORS);
+    }
+    ReleaseDC(g->hwnd, dc);
+    ID3D11DeviceContext_Unmap(g->d.ctx, (ID3D11Resource *)g->staging, 0);
+    return true;
+}
+
 static bool draw(Renderer *base, const Frame *f)
 {
     Gpu *g = (Gpu *)base;
@@ -232,6 +270,7 @@ static bool draw(Renderer *base, const Frame *f)
     ID3D11DeviceContext_PSSetSamplers(ctx, 0, 2, g->sampler);
     for (int i = 0; i < f->damage->n; i++) draw_area(g, f, f->damage->v[i]);
 
+    if (!g->chain) { g->first = false; return carry(g, f->damage); }
     ID3D11Texture2D *back;
     if (FAILED(IDXGISwapChain1_GetBuffer(g->chain, 0, &IID_ID3D11Texture2D, (void **)&back))) return false;
     if (g->first) ID3D11DeviceContext_CopyResource(ctx, (ID3D11Resource *)back, (ID3D11Resource *)g->scene);
@@ -264,6 +303,7 @@ static void destroy(Renderer *base)
     vec_free(&g->tex);
     RELEASE(g->target);
     RELEASE(g->scene);
+    RELEASE(g->staging);
     RELEASE(g->view);
     RELEASE(g->cmds_v);
     RELEASE(g->cmds);
@@ -278,17 +318,18 @@ static void destroy(Renderer *base)
     mem_free(g);
 }
 
-Renderer *d3d11_renderer_new(GpuDevice *d, HWND hwnd, int w, int h)
+Renderer *d3d11_renderer_new(GpuDevice *d, HWND hwnd, int w, int h, bool other_card)
 {
     Gpu *g = mem_alloc(sizeof *g);
+    g->hwnd = hwnd;
     g->base = (Renderer){ resize, draw, destroy };
     g->d = *d;
     mem_free(d);
     g->w = imax(1, w);
     g->h = imax(1, h);
     IDXGIFactory2 *factory = NULL;
-    HRESULT hr = IDXGIAdapter1_GetParent(g->d.adapter, &IID_IDXGIFactory2, (void **)&factory);
-    if (SUCCEEDED(hr)) {
+    HRESULT hr = other_card ? S_OK : IDXGIAdapter1_GetParent(g->d.adapter, &IID_IDXGIFactory2, (void **)&factory);
+    if (factory) {
         DXGI_SWAP_CHAIN_DESC1 sd = { 0 };
         sd.Width = (UINT)g->w;
         sd.Height = (UINT)g->h;
@@ -327,6 +368,16 @@ Renderer *d3d11_renderer_new(GpuDevice *d, HWND hwnd, int w, int h)
     if (SUCCEEDED(hr)) hr = ID3D11Device_CreateRasterizerState(g->d.dev, &rs, &g->raster);
     if (FAILED(hr) || !make_scene(g)) { destroy(&g->base); return NULL; }
     return &g->base;
+}
+
+void d3d11_touch(Renderer *r)
+{
+    Gpu *g = (Gpu *)r;
+    /* the smallest work that is not left out: the texture of the letters, one pixel */
+    if (!g->atlas) return;
+    D3D11_BOX b = { 0, 0, 0, 1, 1, 1 };
+    ID3D11DeviceContext_UpdateSubresource(g->d.ctx, (ID3D11Resource *)g->atlas, 0, &b, atlas_pixels(), (UINT)atlas_width(), 0);
+    ID3D11DeviceContext_Flush(g->d.ctx);
 }
 
 u64 d3d11_memory(Renderer *r)

@@ -53,11 +53,14 @@ static void back_view(Rect r, void *user)
 
 /* ---- a group ---- */
 
+/* What moves the whole group; a narrow one is all tab. */
+static float grip_width(const Node *n) { return rect_w(n->r) >= dp(120) ? dp(20) : 0; }
+
 static float tab_width(const Node *n, int i)
 {
     const Panel *p = panel_find(n->tab.v[i]);
     float w = text_dp(FONT_STRONG, TEXT_SMALL, p ? tr(p->title) : n->tab.v[i]) + dp(34);
-    float room = rect_w(n->r) / (float)n->tab.n;
+    float room = (rect_w(n->r) - grip_width(n)) / (float)n->tab.n;
     return floorf(fmin2(w, room));
 }
 
@@ -103,7 +106,7 @@ static void tabs(Node *n, Rect strip)
             str_copy(o.panel, sizeof o.panel, id);
             dock_queue(o);
         }
-        if (a.held && !drag_active() && hypotf(in.x - px, in.y - py) > dp(6)) drag_begin(id, t);
+        if (a.held && !drag_active() && hypotf(in.x - px, in.y - py) > dp(6)) drag_begin(id, t, in.shift);
         if (a.menu) open_tab_menu(id);
         if (c.clicked || (over && in.released[MOUSE_MIDDLE])) dock_close(id);
 
@@ -124,6 +127,22 @@ static void tabs(Node *n, Rect strip)
         if (wide && over) draw_icon(close, "close", 10, c.hot ? theme.text : theme.muted);
     }
 }
+
+/* From the grip, or from what the tabs leave free. */
+static void grip(Node *n, Rect strip, bool floating)
+{
+    static float px, py;
+    if (grip_width(n) <= 0 || !n->tab.n) return;
+    Rect g = cut_right(&strip, grip_width(n));
+    for (int i = 0; i < n->tab.n; i++) strip.x0 += tab_width(n, i);
+    Act a = ui_act(ui_id("grip", 0), g), rest = floating ? (Act){ 0 } : ui_act(ui_id("free", 0), strip);
+    if (a.pressed || rest.pressed) { px = in.x; py = in.y; }
+    if ((a.held || rest.held) && !drag_active() && hypotf(in.x - px, in.y - py) > dp(6)) drag_begin(n->tab.v[n->active], strip, true);
+    if (a.menu || rest.menu) open_tab_menu(n->tab.v[n->active]);
+    if (a.hot && !drag_active()) { ui_set_cursor(CURSOR_MOVE); ui_tip(ui_id("grip", 0), g, tr("dock.group.tip")); }
+    draw_icon(g, "grip", 14, a.hot || a.held ? theme.accent : color_alpha(theme.muted, .55f));
+}
+
 static void group_view(Rect r, void *user)
 {
     Node *n = user;
@@ -150,6 +169,7 @@ static void group_view(Rect r, void *user)
             ui_dirty_all();
         }
         tabs(n, strip);
+        grip(n, strip, true);
         Act move = ui_act(ui_id("move", 0), strip);     /* what the tabs leave free */
         if (move.pressed) { lx = in.x; ly = in.y; }
         if (move.held && (in.x != lx || in.y != ly)) {
@@ -159,7 +179,7 @@ static void group_view(Rect r, void *user)
             ui_dirty_all();
         }
         draw_icon(corner, "resize", 12, size.hot || size.held ? theme.accent : theme.press);
-    } else tabs(n, strip);
+    } else { tabs(n, strip); grip(n, strip, false); }
 
     if (drag_active() && ui_active()) { drag_update(area); }
     if (!n->tab.n || rect_h(box) < 1) return;
@@ -179,6 +199,7 @@ static void add_views(Node *n)
 void dock_layout(Rect a)
 {
     dock_apply();
+    dock_work();
     area = a;
     tree_layout(&dock_tree, a, dp(GAP), ui_scale());
     dock_tell_visible();

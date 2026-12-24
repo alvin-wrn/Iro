@@ -18,6 +18,7 @@ extern Config config;
 void config_load(const char *folder);
 void config_apply_layout(void);         /* gives the workspace the arrangement that was read */
 void config_save(void);                 /* now, on this thread: it is a few kilobytes */
+void config_file(const char *name, char *out, size_t cap);      /* one of those of the user */
 const char *config_addons(void);        /* where add-ons are installed */
 
 bool config_is_disabled(const char *extension);

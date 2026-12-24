@@ -18,7 +18,7 @@ static void title(Rect *c, const char *key)
 static void drawing(Rect *c)
 {
     static const char *const names[] = { "render.auto", "render.dedicated", "render.integrated", "render.cpu" };
-    static const char *const why[] = { "why.chosen", "why.plugged", "why.battery", "why.saver", "why.remote", "why.only", "why.nogpu", "why.failed", "why.starting" };
+    static const char *const why[] = { "why.chosen", "why.plugged", "why.battery", "why.saver", "why.remote", "why.only", "why.nogpu", "why.failed", "why.starting", "why.screen" };
     title(c, "settings.render");
     for (int i = 0; i < MODE_COUNT; i++) {
         const Adapter *a = i == MODE_DEDICATED || i == MODE_INTEGRATED ? adapters_get(device_adapters(), i == MODE_DEDICATED) : NULL;

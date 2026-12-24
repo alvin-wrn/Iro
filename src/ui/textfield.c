@@ -124,3 +124,24 @@ bool text_field(u32 id, Rect r, char *buf, size_t cap, Align align)
     draw_rect(rect(floorf(x + cx), r.y0 + dp(5), fmax2(1, dp(1.5f)), rect_h(r) - dp(10)), 0, theme.accent);
     return false;
 }
+
+bool search_field(u32 id, Rect r, char *buf, size_t cap, const char *hint)
+{
+    Rect all = r, x = cut_right(&r, dp(22));
+    char was[520];
+    str_copy(was, sizeof was, buf);
+    if (!buf[0]) r = all;
+    if (text_field_open(id) && ui_focus() == id && ui_key_hit(VK_ESCAPE)) { ed.s[0] = 0; ed.at = ed.mark = 0; ed.id = 0; ui_set_focus(0); buf[0] = 0; }
+    draw_rect(all, dp(3), theme.raised);
+    text_field(id, r, buf, cap, ALIGN_LEFT);
+    if (text_field_open(id)) str_copy(buf, cap, ed.s);
+    if (was[0] && small_button(id ^ 0x5EA7, x, "close", hint, true)) { buf[0] = 0; ed.id = 0; ui_set_focus(0); }
+    if (!buf[0] && !text_field_open(id)) {
+        Rect t = all;
+        draw_icon(cut_left(&t, dp(24)), "zoom", 12, theme.muted);
+        draw_text(t, ALIGN_LEFT, FONT_REGULAR, TEXT_BODY, theme.muted, hint);
+    }
+    if (!strcmp(was, buf)) return false;
+    ui_dirty_all();
+    return true;
+}

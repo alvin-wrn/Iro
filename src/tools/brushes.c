@@ -36,6 +36,13 @@ static void move(const ToolEvent *e, void *user) { (void)user; go(e); }
 static void up(const ToolEvent *e, void *user) { (void)e; (void)user; paint_end(); }
 static float size(void *user) { return (float)((const Settings *)user)->size; }
 
+
+static void resize(void *user, float size)
+{
+    ((Settings *)user)->size = fclamp(floorf(size + .5f), 1, 1000);
+    ui_dirty_all();
+}
+
 static float options(Rect r, void *user)
 {
     Settings *s = user;
@@ -57,7 +64,7 @@ static float options(Rect r, void *user)
 void tool_brushes_register(void)
 {
     tool_add(&(Tool){ .id = "brush", .name = "tool.brush", .icon = "brush", .key = 'B', .cursor = CURSOR_NONE,
-                      .down = down, .move = move, .up = up, .options = options, .size = size, .user = &brush });
+                      .down = down, .move = move, .up = up, .options = options, .size = size, .resize = resize, .user = &brush });
     tool_add(&(Tool){ .id = "eraser", .name = "tool.eraser", .icon = "eraser", .key = 'E', .cursor = CURSOR_NONE,
-                      .down = down, .move = move, .up = up, .options = options, .size = size, .user = &eraser });
+                      .down = down, .move = move, .up = up, .options = options, .size = size, .resize = resize, .user = &eraser });
 }

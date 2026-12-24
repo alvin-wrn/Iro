@@ -6,6 +6,7 @@
 
 typedef struct {
     char label[96], icon[256], keys[32];
+    char sub[32];               /* the menu that opens beside it, or "" */
     bool disabled, checked;
     int group;
     void (*run)(void *user);
@@ -13,6 +14,8 @@ typedef struct {
 } MenuItem;
 
 void menu_open(const MenuItem *items, int n, Rect anchor);
+/* Who knows what is in a menu of that name; returns how many. */
+void menu_set_filler(int (*fill)(const char *name, MenuItem *out, int cap));
 void menu_close(void);
 bool menu_is_open(void);
 void menu_layout(void);         /* adds its view, if it is open */

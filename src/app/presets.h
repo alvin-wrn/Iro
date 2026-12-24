@@ -10,6 +10,7 @@ typedef struct {
     Unit unit;
     double dpi;
     ColorMode mode;
+    double aspect;              /* of its pixels; 0: square */
 } Preset;
 
 typedef struct { const char *name; const Preset *v; int n; bool ratio; } PresetGroup;

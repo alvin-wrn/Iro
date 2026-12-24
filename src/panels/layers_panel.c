@@ -155,5 +155,5 @@ static void visible(bool on) { if (!on) thumbs_rest(true); }
 
 void panel_layers_register(void)
 {
-    panel_add(&(Panel){ .id = "layers", .title = "panel.layers", .icon = "layers", .home = HOME_RIGHT, .size = 256, .draw = draw, .visible = visible });
+    panel_add(&(Panel){ .id = "layers", .works = true, .title = "panel.layers", .icon = "layers", .home = HOME_RIGHT, .size = 256, .draw = draw, .visible = visible });
 }

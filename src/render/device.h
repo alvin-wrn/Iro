@@ -11,16 +11,23 @@
 typedef enum { MODE_AUTO, MODE_DEDICATED, MODE_INTEGRATED, MODE_CPU, MODE_COUNT } RenderMode;
 
 /* Why the automatic mode chose what it chose; also the key of its text. */
-typedef enum { WHY_CHOSEN, WHY_PLUGGED, WHY_BATTERY, WHY_SAVER, WHY_REMOTE, WHY_ONLY, WHY_NO_GPU, WHY_FAILED, WHY_STARTING, WHY_COUNT } RenderWhy;
+typedef enum { WHY_CHOSEN, WHY_PLUGGED, WHY_BATTERY, WHY_SAVER, WHY_REMOTE, WHY_ONLY, WHY_NO_GPU, WHY_FAILED, WHY_STARTING, WHY_SCREEN, WHY_COUNT } RenderWhy;
+
+/* Which card the screen of the window is plugged into. */
+typedef enum { SCREEN_UNKNOWN, SCREEN_DEDICATED, SCREEN_INTEGRATED } ScreenCard;
 
 /* The decision alone, without touching anything. never MODE_AUTO. */
-RenderMode policy_choose(RenderMode asked, bool dedicated, bool integrated, Power power, bool remote, RenderWhy *why);
+RenderMode policy_choose(RenderMode asked, bool dedicated, bool integrated, ScreenCard screen, Power power, bool remote, RenderWhy *why);
 
 /* changed() is called on the interface thread when everything has to be drawn again. */
 void device_start(HWND window, RenderMode mode, void (*changed)(void));
 void device_stop(void);
 void device_set_mode(RenderMode mode);
-void device_power_changed(void);
+void device_surroundings_changed(void); /* the power, the screens, or which of them the window is on */
+/* A card that does not feed the screen falls asleep when idle, and waking it takes
+   from half a second to three. While the program is in use this keeps it awake.
+   Returns the seconds until it has to be called again, or negative. */
+double device_keep_awake(bool in_use);
 void device_resize(int w, int h);
 void device_draw(const Frame *f);
 

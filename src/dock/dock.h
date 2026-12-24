@@ -9,6 +9,11 @@
 #include "dock/tree.h"
 
 void dock_layout(Rect area);            /* adds the views */
+/* With no project there is no workspace: only one panel, if any, that can do
+   without it. Opening one of those makes it that one. */
+void dock_rest(u32 view);               /* instead of dock_layout; view: who draws it */
+const char *dock_alone(void);           /* "" for none */
+void dock_set_alone(const char *panel);
 void dock_overlay(void);                /* and the guides shown while dragging */
 
 void dock_open(const char *panel);      /* or brings it to the front */

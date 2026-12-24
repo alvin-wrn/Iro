@@ -305,8 +305,11 @@ static char *resources(void)
         { "LANG_en", "plugins/languages/en/strings.json" },
         { "LANG_es", "plugins/languages/es/strings.json" },
         { "THEME_iro_dark", "plugins/themes/iro-dark/theme.json" },
+        { "INFO_en", "plugins/languages/en/plugin.json" },
+        { "INFO_es", "plugins/languages/es/plugin.json" },
+        { "INFO_iro_dark", "plugins/themes/iro-dark/plugin.json" },
     };
-    for (int i = 0; i < 3; i++) {
+    for (int i = 0; i < 6; i++) {
         RC("%s RCDATA \"%s\"\n", embedded[i][0], embedded[i][1]);
         add(&deps, _strdup(embedded[i][1]));
     }

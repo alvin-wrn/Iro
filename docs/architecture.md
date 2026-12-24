@@ -15,12 +15,12 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 | `src/ui` | Views, controls, menus, themes |
 | `src/window` | The frameless window: moving, resizing and snapping |
 | `src/dock` | The tree of panels, the dragging of tabs, floating groups |
-| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting |
-| `src/canvas` | How a canvas is seen: view, rulers, guides, magnet |
-| `src/files` | The project file, and one file for each format to export |
+| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming |
+| `src/canvas` | How a canvas is seen: view, rulers, guides, magnet, grid and composition |
+| `src/files` | The project file, its resources, ZIP, and one file for each format to export |
 | `src/tools`, `src/panels` | One file for each family of tools, and for each panel |
 | `src/i18n`, `src/addons`, `src/ext` | Languages; catalog and installing; DLLs |
-| `src/app` | What puts it together: start, loop, commands, title bar, first run |
+| `src/app` | What puts it together: start, loop, commands, title bar, first run, home, templates, dialogs |
 | `sdk` | The header for extensions |
 
 An addition normally means a file of its own and one line where it registers itself: a panel, a tool or a command.

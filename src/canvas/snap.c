@@ -22,6 +22,7 @@ static bool nearest(const Canvas *c, bool vertical, double reach, int skip, doub
     double fixed[3] = { 0, vertical ? c->w : c->h, (vertical ? c->w : c->h) / 2.0 };
 #define TRY(at) do { double t = (at), d = fabs(v - t); if (d < best) { best = d; *line = t; found = true; } } while (0)
     if (assist.guides && assist.to_guides) for (int i = 0; i < c->guide.n; i++) if (i != skip && c->guide.v[i].vertical == vertical) TRY(c->guide.v[i].at);
+    if (assist.grid && assist.to_grid) { double part = assist.grid_step / assist.grid_parts; TRY(floor(v / part + .5) * part); }
     if (assist.to_edges) { TRY(fixed[0]); TRY(fixed[1]); }
     if (assist.to_middle) TRY(fixed[2]);
 #undef TRY

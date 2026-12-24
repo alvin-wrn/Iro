@@ -1,0 +1,140 @@
+/* The interface without a window: what the wheel, the buttons and the keys do. */
+#include "canvas/view.h"
+#include "doc/edit.h"
+#include "doc/paint.h"
+#include "jobs/jobs.h"
+#include "panels/panel.h"
+#include "platform/clock.h"
+#include "platform/win.h"
+#include "test.h"
+#include "tools/tool.h"
+#include "ui/menu.h"
+#include "ui/widgets.h"
+
+static void nothing(void) { }
+static void changed(bool structure) { (void)structure; }
+static void refused(const char *why) { (void)why; }
+
+static double value = 50, big = 24;
+static int choice;
+
+static void controls(Rect r, void *user)
+{
+    static const char *const names[] = { "one", "two", "three" };
+    (void)user;
+    slider(ui_id("s", 0), rect(r.x0, r.y0, 200, 22), "Red", &value, 0, 255, 1, "");
+    slider(ui_id("s", 1), rect(r.x0, r.y0 + 30, 200, 22), "Size", &big, 1, 1000, 3, " px");
+    dropdown(ui_id("d", 0), rect(r.x0, r.y0 + 60, 200, 22), names, 3, NULL, &choice);
+}
+
+static void layout(void)
+{
+    static Rect all = { 0, 200, 800, 800 };
+    const Panel *p = panel_find("canvas");
+    ui_view(1, rect(0, 0, 800, 200), controls, NULL);
+    ui_view(2, all, p->draw, p->user);
+    menu_layout();
+}
+
+static void mouse(int b, bool down, float x, float y) { ui_mouse_move(x, y); ui_mouse_button(b, down, 1); ui_frame(false); }
+static void click(float x, float y) { mouse(MOUSE_LEFT, true, x, y); mouse(MOUSE_LEFT, false, x, y); }
+
+static float brush(void) { const Tool *t = tool_current(); return t->size(t->user); }
+
+static void wheel(bool ctrl, bool alt, float n)
+{
+    ui_mouse_move(400, 500);
+    ui_mods(false, ctrl, alt);
+    ui_mouse_wheel(n);
+    ui_frame(false);
+    ui_mods(false, false, false);
+    ui_frame(false);
+}
+
+int main(void)
+{
+    jobs_start(nothing);
+    paint_start(&(PaintEvents){ changed, refused });
+    tools_register();
+    panel_canvas_register();
+    ui_init(layout, 1);
+    ui_set_size(800, 800);
+    Project *p = project_new("t", CM_RGB, PRINT_COATED, 72, UNIT_PX);
+    project_add(p, canvas_make("c", 600, 400, 0xFFFFFFFF, "l"), 0);
+    paint_open(p);
+    paint_wait();
+    jobs_drain_ui();
+    ui_frame(false);
+    tool_choose("brush");
+
+    /* Ctrl changes the zoom, Alt the brush, and neither the other one */
+    float zoom = view_now.zoom, size = brush(), oy = view_now.oy;
+    wheel(true, false, 1);
+    CHECK(view_now.zoom > zoom && brush() == size);
+    zoom = view_now.zoom;
+    oy = view_now.oy;
+    wheel(false, true, 1);
+    CHECK(view_now.zoom == zoom && brush() > size && view_now.oy == oy);
+    for (int i = 0; i < 100; i++) wheel(false, true, -1);
+    CHECK(brush() == 1);
+    wheel(false, true, 1);
+    CHECK(brush() == 2);                            /* also the small ones move */
+    for (int i = 0; i < 100; i++) wheel(false, true, 1);
+    CHECK(brush() == 1000 && view_now.zoom == zoom);
+    wheel(false, false, 1);
+    CHECK(view_now.zoom == zoom && view_now.oy > oy);
+
+    /* the left button puts the value under the mouse; the right one moves it from where it is */
+    mouse(MOUSE_LEFT, true, 20, 10);
+    mouse(MOUSE_LEFT, false, 20, 10);
+    CHECK(fabs(value - 25.5) < 1);
+    value = 50;
+    mouse(MOUSE_RIGHT, true, 150, 10);
+    CHECK(value == 50);
+    ui_mouse_move(190, 10);
+    ui_frame(false);
+    CHECK(value == 101);                            /* 40 of 200 is a fifth of 255 */
+    ui_mouse_move(900, 10);
+    ui_frame(false);
+    CHECK(value == 255);
+    ui_mouse_move(890, 10);                         /* and back at once, not after undoing what was left over */
+    ui_frame(false);
+    CHECK(value == 242);
+    mouse(MOUSE_RIGHT, false, 890, 10);
+    CHECK(!ui_active() && !menu_is_open());
+
+    /* typed: what does not fit is the nearest that does */
+    static const struct { const char *text; double want; } typed[] = { { "900", 255 }, { "-3", 0 }, { "128", 128 }, { "nada", 128 } };
+    for (int i = 0; i < COUNT(typed); i++) {
+        ui_frame(false);
+        click(195, 10);
+        CHECK(ui_typing());
+        for (const char *s = typed[i].text; *s; s++) ui_char((u32)*s);
+        ui_frame(false);
+        ui_key(VK_RETURN);
+        ui_frame(false);
+        ui_frame(false);
+        CHECK(value == typed[i].want && !ui_typing());
+    }
+
+    /* a list opens and closes with each click, however fast */
+    double t = clock_now();
+    for (int i = 0; i < 40; i++) {
+        ui_mouse_move(100, 70);
+        ui_mouse_button(MOUSE_LEFT, true, i % 2 + 1);
+        if (i % 3) ui_frame(false);                 /* sometimes both come in the same frame */
+        ui_mouse_button(MOUSE_LEFT, false, 1);
+        ui_frame(false);
+        CHECK(menu_is_open() == !(i & 1));
+    }
+    printf("input    40 clicks on a list: %.2f ms each\n", (clock_now() - t) * 1000 / 40);
+    click(100, 70);
+    click(60, 70 + 20 + 24 + 12);                   /* the second one */
+    ui_frame(false);
+    CHECK(!menu_is_open() && choice == 1);
+    paint_open(NULL);
+    paint_wait();
+    paint_stop();
+    jobs_stop();
+    return REPORT("input");
+}

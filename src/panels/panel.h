@@ -16,6 +16,7 @@ typedef struct {
     float size;                 /* width at the sides, height at the bottom, in dp */
     void (*draw)(Rect r, void *user);
     void (*visible)(bool on);   /* it came into view or went out of it; may be NULL */
+    bool works;                 /* on a project: without one it is not shown */
     void *user;
     const void *owner;
 } Panel;
@@ -31,6 +32,7 @@ void panel_canvas_register(void);
 void panel_canvases_register(void);
 void panel_layers_register(void);
 void panel_guides_register(void);
+void panel_resources_register(void);
 void panel_color_register(void);
 void panel_tool_options_register(void);
 void panel_tools_register(void);

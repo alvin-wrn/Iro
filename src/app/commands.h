@@ -17,6 +17,7 @@ typedef struct {
     int group;                  /* there is a gap between groups */
     int key;                    /* virtual key, or 0 */
     bool ctrl, shift;
+    char sub[32];               /* the menu that opens beside it, instead of run */
     void (*run)(void *user);
     bool (*enabled)(void *user);    /* NULL: always */
     bool (*checked)(void *user);    /* NULL: never */

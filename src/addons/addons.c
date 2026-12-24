@@ -175,19 +175,21 @@ void addons_refresh(void)
     jobs_run_blocking(ask_catalog, mem_alloc(sizeof(Found)));
 }
 
-static void add_builtin(AddonType t, const char *id, const char *name, const char *en, const char *es)
+/* The plugin.json of what is inside the program. */
+static bool inside(const char *id, Addon *a)
 {
-    Addon a = { .type = t, .builtin = true, .enabled = true };
-    str_copy(a.id, sizeof a.id, id);
-    str_copy(a.name, sizeof a.name, name);
-    str_copy(a.author, sizeof a.author, "Iro");
-    str_copy(a.locale, sizeof a.locale, id);
-    str_copy(a.about[0], sizeof a.about[0], en);
-    str_copy(a.about[1], sizeof a.about[1], es);
-    if (t == ADDON_THEME) {
-        static const u32 p[5] = { 0xFF161616, 0xFF212121, 0xFF2D2D2D, 0xFFD9C6B0, 0xFFDCDCDC };
-        memcpy(a.preview, p, sizeof p);
-    }
+    char name[80];
+    size_t n;
+    snprintf(name, sizeof name, "INFO_%s", id);
+    const char *text = resource_get(name, &n);
+    return text && addon_parse(text, n, a);
+}
+
+static void add_builtin(const char *id)
+{
+    Addon a;
+    if (!inside(id, &a)) return;
+    a.builtin = true;
     merge(&a);
 }
 
@@ -196,9 +198,9 @@ void addons_set_folder(const char *dir) { str_copy(folder, sizeof folder, dir); 
 void addons_start(void (*changed)(void))
 {
     on_change = changed;
-    add_builtin(ADDON_LANGUAGE, "en", "English", "English.", "Ingl\xC3\xA9s.");
-    add_builtin(ADDON_LANGUAGE, "es", "Espa\xC3\xB1ol", "Spanish.", "Espa\xC3\xB1ol.");
-    add_builtin(ADDON_THEME, "iro-dark", "Iro Dark", "Neutral grays that do not color what you see.", "Grises neutros que no ti\xC3\xB1" "en lo que ves.");
+    add_builtin("en");
+    add_builtin("es");
+    add_builtin("iro-dark");
     jobs_run_blocking(scan, mem_alloc(sizeof(Found)));
     addons_refresh();
 }
@@ -282,9 +284,25 @@ void addons_enable(Addon *a, bool on)
     on_change();
 }
 
+/* The copy on the disk is older than the one that came with this version of Iro:
+   it would lack texts, or have colours that were left behind. It stays where it is. */
+static bool left_behind(const Addon *a)
+{
+    Addon mine, disk;
+    size_t n;
+    if (!a->builtin || !inside(a->id, &mine)) return false;
+    StrBuf p = { 0 };
+    path_of(&p, a->type, a->id, "plugin.json");
+    char *text = fs_read(p.s, &n);
+    bool old = !text || !addon_parse(text, n, &disk) || compare_versions(disk.version, mine.version) < 0;
+    mem_free(text);
+    sb_free(&p);
+    return old;
+}
+
 char *addon_read(const Addon *a, size_t *n)
 {
-    if (a->installed[0]) {
+    if (a->installed[0] && !left_behind(a)) {
         StrBuf p = { 0 };
         path_of(&p, a->type, a->id, a->entry);
         char *text = fs_read(p.s, n);

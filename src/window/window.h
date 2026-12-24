@@ -11,7 +11,7 @@ typedef struct {
     void (*scaled)(float scale);
     void (*key)(int vk);                /* before the interface sees it */
     void (*key_up)(int vk);
-    void (*power)(void);
+    void (*surroundings)(void);        /* the power, the screens, or which one it is on */
     void (*tick)(void);                 /* work for the interface thread is waiting */
     bool (*closing)(void);              /* false: stay open */
 } WindowEvents;
@@ -41,5 +41,6 @@ bool window_is_active(void);
    everything that has arrived. False when the program has to end. */
 bool window_pump(double wait);
 int window_refresh_rate(void);
+double window_last_input(void);         /* when the mouse or the keyboard was used, on Iro's clock */
 
 #endif

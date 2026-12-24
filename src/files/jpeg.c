@@ -90,7 +90,7 @@ static void head(Image *im, StrBuf *out)
     if (!im->cmyk) {
         u32 dpi = (u32)iclamp((int)(im->dpi + .5), 1, 65535);
         sb_add(&b, "JFIF\0\1\1\1", 8);
-        put_be16(&b, dpi);
+        put_be16(&b, (u32)iclamp((int)(im->dpi_x + .5), 1, 65535));
         put_be16(&b, dpi);
         put_be16(&b, 0);
         segment(out, 0xE0, &b);

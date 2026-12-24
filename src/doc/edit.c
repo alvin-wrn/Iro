@@ -1,6 +1,7 @@
 #include "doc/edit.h"
 #include "core/str.h"
 #include "doc/blend.h"
+#include "doc/transform.h"
 #include "jobs/jobs.h"
 
 static void add_name(char *out, size_t cap, const char *name, const char *more)
@@ -70,6 +71,32 @@ static void resize(Canvas *c, int w, int h, int dx, int dy)
     c->surface = surface_new(c->tw * c->th);
 }
 
+static void turn_canvas(Canvas *c, Turn t)
+{
+    const int box[4] = { 0, 0, c->w, c->h };
+    Affine a = affine_turn(t, box);
+    bool side = t == TURN_RIGHT || t == TURN_LEFT;
+    if (side) {                         /* its corner is that of the canvas, not one around the same middle */
+        a.m[2] = t == TURN_RIGHT ? c->h : 0;
+        a.m[5] = t == TURN_RIGHT ? 0 : c->w;
+        int w = c->w;
+        c->w = c->h;
+        c->h = w;
+        c->tw = (c->w + TILE - 1) / TILE;
+        c->th = (c->h + TILE - 1) / TILE;
+    }
+    for (int i = 0; i < c->layer.n; i++) put_store(&c->layer.v[i], store_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
+    for (int i = 0; i < c->guide.n; i++) {
+        Guide *g = &c->guide.v[i];
+        double x = a.m[0] * (g->vertical ? g->at : 0) + a.m[1] * (g->vertical ? 0 : g->at) + a.m[2];
+        double y = a.m[3] * (g->vertical ? g->at : 0) + a.m[4] * (g->vertical ? 0 : g->at) + a.m[5];
+        g->vertical ^= side;
+        g->at = g->vertical ? x : y;
+    }
+    surface_free(c->surface);
+    c->surface = surface_new(c->tw * c->th);
+}
+
 /* ---- canvases ---- */
 
 static bool on_canvases(Project *p, int i, const Edit *e)
@@ -131,6 +158,11 @@ static bool on_canvas(Project *p, int i, const Edit *e)
         project_edit(p, i)->paper = (u32)e->a;
         return true;
     }
+    if (e->kind == EDIT_CANVAS_TURN) {
+        if (e->a < 0 || e->a >= TURN_COUNT) return false;
+        turn_canvas(project_edit(p, i), (Turn)e->a);
+        return true;
+    }
     if (old->w == e->a && old->h == e->b && !e->c && !e->d) return false;
     resize(project_edit(p, i), e->a, e->b, e->c, e->d);
     return true;
@@ -144,7 +176,9 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     int k = e->layer ? canvas_find_layer(old, e->layer) : old->active;
     if (k < 0) return false;
     const Layer *was = &old->layer.v[k];
-    bool touches = e->kind == EDIT_LAYER_DELETE || e->kind == EDIT_LAYER_CLEAR || e->kind == EDIT_LAYER_SHIFT || e->kind == EDIT_LAYER_MERGE;
+    bool touches = e->kind == EDIT_LAYER_DELETE || e->kind == EDIT_LAYER_CLEAR || e->kind == EDIT_LAYER_SHIFT || e->kind == EDIT_LAYER_MERGE
+                || e->kind == EDIT_LAYER_TURN || e->kind == EDIT_LAYER_SCALE;
+    int box[4];
     if (touches && (was->locked || (e->kind == EDIT_LAYER_MERGE && k > 0 && old->layer.v[k - 1].locked))) { *refused = "layer.is.locked"; return false; }
     /* first what would change nothing */
     switch (e->kind) {
@@ -160,6 +194,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_KEEP_ALPHA: if (was->keep_alpha == !!e->a) return false; break;
     case EDIT_LAYER_CLEAR: if (!store_bytes(was->store)) return false; break;
     case EDIT_LAYER_SHIFT: if (!base && !e->a && !e->b) return false; break;
+    case EDIT_LAYER_TURN: if (e->a < 0 || e->a >= TURN_COUNT || !store_bounds(was->store, box)) return false; break;
     default: break;
     }
     Canvas *c = project_edit(p, i);
@@ -213,11 +248,19 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         break;
     }
     case EDIT_LAYER_CLEAR: put_store(l, store_new(0, 0, c->tw, c->th)); break;
-    case EDIT_LAYER_SHIFT: {
+    case EDIT_LAYER_TURN: {
+        Affine a = affine_turn((Turn)e->a, box);
+        put_store(l, store_affine(l->store, &a, false, c->tw, c->th));
+        break;
+    }
+    case EDIT_LAYER_SHIFT: case EDIT_LAYER_SCALE: {
         const Store *from = l->store;
         int b = base ? project_find(base, c->id) : -1, bl = b < 0 ? -1 : canvas_find_layer(base->canvas.v[b], l->id);
         if (bl >= 0) from = base->canvas.v[b]->layer.v[bl].store;
-        put_store(l, store_shift(from, e->a, e->b, c->tw, c->th));
+        if (e->kind == EDIT_LAYER_SHIFT) { put_store(l, store_shift(from, e->a, e->b, c->tw, c->th)); break; }
+        if (!store_bounds(from, box)) break;
+        Affine a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
+        put_store(l, store_affine(from, &a, e->b != 0, c->tw, c->th));
         break;
     }
     default: break;
@@ -259,9 +302,20 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
         p->print = (Print)iclamp(e->b, 0, PRINT_COUNT - 1);
         p->unit = (Unit)iclamp(e->c, 0, UNIT_COUNT - 1);
         if (e->v >= 1) p->dpi = e->v;
-        changed = strcmp(p->name, now->name) || p->mode != now->mode || p->print != now->print || p->unit != now->unit || p->dpi != now->dpi;
+        if (e->m[0] > 0) p->aspect = e->m[0];
+        if (e->d > 0) p->media = (Media)iclamp(e->d - 1, 0, MEDIA_COUNT - 1);
+        changed = p->media != now->media || strcmp(p->name, now->name) || p->mode != now->mode || p->print != now->print || p->unit != now->unit || p->dpi != now->dpi || p->aspect != now->aspect;
     }
-    else if (e->kind == EDIT_CANVAS_NAME || e->kind == EDIT_CANVAS_SIZE || e->kind == EDIT_CANVAS_PAPER) changed = on_canvas(p, i, e);
+    else if (e->kind == EDIT_RESOURCE_ADD) {
+        changed = e->path[0] != 0;
+        for (int k = 0; k < p->res.n; k++) changed &= _stricmp(p->res.v[k].path, e->path) != 0;
+        if (changed) project_add_resource(p, e->path, NULL);
+    }
+    else if (e->kind == EDIT_RESOURCE_DELETE) {
+        changed = e->a >= 0 && e->a < p->res.n;
+        if (changed) vec_remove(&p->res, e->a);
+    }
+    else if (e->kind == EDIT_CANVAS_NAME || e->kind == EDIT_CANVAS_SIZE || e->kind == EDIT_CANVAS_PAPER || e->kind == EDIT_CANVAS_TURN) changed = on_canvas(p, i, e);
     else if (e->kind < EDIT_LAYER_ADD) changed = on_canvases(p, i, e);
     else if (e->kind < EDIT_GUIDE_ADD) changed = on_layers(p, i, e, base, refused);
     else changed = on_guides(p, i, e);

@@ -1,4 +1,4 @@
-/* Dragging a tab: guides over the group under the mouse and at the edges of the
+/* Dragging a tab, or a whole group by its grip: guides over the group under the mouse and at the edges of the
    workspace, a preview of the result, and the drop. */
 #include "core/str.h"
 #include "dock/dock_internal.h"
@@ -13,7 +13,7 @@
 
 typedef struct { bool on, shown; u32 target; Side side; int index; Rect preview, pad; } Goal;
 
-static bool dragging;
+static bool dragging, whole;
 static char panel[64];
 static float grab_x, grab_y;
 static Goal pads[PADS];
@@ -22,8 +22,9 @@ static Goal goal;
 
 static const char *const icons[] = { "dock-tab", "dock-left", "dock-right", "dock-top", "dock-bottom" };
 
-void drag_begin(const char *p, Rect tab)
+void drag_begin(const char *p, Rect tab, bool all)
 {
+    whole = all;
     dragging = true;
     str_copy(panel, sizeof panel, p);
     grab_x = in.x - tab.x0;
@@ -63,6 +64,11 @@ static Node *under(Node *n)
     return NULL;
 }
 
+static void choose(u32 target, Side side)
+{
+    for (int i = 0; i < npads; i++) if (pads[i].target == target && pads[i].side == side) goal = pads[i];
+}
+
 static void find_goal(Rect area)
 {
     float m = dp(PAD) / 2 + dp(10), step = dp(PAD + 6);
@@ -72,7 +78,8 @@ static void find_goal(Rect area)
     goal = (Goal){ 0 };
     for (int i = dock_tree.floats.n - 1; i >= 0 && !at; i--) at = under(dock_tree.floats.v[i].leaf);
     if (at) floating = true; else at = under(dock_tree.root);
-    if (at && at->tab.n == 1 && !strcmp(at->tab.v[0], panel)) at = NULL;
+    int own;
+    if (at && (whole || at->tab.n == 1) && tree_find(&dock_tree, panel, &own) == at) at = NULL;
 
     if (at && in.y < at->r.y0 + dp(TAB_H)) {
         Rect strip = at->r;
@@ -98,12 +105,22 @@ static void find_goal(Rect area)
         pad(mx, area.y0 + m, 0, SIDE_TOP, half(area, SIDE_TOP, .28f));
         pad(mx, area.y1 - m, 0, SIDE_BOTTOM, half(area, SIDE_BOTTOM, .28f));
     }
-    for (int i = npads - 1; i >= 0; i--) if (rect_has(pads[i].pad, in.x, in.y)) { goal = pads[i]; break; }
+    for (int i = npads - 1; i >= 0; i--) if (rect_has(pads[i].pad, in.x, in.y)) { goal = pads[i]; return; }
+    if (goal.on || !dock_tree.root || !rect_has(area, in.x, in.y)) return;
+    /* there is no need to hit a guide: near an edge is enough */
+    float edge = dp(48);
+    if (in.x < area.x0 + edge) choose(0, SIDE_LEFT);
+    else if (in.x > area.x1 - edge) choose(0, SIDE_RIGHT);
+    else if (in.y > area.y1 - edge) choose(0, SIDE_BOTTOM);
+    else if (at && !floating) {
+        float x = (in.x - at->r.x0) / rect_w(at->r), y = (in.y - at->r.y0) / rect_h(at->r), near_ = fmin2(fmin2(x, 1 - x), fmin2(y, 1 - y));
+        if (near_ < .2f) choose(at->id, near_ == x ? SIDE_LEFT : near_ == 1 - x ? SIDE_RIGHT : near_ == y ? SIDE_TOP : SIDE_BOTTOM);
+    }
 }
 
 static void drop(Rect area)
 {
-    DockOp o = { .kind = goal.on ? OP_DROP : OP_DROP_FLOAT, .target = goal.target, .side = goal.side, .index = goal.index };
+    DockOp o = { .kind = goal.on ? OP_DROP : OP_DROP_FLOAT, .target = goal.target, .side = goal.side, .index = goal.index, .whole = whole };
     str_copy(o.panel, sizeof o.panel, panel);
     if (goal.on && !goal.target && goal.side == SIDE_CENTER) o.side = SIDE_TOP;
     o.x = (in.x - grab_x - area.x0) / ui_scale();
@@ -135,7 +152,15 @@ static void view(Rect r, void *user)
         draw_icon(pads[i].pad, icons[pads[i].side], 20, on ? theme.on_accent : theme.text);
     }
     const Panel *p = panel_find(panel);
-    const char *title = p ? tr(p->title) : panel;
+    char title[256];
+    str_copy(title, sizeof title, p ? tr(p->title) : panel);
+    int own;
+    const Node *n = whole ? tree_find(&dock_tree, panel, &own) : NULL;
+    for (int i = 0; n && i < n->tab.n; i++) {
+        const Panel *q = i == own ? NULL : panel_find(n->tab.v[i]);
+        size_t k = strlen(title);
+        if (q) snprintf(title + k, sizeof title - k, "  \xC2\xB7  %s", tr(q->title));
+    }
     Rect g = rect(in.x + dp(14), in.y + dp(12), text_dp(FONT_STRONG, TEXT_BODY, title) + dp(38), dp(26));
     draw_shadow(g, dp(4), dp(10));
     draw_rect(g, dp(4), theme.popup);

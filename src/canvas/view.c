@@ -1,6 +1,7 @@
 #include "canvas/view.h"
+#include "canvas/assist.h"
 
-View view_now = { .zoom = 1 };
+View view_now = { .zoom = 1, .ax = 1 };
 
 static bool hand;
 void view_hand(bool on) { if (hand != on) { hand = on; ui_dirty_all(); } }
@@ -18,7 +19,7 @@ static const Canvas *seen(void)
 
 static void keep_near(const Canvas *c)
 {
-    float m = dp(48), w = (float)c->w * view_now.zoom, h = (float)c->h * view_now.zoom;
+    float m = dp(48), w = (float)c->w * view_now.zoom * view_now.ax, h = (float)c->h * view_now.zoom;
     view_now.ox = floorf(fclamp(view_now.ox, m - w, rect_w(view_now.box) - m) + .5f);
     view_now.oy = floorf(fclamp(view_now.oy, m - h, rect_h(view_now.box) - m) + .5f);
 }
@@ -27,8 +28,8 @@ static void fit(const Canvas *c)
 {
     float m = dp(24);
     View *v = &view_now;
-    v->zoom = fclamp(fmin2((rect_w(v->box) - 2 * m) / (float)c->w, (rect_h(v->box) - 2 * m) / (float)c->h), .01f, 1);
-    v->ox = floorf((rect_w(v->box) - (float)c->w * v->zoom) / 2);
+    v->zoom = fclamp(fmin2((rect_w(v->box) - 2 * m) / ((float)c->w * v->ax), (rect_h(v->box) - 2 * m) / (float)c->h), .01f, 1);
+    v->ox = floorf((rect_w(v->box) - (float)c->w * v->zoom * v->ax) / 2);
     v->oy = floorf((rect_h(v->box) - (float)c->h * v->zoom) / 2);
 }
 
@@ -40,7 +41,13 @@ static Kept *find(u32 id)
 
 void view_place(const Canvas *c, Rect box)
 {
-    bool moved = memcmp(&view_now.box, &box, sizeof box) != 0;
+    float ax = assist.aspect && project_current() ? (float)project_current()->aspect : 1;
+    bool moved = memcmp(&view_now.box, &box, sizeof box) != 0 || ax != view_now.ax;
+    if (ax != view_now.ax) {            /* the middle stays in the middle */
+        float mid = rect_w(box) / 2;
+        view_now.ox = mid - (mid - view_now.ox) * ax / view_now.ax;
+        view_now.ax = ax;
+    }
     view_now.box = box;
     if (c->id == current) { if (moved) keep_near(c); return; }
     if (current) {

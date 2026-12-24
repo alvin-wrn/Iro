@@ -16,6 +16,7 @@ void commands_remove_owner(const void *owner)
 
 static bool run(const Command *c)
 {
+    if (!c->run) return false;
     if (c->enabled && !c->enabled(c->user)) return false;
     Command copy = *c;          /* running it may change the list */
     copy.run(copy.user);
@@ -64,18 +65,18 @@ static void picked(void *user)
     command_run(user);
 }
 
-void command_menu(const char *menu, Rect anchor)
+/* The ids of the first level and of the one beside it live at the same time. */
+static int fill(const char *menu, MenuItem *items, int cap, char (*ids)[64])
 {
-    static char ids[64][64];
-    MenuItem items[64];
     int n = 0;
     for (int g = 0; g < 16; g++)
-        for (int i = 0; i < all.n && n < 64; i++) {
+        for (int i = 0; i < all.n && n < cap; i++) {
             const Command *c = &all.v[i];
             if (iclamp(c->group, 0, 15) != g || !belongs(c->menu, menu)) continue;
             MenuItem *m = &items[n];
             memset(m, 0, sizeof *m);
             str_copy(ids[n], sizeof ids[n], c->id);
+            str_copy(m->sub, sizeof m->sub, c->sub);
             str_copy(m->label, sizeof m->label, tr(c->label));
             str_copy(m->icon, sizeof m->icon, c->icon);
             key_name(c, m->keys, sizeof m->keys);
@@ -86,6 +87,21 @@ void command_menu(const char *menu, Rect anchor)
             m->user = ids[n];
             n++;
         }
+    return n;
+}
+
+static int fill_sub(const char *menu, MenuItem *items, int cap)
+{
+    static char ids[64][64];
+    return fill(menu, items, imin(cap, 64), ids);
+}
+
+void command_menu(const char *menu, Rect anchor)
+{
+    static char ids[64][64];
+    static MenuItem items[64];
+    int n = fill(menu, items, 64, ids);
+    menu_set_filler(fill_sub);
     str_copy(open_menu, sizeof open_menu, menu);
     menu_open(items, n, anchor);
 }

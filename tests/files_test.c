@@ -5,6 +5,7 @@
 #include "doc/paint.h"
 #include "files/export.h"
 #include "files/project_file.h"
+#include "files/resources.h"
 #include "jobs/jobs.h"
 #include "platform/clock.h"
 #include "platform/fs.h"
@@ -19,6 +20,8 @@ DEFINE_GUID(CLSID_Factory, 0xcacaf262, 0x9370, 0x4615, 0xa1, 0x3b, 0x9f, 0x55, 0
 
 static char dir[MAX_PATH + 40];
 static IWICImagingFactory *factory;
+
+static int missing;
 
 static void nothing(void) { }
 static void changed(bool structure) { (void)structure; }
@@ -182,7 +185,7 @@ static bool same_project(const Project *a, const Project *b)
 static void projects(const Project *p)
 {
     const char *why;
-    CHECK(project_save(p, file("a.iro")));
+    CHECK(project_save(p, file("a.iro"), &missing));
     Project *q = project_load(file("a.iro"), &why);
     CHECK(q && same_project(p, q));
     project_free(q);
@@ -211,6 +214,89 @@ static void projects(const Project *p)
     fs_remove(file("b.iro"));
 }
 
+/* The files a project uses, with each way of keeping them. */
+static bool holds(const Project *p, int i, const char *text)
+{
+    char where[520];
+    size_t n = 0;
+    resource_where(p, &p->res.v[i], where, sizeof where);
+    fs_remove(file("out.bin"));
+    char *s = resource_extract(where, file("out.bin")) ? fs_read(file("out.bin"), &n) : NULL;
+    bool ok = s && n == strlen(text) && !memcmp(s, text, n);
+    mem_free(s);
+    fs_remove(file("out.bin"));
+    return ok;
+}
+
+static void media(Project *p)
+{
+    static const char *const names[] = { "suelto.iro", "proyecto\\p.iro", "junto.irop" };
+    static char big[5000];
+    const char *why;
+    Peek k;
+    memset(big, 'a', sizeof big - 1);
+    p->aspect = 1.5;
+    for (int m = 0; m < MEDIA_COUNT; m++) {
+        fs_mkdirs(file("origen"));
+        fs_mkdirs(file("proyecto"));
+        fs_write(file("origen\\Fuente \xC3\xB1.TTF"), big, strlen(big));
+        fs_write(file("origen\\foto.png"), "png", 3);
+        p->res.n = 0;
+        p->id = doc_new_id();
+        p->media = (Media)m;
+        project_add_resource(p, file("origen\\Fuente \xC3\xB1.TTF"), NULL);
+        project_add_resource(p, file("origen\\foto.png"), NULL);
+        project_add_resource(p, file("origen\\foto.png"), NULL);        /* another name for the second */
+        CHECK(p->res.v[0].kind == RES_FONT && p->res.v[1].kind == RES_IMAGE && !strcmp(p->res.v[2].name, "foto 2.png"));
+        CHECK(project_save(p, file(names[m]), &missing) && !missing);
+        if (m != MEDIA_LINK) {                  /* it no longer needs the first ones */
+            fs_remove(file("origen\\Fuente \xC3\xB1.TTF"));
+            fs_remove(file("origen\\foto.png"));
+        }
+        Project *q = project_load(file(names[m]), &why);
+        CHECK(q && same_project(p, q) && q->media == (Media)m && q->aspect == 1.5 && q->res.n == 3);
+        CHECK(q && holds(q, 0, big) && holds(q, 1, "png") && holds(q, 2, "png"));
+        /* the one in memory goes on, and so does the one just opened */
+        CHECK(project_save(p, file(names[m]), &missing) && !missing);
+        CHECK(q && project_save(q, file(names[m]), &missing) && !missing && holds(q, 0, big));
+        project_free(q);
+        CHECK(project_peek(file(names[m]), &k) && k.w == W_ && k.canvases == 2 && k.px && k.pw == PREVIEW && k.ph == (int)(H_ * (PREVIEW / (W_ * 1.5)) + .5));
+        mem_free(k.px);
+        /* from this way to a self-contained copy somewhere else */
+        p->media = MEDIA_PACK;
+        CHECK(project_save(p, file("otro.irop"), &missing) && !missing);
+        q = project_load(file("otro.irop"), &why);
+        CHECK(q && holds(q, 0, big) && holds(q, 2, "png"));
+        project_free(q);
+        FsList list = { 0 };
+        fs_list(file("proyecto\\images"), &list);
+        CHECK(m < MEDIA_FOLDER || list.n == 2);                         /* saved three times, copied once */
+        vec_free(&list);
+    }
+    size_t n;
+    char *data = fs_read(file("junto.irop"), &n);
+    u32 seed = 11;
+    int opened = 0;
+    for (int i = 0; i < 40 && data; i++) {
+        seed = seed * 1664525 + 1013904223;
+        size_t at = i < 10 ? seed % n : n - 1 - seed % 700;
+        data[at] ^= 0x15;
+        fs_write(file("roto.irop"), data, n);
+        Project *q = project_load(file("roto.irop"), &why);
+        opened += q != NULL;
+        project_free(q);
+        if (project_peek(file("roto.irop"), &k)) mem_free(k.px);
+        data[at] ^= 0x15;
+    }
+    printf("files    %d of 40 damaged archives could still be read\n", opened);
+    mem_free(data);
+    static const char *const all[] = { "suelto.iro", "proyecto\\p.iro", "junto.irop", "otro.irop", "roto.irop", "proyecto\\fonts\\Fuente \xC3\xB1.TTF",
+                                       "proyecto\\images\\foto.png", "proyecto\\images\\foto 2.png", "origen\\foto.png", "origen\\Fuente \xC3\xB1.TTF" };
+    static const char *const dirs[] = { "proyecto\\fonts", "proyecto\\images", "proyecto", "origen" };
+    for (int i = 0; i < COUNT(all); i++) fs_remove(file(all[i]));
+    for (int i = 0; i < COUNT(dirs); i++) CHECK(fs_remove_empty_dir(file(dirs[i])));
+}
+
 static volatile LONG frozen;
 static Project *copy;
 static void keep(Project *p, void *user) { (void)user; copy = p; InterlockedIncrement(&frozen); }
@@ -227,7 +313,7 @@ static void speed(void)
     }
     project_add(p, c, 0);
     double t = clock_now();
-    CHECK(project_save(p, file("big.iro")));
+    CHECK(project_save(p, file("big.iro"), &missing));
     double a = clock_now();
     const char *why;
     Project *q = project_load(file("big.iro"), &why);
@@ -281,6 +367,7 @@ int main(void)
     managed(copy, OUT_CMYK_COATED, PRINT_COATED);
     managed(copy, OUT_CMYK_WEB, PRINT_WEB);
     projects(copy);
+    media(copy);
     project_free(copy);
     speed();
     paint_stop();

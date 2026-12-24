@@ -69,5 +69,5 @@ static void visible(bool on) { if (!on) thumbs_rest(false); }
 
 void panel_canvases_register(void)
 {
-    panel_add(&(Panel){ .id = "canvases", .title = "panel.canvases", .icon = "canvases", .home = HOME_RIGHT, .size = 256, .draw = draw, .visible = visible });
+    panel_add(&(Panel){ .id = "canvases", .works = true, .title = "panel.canvases", .icon = "canvases", .home = HOME_RIGHT, .size = 256, .draw = draw, .visible = visible });
 }

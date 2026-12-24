@@ -13,6 +13,9 @@ void compose_box(const Canvas *c, int tx, int ty, const int box[4], u32 *out, bo
 void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print);
 void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out);
 
+/* The whole canvas in w by h; out holds as many. */
+void compose_preview(const Canvas *c, int w, int h, u32 *out, ColorMode mode, Print print);
+
 /* What is there, not premultiplied and before the mode; false outside of it. Only
    while nobody paints, or on a frozen project. */
 bool compose_pick(const Canvas *c, int x, int y, u32 *argb);

@@ -6,7 +6,7 @@ static int line(const Image *im) { return ((im->channels == 1 && !im->bits ? im-
 static void head(Image *im, StrBuf *out)
 {
     int colors = im->bits ? 2 : im->channels == 1 ? 256 : 0, info = im->alpha ? 108 : 40;
-    u32 meter = (u32)(im->dpi / .0254 + .5), start = (u32)(14 + info + colors * 4);
+    u32 meter = (u32)(im->dpi / .0254 + .5), meter_x = (u32)(im->dpi_x / .0254 + .5), start = (u32)(14 + info + colors * 4);
     u64 size = (u64)line(im) * (u64)im->h;
     sb_add(out, "BM", 2);
     put_le32(out, (u32)(size + start));
@@ -19,7 +19,7 @@ static void head(Image *im, StrBuf *out)
     put_le16(out, im->bits ? 1 : 8u * (u32)im->channels);
     put_le32(out, im->alpha ? 3 : 0);
     put_le32(out, (u32)size);
-    put_le32(out, meter);
+    put_le32(out, meter_x);
     put_le32(out, meter);
     put_le32(out, (u32)colors);
     put_le32(out, 0);

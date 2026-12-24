@@ -1,6 +1,7 @@
 /* The canvas panel: what the mouse does over the picture, and what is drawn on it. */
 #include "app/commands.h"
 #include "canvas/assist.h"
+#include "canvas/grid.h"
 #include "canvas/guides.h"
 #include "canvas/picture.h"
 #include "canvas/rulers.h"
@@ -14,17 +15,6 @@
 #define STRIP 22.f
 
 static bool panning, drawing;
-
-static void nothing(Rect r)
-{
-    draw_rect(r, 0, theme.pasteboard);
-    float cx = floorf((r.x0 + r.x1) / 2), cy = floorf((r.y0 + r.y1) / 2);
-    const char *label = tr("project.new"), *open = tr("project.open");
-    float w = button_width(label), o = button_width(open), x = cx - floorf((w + o + dp(6)) / 2);
-    draw_text((Rect){ r.x0, cy - dp(30), r.x1, cy - dp(8) }, ALIGN_CENTER, FONT_REGULAR, TEXT_BODY, theme.muted, tr("project.none"));
-    if (button(ui_id("new", 0), rect(x, cy, w, dp(BUTTON_H)), label, BUTTON_PRIMARY, true)) command_run("file.new");
-    if (button(ui_id("open", 0), rect(x + w + dp(6), cy, o, dp(BUTTON_H)), open, BUTTON_PLAIN, true)) command_run("file.open");
-}
 
 /* The canvases of the project, when there are several. */
 static void strip(Rect r, const Project *p)
@@ -54,7 +44,12 @@ static void mouse(Rect box, bool taken)
     const Tool *tool = tool_current(), *held = NULL;
     bool over = ui_over(box);
     if (over && in.wheel != 0) {
-        if (in.ctrl || in.alt) view_zoom(powf(1.2f, in.wheel), in.x, in.y);
+        if (in.ctrl) view_zoom(powf(1.2f, in.wheel), in.x, in.y);
+        else if (in.alt) {
+            float s = tool->size ? tool->size(tool->user) : 0;
+            /* one pixel at least, so that small ones change too */
+            if (s > 0 && tool->resize) tool->resize(tool->user, s + in.wheel * fmax2(1, s * .1f));
+        }
         else if (in.shift) view_pan(in.wheel * dp(64), 0);
         else view_pan(0, in.wheel * dp(64));
     }
@@ -92,6 +87,12 @@ static void pointer(const Tool *tool)
     if (view_has_hand() || panning) ui_set_cursor(CURSOR_HAND);
     else if (size >= 6) {
         ui_set_cursor(CURSOR_NONE);
+        float ax = view_aspect();
+        for (int k = 0; ax != 1 && k < 72; k++) {
+            float t = (float)k * IRO_PI / 36, x = floorf(in.x + cosf(t) * size * ax / 2), y = floorf(in.y + sinf(t) * size / 2);
+            draw_rect(rect(x, y, 2, 2), 1, k % 2 ? 0xC0FFFFFF : 0xA0000000);
+        }
+        if (ax != 1) return;
         draw_arc(in.x, in.y, size / 2 + 1, 1, 0, 7, 0xB0FFFFFF);
         draw_arc(in.x, in.y, size / 2 + 2, 1, 0, 7, 0x90000000);
     } else ui_set_cursor(tool->size ? CURSOR_CROSS : tool->cursor);
@@ -102,7 +103,7 @@ static void draw(Rect r, void *user)
     (void)user;
     const Project *p = project_current();
     const Canvas *c = project_canvas();
-    if (!c) { picture_forget(); panning = drawing = false; nothing(r); return; }
+    if (!c) { picture_forget(); panning = drawing = false; return; }
     if (p->canvas.n > 1) strip(cut_top(&r, dp(STRIP)), p);
     Rect top = { 0 }, left = { 0 }, corner = { 0 };
     if (assist.rulers) {
@@ -119,6 +120,7 @@ static void draw(Rect r, void *user)
     clip_push(r);
     draw_rect(r, 0, theme.pasteboard);
     picture_draw(c);
+    grid_draw(c);
     guides_draw(p, c);
     if (!guiding && (ui_over(r) || drawing)) pointer(tool);
     clip_pop();
@@ -127,5 +129,5 @@ static void draw(Rect r, void *user)
 
 void panel_canvas_register(void)
 {
-    panel_add(&(Panel){ .id = "canvas", .title = "panel.canvas", .icon = "canvas", .home = HOME_CENTER, .size = 800, .draw = draw });
+    panel_add(&(Panel){ .id = "canvas", .works = true, .title = "panel.canvas", .icon = "canvas", .home = HOME_CENTER, .size = 800, .draw = draw });
 }

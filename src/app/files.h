@@ -4,7 +4,9 @@
 
 #include "doc/document.h"
 
-void files_new(Project *p);             /* takes it; asks first about the one there was */
+/* Takes it; asks first about the one there was. folder: where it is saved at once
+   under its name, or "" to leave that for later. */
+void files_new(Project *p, const char *folder);
 void files_open(const char *path);      /* NULL: asks which */
 void files_save(bool other_name);
 void files_close(void);

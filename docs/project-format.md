@@ -50,6 +50,9 @@ A block without paint is not written.
   "print": "coated",
   "dpi": 300,
   "unit": "mm",
+  "pixelAspect": 1,
+  "media": "folder",
+  "resources": [{ "name": "Lora", "path": "fonts/Lora.ttf" }],
   "activeCanvas": 0,
   "canvases": [{
     "name": "Cover",
@@ -73,6 +76,20 @@ A block without paint is not written.
 ```
 
 - Sizes and guides are in pixels; `unit` is only how they are shown.
+- `pixelAspect` is the width of a pixel for a height of 1. Without it, 1.
+- `preview` says where the small picture for the list of projects is, so the list does not read the layers.
 - Without `background`, the canvas is transparent.
 - Layers go from the bottom to the top. `firstBlock` and `blocks` say which rows of the table are theirs.
-- The names of `mode` are in `color_mode_ids`, those of `print` in `print_ids`, and those of `blend` in `blend_ids`.
+- The names of `mode` are in `color_mode_ids`, those of `print` in `print_ids`, those of `blend` in `blend_ids`, and those of `media` in `media_ids`.
+
+## Files of the project
+
+`media` says what happens, when saving, to the fonts, pictures and other files in `resources`:
+
+| | |
+|---|---|
+| `link` | They stay where they are, and `path` says where |
+| `folder` | They are copied beside the project, in `fonts`, `images` and `files`; `path` starts at the folder of the project, which can be moved or shared whole |
+| `pack` | Everything goes in one `.irop` |
+
+A `.irop` is a ZIP: `project.iro`, stored without compressing because its blocks already are, and the same three folders. Any program for ZIP can take the files out.

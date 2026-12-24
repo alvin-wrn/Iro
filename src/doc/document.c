@@ -237,6 +237,7 @@ Project *project_new(const char *name, ColorMode mode, Print print, double dpi, 
     p->mode = mode;
     p->print = print;
     p->dpi = dpi;
+    p->aspect = 1;
     p->unit = unit;
     return p;
 }
@@ -248,6 +249,7 @@ void project_free(Project *p)
     if (!p || InterlockedDecrement(&p->refs)) return;
     for (int i = 0; i < p->canvas.n; i++) canvas_free(p->canvas.v[i]);
     vec_free(&p->canvas);
+    vec_free(&p->res);
     mem_free(p);
 }
 
@@ -257,8 +259,46 @@ Project *project_copy(const Project *p)
     *n = *p;
     n->refs = 1;
     memset(&n->canvas, 0, sizeof n->canvas);
+    memset(&n->res, 0, sizeof n->res);
+    if (p->res.n) { vec_reserve(&n->res, p->res.n); memcpy(n->res.v, p->res.v, (size_t)p->res.n * sizeof *p->res.v); n->res.n = p->res.n; }
     for (int i = 0; i < p->canvas.n; i++) vec_push(&n->canvas, canvas_ref(p->canvas.v[i]));
     return n;
+}
+
+const char *const media_ids[MEDIA_COUNT] = { "link", "folder", "pack" };
+const char *const resource_folders[RES_KINDS] = { "fonts", "images", "files" };
+
+ResourceKind resource_kind(const char *name)
+{
+    static const char *const ends[2] = { " ttf otf ttc otc woff woff2 ", " png jpg jpeg tif tiff bmp gif webp svg psd exr hdr avif heic " };
+    const char *dot = strrchr(name, '.');
+    char s[16];
+    if (!dot || strlen(dot) > 8) return RES_FILE;
+    snprintf(s, sizeof s, " %s ", dot + 1);
+    for (char *p = s; *p; p++) if (*p >= 'A' && *p <= 'Z') *p = (char)(*p + 32);
+    for (int i = 0; i < 2; i++) if (strstr(ends[i], s)) return (ResourceKind)i;
+    return RES_FILE;
+}
+
+void project_add_resource(Project *p, const char *path, const char *name)
+{
+    Resource r;
+    if (!name) {
+        name = path;
+        for (const char *s = path; *s; s++) if (*s == '\\' || *s == '/') name = s + 1;
+    }
+    str_copy(r.path, sizeof r.path, path);
+    str_copy(r.name, sizeof r.name, name);
+    r.kind = resource_kind(name);
+    const char *dot = strrchr(name, '.');
+    int stem = dot ? (int)(dot - name) : (int)strlen(name);
+    for (int n = 2;; n++) {
+        bool used = false;
+        for (int i = 0; i < p->res.n; i++) used |= !_stricmp(p->res.v[i].name, r.name);
+        if (!used) break;
+        snprintf(r.name, sizeof r.name, "%.*s %d%s", imin(stem, 100), name, n, dot ? dot : "");
+    }
+    vec_push(&p->res, r);
 }
 
 void project_add(Project *p, Canvas *c, int at)

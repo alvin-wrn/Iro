@@ -1,5 +1,6 @@
 #include "app/files.h"
 #include "app/app.h"
+#include "app/library.h"
 #include "core/str.h"
 #include "doc/paint.h"
 #include "dock/dock.h"
@@ -70,17 +71,18 @@ static void put(Project *p, const char *from)
 
 /* ---- saving ---- */
 
-typedef struct { char path[1024]; u32 id, changes; bool ok; } Save;
+typedef struct { char path[1024]; u32 id, changes; int missing; bool ok; } Save;
 
 static void save_done(void *arg)
 {
     Save *s = arg;
     busy = false;
+    if (s->ok) library_used(s->path);
     if (s->ok && s->id == id) {
         saved = s->changes;
         str_copy(path, sizeof path, s->path);
     }
-    notice_say(tr(s->ok ? "file.saved" : "file.error.write"), !s->ok);
+    notice_say(tr(!s->ok ? "file.error.write" : s->missing ? "file.saved.missing" : "file.saved"), !s->ok || s->missing);
     if (s->ok) go_on(); else forget_next();
     mem_free(s);
     ui_dirty_all();
@@ -89,7 +91,7 @@ static void save_done(void *arg)
 static void save_job(Project *p, void *arg)
 {
     Save *s = arg;
-    if (p) { s->id = p->id; s->changes = p->changes; s->ok = project_save(p, s->path); }
+    if (p) { s->id = p->id; s->changes = p->changes; s->ok = project_save(p, s->path, &s->missing); }
     project_free(p);
     jobs_to_ui(save_done, s);
 }
@@ -103,16 +105,49 @@ static void save_to(const char *to)
     paint_freeze(save_job, s);
 }
 
-static void save_chosen(const char *to, void *u) { (void)u; if (to) save_to(to); else forget_next(); }
+/* A project with its folder gets one of its own the first time, unless it was
+   already put in one called like it. */
+static void save_chosen(const char *to, void *u)
+{
+    (void)u;
+    const Project *p = project_current();
+    char s[1024], *name;
+    if (!to || !p) { forget_next(); return; }
+    str_copy(s, sizeof s, to);
+    if (p->media == MEDIA_FOLDER && (name = strrchr(s, '\\')) != NULL) {
+        char stem[260];
+        str_copy(stem, sizeof stem, name + 1);
+        char *dot = strrchr(stem, '.');
+        if (dot) *dot = 0;
+        *name = 0;
+        const char *parent = strrchr(s, '\\');
+        if (!parent || _stricmp(parent + 1, stem)) {
+            size_t n = strlen(s);
+            snprintf(s + n, sizeof s - n, "\\%s", stem);
+            fs_mkdirs(s);
+        }
+        size_t n = strlen(s);
+        snprintf(s + n, sizeof s - n, "\\%s.iro", stem);
+        if (fs_exists(s) && _stricmp(s, to)) { notice_say(tr("file.error.exists"), true); forget_next(); return; }
+    }
+    save_to(s);
+}
+
+static bool fits(Media m)               /* the file it has is of the kind it needs */
+{
+    const char *dot = strrchr(path, '.');
+    return path[0] && dot && (_stricmp(dot + 1, "irop") == 0) == (m == MEDIA_PACK);
+}
 
 void files_save(bool other)
 {
     const Project *p = project_current();
     if (!p || busy) return;
-    if (path[0] && !other) { save_to(path); return; }
+    if (fits(p->media) && !other) { save_to(path); return; }
+    const char *ext = project_ext(p->media);
     char folder[1024];
     files_folder(folder, sizeof folder);
-    file_ask(&(FileAsk){ .owner = window_handle(), .save = true, .title = tr("file.save"), .kind = { { "Iro", "*.iro" } }, .kinds = 1, .folder = folder, .name = p->name, .ext = "iro", .done = save_chosen });
+    file_ask(&(FileAsk){ .owner = window_handle(), .save = true, .title = tr("file.save"), .kind = { { "Iro", p->media == MEDIA_PACK ? "*.irop" : "*.iro" } }, .kinds = 1, .folder = folder, .name = p->name, .ext = ext, .done = save_chosen });
 }
 
 /* ---- asking before losing something ---- */
@@ -142,9 +177,50 @@ static void when_safe(void (*fn)(void *), void (*drop)(void *), void *arg)
     if (files_changed()) dialog_open("file.ask", 400, 136, ask_view, NULL); else go_on();
 }
 
-static void do_new(void *p) { put(p, ""); }
-static void drop_new(void *p) { project_free(p); }
-void files_new(Project *p) { when_safe(do_new, drop_new, p); }
+/* Where a new one goes: never over what is already there. */
+typedef struct { Project *p; char folder[600], name[200]; } New;
+
+static void do_new(void *arg)
+{
+    New *n = arg;
+    Media m = n->p->media;
+    put(n->p, "");
+    if (n->folder[0]) {
+        char to[1024];
+        for (int i = 1; i < 1000; i++) {
+            char name[220];
+            snprintf(name, sizeof name, i > 1 ? "%s %d" : "%s", n->name, i);
+            snprintf(to, sizeof to, "%s\\%s%s%s", n->folder, name, m == MEDIA_FOLDER ? "" : ".", m == MEDIA_FOLDER ? "" : project_ext(m));
+            if (fs_exists(to)) continue;
+            if (m == MEDIA_FOLDER) {
+                size_t k = strlen(to);
+                snprintf(to + k, sizeof to - k, "\\%s.iro", name);
+            }
+            break;
+        }
+        char *cut = strrchr(to, '\\');
+        *cut = 0;
+        fs_mkdirs(to);
+        *cut = '\\';
+        save_to(to);
+    }
+    mem_free(n);
+}
+
+static void drop_new(void *arg) { New *n = arg; project_free(n->p); mem_free(n); }
+
+void files_new(Project *p, const char *folder)
+{
+    New *n = mem_alloc(sizeof *n);
+    n->p = p;
+    str_copy(n->folder, sizeof n->folder, folder);
+    str_copy(n->name, sizeof n->name, p->name);
+    size_t k = 0;
+    for (char *s = n->name; *s; s++) { if (strchr("\\/:*?\"<>|", *s) || (unsigned char)*s < 32) *s = '-'; if (*s != ' ' && *s != '.') k = (size_t)(s - n->name) + 1; }
+    n->name[k] = 0;                     /* Windows takes away dots and spaces at the end */
+    if (!k) str_copy(n->name, sizeof n->name, "Iro");
+    when_safe(do_new, drop_new, n);
+}
 
 static void do_close(void *u) { (void)u; paint_open(NULL); }
 void files_close(void) { if (project_current()) when_safe(do_close, NULL, NULL); }
@@ -166,7 +242,7 @@ typedef struct { char path[1024]; Project *p; const char *why; } Load;
 static void load_done(void *arg)
 {
     Load *l = arg;
-    if (l->p) put(l->p, l->path); else notice_say(tr(l->why), true);
+    if (l->p) { put(l->p, l->path); library_used(l->path); } else notice_say(tr(l->why), true);
     mem_free(l);
 }
 
@@ -193,5 +269,5 @@ void files_open(const char *from)
     if (from) { open_chosen(from, NULL); return; }
     char folder[1024];
     files_folder(folder, sizeof folder);
-    file_ask(&(FileAsk){ .owner = window_handle(), .title = tr("file.open"), .kind = { { "Iro", "*.iro" } }, .kinds = 1, .folder = path[0] ? folder : NULL, .done = open_chosen });
+    file_ask(&(FileAsk){ .owner = window_handle(), .title = tr("file.open"), .kind = { { "Iro", "*.iro;*.irop" } }, .kinds = 1, .folder = path[0] ? folder : NULL, .done = open_chosen });
 }
