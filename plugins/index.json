@@ -1,0 +1,275 @@
+{
+  "schema": 1,
+  "plugins": [
+    {
+      "id": "en",
+      "type": "language",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "English",
+      "author": "Iro",
+      "description": {
+        "en": "English.",
+        "es": "Inglés."
+      },
+      "entry": "strings.json",
+      "locale": "en",
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "languages/en/plugin.json",
+          "sha256": "c3dcf6c340fb92087e3018fe2b6059cad9b88eff5fa94179acdfa4424a99e331",
+          "size": 219
+        },
+        {
+          "path": "strings.json",
+          "url": "languages/en/strings.json",
+          "sha256": "91795f1e9ab06d4e7819daf2ff08d3b49d7f5ea3dad38b8ab89f2ff840a660cb",
+          "size": 4940
+        }
+      ]
+    },
+    {
+      "id": "es",
+      "type": "language",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Español",
+      "author": "Iro",
+      "description": {
+        "en": "Spanish.",
+        "es": "Español."
+      },
+      "entry": "strings.json",
+      "locale": "es",
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "languages/es/plugin.json",
+          "sha256": "6f4e3ccbad09d55d02883682a97dacdc43523fdb367670ee10ccfeb7e6ada027",
+          "size": 225
+        },
+        {
+          "path": "strings.json",
+          "url": "languages/es/strings.json",
+          "sha256": "28e155daf42b96c39f1b64c846b9c9779aa8a2a1df2065f611a29e5e37d54a37",
+          "size": 5184
+        }
+      ]
+    },
+    {
+      "id": "pt-BR",
+      "type": "language",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Português (Brasil)",
+      "author": "Iro",
+      "description": {
+        "en": "Brazilian Portuguese.",
+        "es": "Portugués de Brasil."
+      },
+      "entry": "strings.json",
+      "locale": "pt-BR",
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "languages/pt-BR/plugin.json",
+          "sha256": "3a3be59ba9a62d7370977185c193cd8dd2f5c24377ed9a3dd50801b8e88aba82",
+          "size": 267
+        },
+        {
+          "path": "strings.json",
+          "url": "languages/pt-BR/strings.json",
+          "sha256": "8210c953d961071be30888bc1d111df7c0015bd6eb0068d09eb14cb37ca03db1",
+          "size": 5165
+        }
+      ]
+    },
+    {
+      "id": "iro-black",
+      "type": "theme",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Iro Black",
+      "author": "Iro",
+      "description": {
+        "en": "Pure black, for OLED screens.",
+        "es": "Negro puro, para pantallas OLED."
+      },
+      "entry": "theme.json",
+      "preview": [
+        "#000000",
+        "#0d0c0b",
+        "#1d1b19",
+        "#d9c6b0",
+        "#ece7e1"
+      ],
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "themes/iro-black/plugin.json",
+          "sha256": "f3deb8df73d5fb08ca8273fcd1f44ec655436dc52f0ef01f25389f0a05d84c6a",
+          "size": 316
+        },
+        {
+          "path": "theme.json",
+          "url": "themes/iro-black/theme.json",
+          "sha256": "aab28763276ae37413d8cc6d6f65c2917375dc450884b8b61be947bfaa2c7433",
+          "size": 355
+        }
+      ]
+    },
+    {
+      "id": "iro-dark",
+      "type": "theme",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Iro Dark",
+      "author": "Iro",
+      "description": {
+        "en": "Warm and dark, with the color of the logo.",
+        "es": "Cálido y oscuro, con el color del logo."
+      },
+      "entry": "theme.json",
+      "preview": [
+        "#100f0e",
+        "#1c1a18",
+        "#2a2724",
+        "#d9c6b0",
+        "#ede7e0"
+      ],
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "themes/iro-dark/plugin.json",
+          "sha256": "2fea33e832df8c2fa9f05dc796a840542721f491e0a9d4245a7640eb36aac557",
+          "size": 339
+        },
+        {
+          "path": "theme.json",
+          "url": "themes/iro-dark/theme.json",
+          "sha256": "2e151abb1e9824542305829e4b516c718dfe3b6dc976bb110d919e7a13bf4dfc",
+          "size": 355
+        }
+      ]
+    },
+    {
+      "id": "iro-graphite",
+      "type": "theme",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Iro Graphite",
+      "author": "Iro",
+      "description": {
+        "en": "Neutral greys that do not tint how you see color.",
+        "es": "Grises neutros que no alteran cómo ves el color."
+      },
+      "entry": "theme.json",
+      "preview": [
+        "#1e1e1e",
+        "#2b2b2b",
+        "#3a3a3a",
+        "#d9c6b0",
+        "#ececec"
+      ],
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "themes/iro-graphite/plugin.json",
+          "sha256": "ddc9f60799710acfaa07d61d7380fc2ea0e787254708619701bef953f011939b",
+          "size": 363
+        },
+        {
+          "path": "theme.json",
+          "url": "themes/iro-graphite/theme.json",
+          "sha256": "cd246299b142572d200491c26ad517fbd87ea0d52d952f7044d6e0166fd6e69d",
+          "size": 355
+        }
+      ]
+    },
+    {
+      "id": "invert",
+      "type": "extension",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Invert",
+      "author": "Iro",
+      "description": {
+        "en": "Turns every color into its opposite. A small example of a filter.",
+        "es": "Cambia cada color por su opuesto. Un ejemplo pequeño de filtro."
+      },
+      "entry": "invert.dll",
+      "icon": "M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16",
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "extensions/invert/plugin.json",
+          "sha256": "dc02f53e5870952c63cbac100e0f8e19e7d899d53b85cb526647f4dd27bbdbb7",
+          "size": 371
+        },
+        {
+          "path": "invert.dll",
+          "url": "https://github.com/alvin-wrn/Iro/releases/download/plugins/invert-1.0.0.dll",
+          "sha256": "f40da8bb8faeaa68db5ede3fde588864d046db3dd2db5308e9a3b9dda7e3c06c",
+          "size": 12288
+        }
+      ]
+    },
+    {
+      "id": "palette",
+      "type": "extension",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Palette",
+      "author": "Iro",
+      "description": {
+        "en": "A tab with the colors you want to keep at hand.",
+        "es": "Una pestaña con los colores que quieres tener a mano."
+      },
+      "entry": "palette.dll",
+      "icon": "M4.500 5.500h15v13h-15zM4.500 12h15M9.500 5.500v13M14.500 5.500v13",
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "extensions/palette/plugin.json",
+          "sha256": "8771453e72ebf32e442df97acf6afd0464e178a77c8f11d28646c73ca6d7cb40",
+          "size": 371
+        },
+        {
+          "path": "palette.dll",
+          "url": "https://github.com/alvin-wrn/Iro/releases/download/plugins/palette-1.0.0.dll",
+          "sha256": "734456c01c0ffe8b4999d66a8e950fbd3f4eef9b71c85b99c6e7c046f61bfded",
+          "size": 15360
+        }
+      ]
+    },
+    {
+      "id": "spray",
+      "type": "extension",
+      "api": 1,
+      "version": "1.0.0",
+      "name": "Spray",
+      "author": "Iro",
+      "description": {
+        "en": "A tool that scatters drops of color.",
+        "es": "Una herramienta que esparce gotas de color."
+      },
+      "entry": "spray.dll",
+      "icon": "M9 10.500h6a1.500 1.500 0 0 1 1.500 1.500v7a1.500 1.500 0 0 1-1.500 1.500H9A1.500 1.500 0 0 1 7.500 19v-7A1.500 1.500 0 0 1 9 10.500zM10 10.500V7.500h4v3M12 7.500V5.500M6 4v.1M3.500 6v.1M6.500 7v.1M4 9v.1",
+      "files": [
+        {
+          "path": "plugin.json",
+          "url": "extensions/spray/plugin.json",
+          "sha256": "118b0c23323b0272a41699ccb8902c7295337920dd55e90eef48d7b8a205ca20",
+          "size": 477
+        },
+        {
+          "path": "spray.dll",
+          "url": "https://github.com/alvin-wrn/Iro/releases/download/plugins/spray-1.0.0.dll",
+          "sha256": "836e2b7794baca7afa0d8f76147e80de539cf8e378ec0b83b3159afe67ee903b",
+          "size": 14336
+        }
+      ]
+    }
+  ]
+}
