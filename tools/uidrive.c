@@ -2,7 +2,7 @@
    sending messages to its window, and takes pictures of it even when covered.
 
      move x y | down x y | up x y | click x y | right x y | double x y
-     drag x0 y0 x1 y1 | wheel x y notches | key vk | type text | wait ms
+     drag x0 y0 x1 y1 | wheel x y notches | key vk | ctrl vk | type text | wait ms
      size w h | shot file.bmp | close                                         */
 #include "core/str.h"
 #include "platform/fs.h"
@@ -73,6 +73,19 @@ int main(int argc, char **argv)
             send(WM_MOUSEWHEEL, (WPARAM)(DWORD)MAKELONG(0, (short)(N(3) * WHEEL_DELTA)), x, y);
             i += 3;
         } else if (!strcmp(a, "key")) { PostMessageW(found, WM_KEYDOWN, (WPARAM)x, 0); PostMessageW(found, WM_KEYUP, (WPARAM)x, 0); Sleep(40); i++; }
+        else if (!strcmp(a, "ctrl")) {          /* a key with Ctrl, without pressing the real one */
+            BYTE keys[256] = { 0 };
+            DWORD them = GetWindowThreadProcessId(found, NULL), me = GetCurrentThreadId();
+            AttachThreadInput(me, them, TRUE);
+            keys[VK_CONTROL] = 0x80;
+            SetKeyboardState(keys);
+            PostMessageW(found, WM_KEYDOWN, (WPARAM)x, 0);
+            Sleep(60);
+            keys[VK_CONTROL] = 0;
+            SetKeyboardState(keys);
+            AttachThreadInput(me, them, FALSE);
+            i++;
+        }
         else if (!strcmp(a, "type")) { for (const char *p = argv[++i]; *p;) { PostMessageW(found, WM_CHAR, utf8_next(&p), 0); Sleep(15); } }
         else if (!strcmp(a, "wait")) { Sleep((DWORD)x); i++; }
         else if (!strcmp(a, "size")) { SetWindowPos(found, NULL, 0, 0, x, y, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); Sleep(80); i += 2; }
