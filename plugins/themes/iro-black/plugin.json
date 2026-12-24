@@ -1,0 +1,11 @@
+{
+  "id": "iro-black",
+  "type": "theme",
+  "api": 1,
+  "version": "1.0.0",
+  "name": "Iro Black",
+  "author": "Iro",
+  "description": { "en": "Pure black, for OLED screens.", "es": "Negro puro, para pantallas OLED." },
+  "entry": "theme.json",
+  "preview": ["#000000", "#0d0c0b", "#1d1b19", "#d9c6b0", "#ece7e1"]
+}

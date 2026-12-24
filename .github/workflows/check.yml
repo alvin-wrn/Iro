@@ -1,0 +1,26 @@
+name: Check
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    steps:
+      - uses: actions/checkout@v4
+      - name: Build
+        run: |
+          gcc build.c -o build.exe
+          ./build.exe
+      - name: Test
+        run: ./build.exe test
+      - name: Add-ons
+        run: ./build/release/tools/mkindex.exe build/release/plugins local

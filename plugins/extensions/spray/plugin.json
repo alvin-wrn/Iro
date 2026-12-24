@@ -1,0 +1,11 @@
+{
+  "id": "spray",
+  "type": "extension",
+  "api": 1,
+  "version": "1.0.0",
+  "name": "Spray",
+  "author": "Iro",
+  "description": { "en": "A tool that scatters drops of color.", "es": "Una herramienta que esparce gotas de color." },
+  "entry": "spray.dll",
+  "icon": "M9 10.500h6a1.500 1.500 0 0 1 1.500 1.500v7a1.500 1.500 0 0 1-1.500 1.500H9A1.500 1.500 0 0 1 7.500 19v-7A1.500 1.500 0 0 1 9 10.500zM10 10.500V7.500h4v3M12 7.500V5.500M6 4v.1M3.500 6v.1M6.500 7v.1M4 9v.1"
+}

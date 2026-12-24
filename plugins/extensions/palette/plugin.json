@@ -1,0 +1,11 @@
+{
+  "id": "palette",
+  "type": "extension",
+  "api": 1,
+  "version": "1.0.0",
+  "name": "Palette",
+  "author": "Iro",
+  "description": { "en": "A tab with the colors you want to keep at hand.", "es": "Una pesta\u00f1a con los colores que quieres tener a mano." },
+  "entry": "palette.dll",
+  "icon": "M4.500 5.500h15v13h-15zM4.500 12h15M9.500 5.500v13M14.500 5.500v13"
+}

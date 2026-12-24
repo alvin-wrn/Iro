@@ -1,0 +1,11 @@
+{
+  "id": "en",
+  "type": "language",
+  "api": 1,
+  "version": "1.0.0",
+  "name": "English",
+  "author": "Iro",
+  "description": { "en": "English.", "es": "Ingl\u00e9s." },
+  "entry": "strings.json",
+  "locale": "en"
+}

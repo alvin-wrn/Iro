@@ -1,0 +1,17 @@
+{
+  "window": "#1e1e1e",
+  "surface": "#2b2b2b",
+  "raised": "#3a3a3a",
+  "hover": "#464646",
+  "press": "#535353",
+  "text": "#ececec",
+  "muted": "#a6a6a6",
+  "accent": "#d9c6b0",
+  "onAccent": "#1f1b17",
+  "popup": "#353535",
+  "pasteboard": "#242424",
+  "checkerA": "#4c4c4c",
+  "checkerB": "#404040",
+  "danger": "#e07a6e",
+  "shadow": "#00000088"
+}

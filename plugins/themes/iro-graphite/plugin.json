@@ -1,0 +1,11 @@
+{
+  "id": "iro-graphite",
+  "type": "theme",
+  "api": 1,
+  "version": "1.0.0",
+  "name": "Iro Graphite",
+  "author": "Iro",
+  "description": { "en": "Neutral greys that do not tint how you see color.", "es": "Grises neutros que no alteran c\u00f3mo ves el color." },
+  "entry": "theme.json",
+  "preview": ["#1e1e1e", "#2b2b2b", "#3a3a3a", "#d9c6b0", "#ececec"]
+}

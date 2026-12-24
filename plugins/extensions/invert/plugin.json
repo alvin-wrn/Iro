@@ -1,0 +1,11 @@
+{
+  "id": "invert",
+  "type": "extension",
+  "api": 1,
+  "version": "1.0.0",
+  "name": "Invert",
+  "author": "Iro",
+  "description": { "en": "Turns every color into its opposite. A small example of a filter.", "es": "Cambia cada color por su opuesto. Un ejemplo peque\u00f1o de filtro." },
+  "entry": "invert.dll",
+  "icon": "M12 4a8 8 0 1 0 0 16zM12 4a8 8 0 0 1 0 16"
+}

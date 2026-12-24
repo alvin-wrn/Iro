@@ -1,0 +1,56 @@
+# Architecture
+
+C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and both renderers are in this repository.
+
+## Where things are
+
+| Folder | What is in it |
+|---|---|
+| `src/core` | Types, arrays, strings, JSON, SHA-256 |
+| `src/platform` | Windows: files, HTTPS, clock, power, clipboard, processor and usage counters |
+| `src/jobs` | The thread pool |
+| `src/gfx` | Outlines, rasterizer, SVG, TrueType, the atlas of letters and icons |
+| `src/render` | Drawing commands, changed areas, choice of device; `cpu` and `d3d11` do the drawing |
+| `src/ui` | Views, controls, menus, themes |
+| `src/window` | The frameless window: moving, resizing and snapping |
+| `src/dock` | The tree of panels, the dragging of tabs, floating groups |
+| `src/doc` | The picture in tiles, undo, painting |
+| `src/tools`, `src/panels` | One file for each family of tools, and for each panel |
+| `src/i18n`, `src/addons`, `src/ext` | Languages; catalog and installing; DLLs |
+| `src/app` | What puts it together: start, loop, commands, title bar, first run |
+| `sdk` | The header for extensions |
+
+An addition normally means a file of its own and one line where it registers itself: a panel, a tool or a command.
+
+## Threads
+
+- **Interface**: the only one that touches the window and the state of the program. It never waits for a disk, a network, a graphics card to be opened or a stroke.
+- **Workers**: one for each logical processor but one. `jobs_for` shares a loop between them.
+- **Two more for waiting**: downloads, files and opening graphics devices.
+- **Paint**: takes strokes in order and shares the tiles of each one between the workers.
+- **Monitor**: asleep unless the resource monitor can be seen.
+
+Results come back with `jobs_to_ui`.
+
+## A frame
+
+1. Something changes, and marks its view as dirty. Otherwise the program sleeps.
+2. Dirty views run again. A view is a function that draws and handles its controls at once; what it gives is a flat list of commands.
+3. The new list is compared with the old one. Only the rectangles where they differ are drawn again.
+4. The renderer draws those rectangles. The processor shares them in bands between the workers; the graphics card gets all the commands in one buffer.
+
+Nothing goes on the screen more often than it can show, and with nothing changing there are no frames.
+
+The first frame is always drawn by the processor, so the window does not wait for the graphics card, which is opened meanwhile by a job and takes over when ready. The same path serves to change device while running and to go back to the processor if a card fails.
+
+## The picture
+
+Tiles of 256 x 256, each with its smaller versions, premultiplied BGRA. A tile without paint has no memory. Only visible tiles get to the graphics card. Undo keeps the tiles that a stroke changed.
+
+A stroke gathers its coverage apart and is mixed with the tile as it was, so opacity belongs to the whole stroke and flow to each dab.
+
+## Rules of the interface
+
+- Icons are always SVG. No letters standing for icons.
+- No borders and no separating lines: surfaces are told apart by contrast.
+- Every text goes through `tr()`, and is in the English file.

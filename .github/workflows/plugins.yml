@@ -1,0 +1,71 @@
+name: Publish add-ons
+
+on:
+  push:
+    branches: [main]
+    paths: ["plugins/**", "!plugins/index.json", "sdk/**", "tools/mkindex.c", ".github/workflows/plugins.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+concurrency:
+  group: plugins
+
+jobs:
+  publish:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: pwsh
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Build
+        run: |
+          gcc build.c -o build.exe
+          ./build.exe plugins tools
+      - name: DLLs
+        run: |
+          gh release view plugins *> $null
+          if ($LASTEXITCODE) {
+            gh release create plugins --title "Add-ons" --notes "The extensions that Iro installs. This is not the program." --prerelease --target main
+            if ($LASTEXITCODE) { exit 1 }
+          }
+          $there = @((gh release view plugins --json assets | ConvertFrom-Json).assets.name)
+          New-Item -ItemType Directory -Force build/publish, build/upload | Out-Null
+          foreach ($m in Get-ChildItem plugins/extensions/*/plugin.json) {
+            $p = Get-Content $m -Raw | ConvertFrom-Json
+            $folder = "plugins/extensions/$($p.id)"
+            $name = "$($p.id)-$($p.version).dll"
+            if ($there -contains $name) {
+              # what is published stays: the source must not be newer than the version
+              $version = git log -1 --format=%H -G '"version"' -- "$folder/plugin.json"
+              $newer = git log --format=%H "$version..HEAD" -- "$folder/*.c" "$folder/*.h"
+              if ($newer) { Write-Error "$($p.id) changed but its version did not"; exit 1 }
+              gh release download plugins --pattern $name --output "build/publish/$($p.entry)" --clobber
+              if ($LASTEXITCODE) { exit 1 }
+            } else {
+              Copy-Item "build/release/plugins/$($p.entry)" "build/publish/$($p.entry)"
+              Copy-Item "build/release/plugins/$($p.entry)" "build/upload/$name"
+              gh release upload plugins "build/upload/$name"
+              if ($LASTEXITCODE) { exit 1 }
+            }
+          }
+      - name: Catalog
+        run: |
+          ./build/release/tools/mkindex.exe build/publish
+          if ($LASTEXITCODE) { exit 1 }
+          git add plugins/index.json
+          git diff --cached --quiet
+          if ($LASTEXITCODE) {
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git commit -m "Update the catalog of add-ons"
+            git pull --rebase
+            git push
+          }
+          exit $LASTEXITCODE
