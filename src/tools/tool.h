@@ -35,6 +35,7 @@ void tool_choose(const char *id);
 bool tool_key(int vk);          /* a tool was chosen, or its size changed with [ ] */
 
 void tools_register(void);      /* those of Iro */
+void tool_move_register(void);
 void tool_brushes_register(void);
 void tool_view_register(void);
 

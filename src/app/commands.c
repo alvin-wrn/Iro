@@ -54,6 +54,7 @@ static void key_name(const Command *c, char *out, size_t cap)
     else if (c->key == VK_OEM_PLUS) str_copy(k, sizeof k, "+");
     else if (c->key == VK_OEM_MINUS) str_copy(k, sizeof k, "-");
     else if (c->key == VK_OEM_COMMA) str_copy(k, sizeof k, ",");
+    else if (c->key == VK_DELETE) str_copy(k, sizeof k, "Del");
     else snprintf(k, sizeof k, "%c", c->key);
     snprintf(out, cap, "%s%s%s", c->ctrl ? "Ctrl+" : "", c->shift ? "Shift+" : "", k);
 }

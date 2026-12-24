@@ -2,7 +2,7 @@
   "id": "spray",
   "type": "extension",
   "api": 1,
-  "version": "1.0.0",
+  "version": "1.0.1",
   "name": "Spray",
   "author": "Iro",
   "description": { "en": "A tool that scatters drops of color.", "es": "Una herramienta que esparce gotas de color." },

@@ -1,7 +1,7 @@
 #include "tools/color.h"
 #include "ui/ui.h"
 
-static Hsv now = { .089431f, .188940f, .850980f };  /* the colour of the logo */
+static Hsv now = { .089431f, .188940f, .850980f };  /* the accent of Iro */
 static Hsv other = { 0, 0, 1 };
 
 static float ramp(float h, float shift)

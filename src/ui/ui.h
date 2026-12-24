@@ -66,9 +66,9 @@ void ui_cancel(void);               /* the mouse was taken away: let go of every
 
 float dp(float v);                  /* to whole pixels */
 float ui_scale(void);
-#define TEXT_BODY 13.f
-#define TEXT_SMALL 11.5f
-#define TEXT_TITLE 22.f
+#define TEXT_BODY 12.f
+#define TEXT_SMALL 11.f
+#define TEXT_TITLE 18.f
 
 /* ---- drawing, inside a view ---- */
 
@@ -106,6 +106,7 @@ u32 ui_focus(void);
 void ui_set_focus(u32 id);
 void ui_wake_after(double seconds);     /* run this view again then */
 bool ui_key_hit(int vk);                /* takes the key */
+u32 ui_gesture(void);                   /* the same from a press until the next one */
 bool ui_typing(void);                   /* a text field has the keyboard */
 
 #endif

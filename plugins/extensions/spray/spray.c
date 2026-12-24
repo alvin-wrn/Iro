@@ -40,10 +40,10 @@ static float options(IroRect r, void *user)
 {
     int es = !strncmp(iro->language(), "es", 2);
     (void)user;
-    iro->slider("size", (IroRect){ r.x, r.y, r.w, 40 }, es ? "Tamaño" : "Size", &size, 5, 800, " px");
-    iro->slider("drop", (IroRect){ r.x, r.y + 46, r.w, 40 }, es ? "Gota" : "Drop", &drop, 1, 40, " px");
-    iro->slider("amount", (IroRect){ r.x, r.y + 92, r.w, 40 }, es ? "Cantidad" : "Amount", &amount, 1, 200, "");
-    return 132;
+    iro->slider("size", (IroRect){ r.x, r.y, r.w, 22 }, es ? "Tamaño" : "Size", &size, 5, 800, " px");
+    iro->slider("drop", (IroRect){ r.x, r.y + 26, r.w, 22 }, es ? "Gota" : "Drop", &drop, 1, 40, " px");
+    iro->slider("amount", (IroRect){ r.x, r.y + 52, r.w, 22 }, es ? "Cantidad" : "Amount", &amount, 1, 200, "");
+    return 74;
 }
 
 IRO_EXPORT int iro_extension(const IroHost *host, IroExtension *self)

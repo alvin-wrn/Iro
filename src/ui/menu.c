@@ -3,8 +3,8 @@
 
 #define VIEW 0x3E9Fu
 #define SHIELD 0x3EA0u
-#define ROW 30.f
-#define GAP 8.f
+#define ROW 24.f
+#define GAP 7.f
 
 static VEC(MenuItem) items;
 static bool open, icons;
@@ -58,13 +58,13 @@ static void keys(void)
 static void view(Rect r, void *user)
 {
     (void)user;
-    draw_shadow(box, dp(10), dp(16));
-    draw_rect(box, dp(10), theme.popup);
+    draw_shadow(box, dp(5), dp(16));
+    draw_rect(box, dp(5), theme.popup);
     static float mx, my;
     bool moved = in.x != mx || in.y != my;
     mx = in.x;
     my = in.y;
-    Rect c = rect_inset(box, dp(6));
+    Rect c = rect_inset(box, dp(4));
     int hit = -1;
     for (int i = 0; i < items.n; i++) {
         const MenuItem *m = &items.v[i];
@@ -73,12 +73,12 @@ static void view(Rect r, void *user)
         Act a = ui_act(ui_id("item", i), row);
         if (a.hot && moved) current = i;
         if (a.clicked || (ui_over(row) && in.released[MOUSE_RIGHT])) hit = i;
-        if (current == i && !m->disabled) draw_rect(row, dp(6), theme.hover);
+        if (current == i && !m->disabled) draw_rect(row, dp(3), theme.hover);
         u32 fg = m->disabled ? color_alpha(theme.muted, .5f) : theme.text;
         Rect t = row;
-        t.x0 += dp(8);
-        t.x1 -= dp(10);
-        if (icons) draw_icon(cut_left(&t, dp(26)), m->checked ? "check" : m->icon, 16, m->checked ? theme.accent : theme.muted);
+        t.x0 += dp(6);
+        t.x1 -= dp(8);
+        if (icons) draw_icon(cut_left(&t, dp(22)), m->checked ? "check" : m->icon, 14, m->checked ? theme.accent : theme.muted);
         draw_text(t, ALIGN_RIGHT, FONT_REGULAR, TEXT_SMALL, color_alpha(theme.muted, m->disabled ? .5f : 1), m->keys);
         draw_text(t, ALIGN_LEFT, FONT_REGULAR, TEXT_BODY, fg, m->label);
     }
@@ -98,7 +98,7 @@ static void shield(Rect r, void *user)
 void menu_layout(void)
 {
     if (!open) return;
-    float w = 0, h = dp(12);
+    float w = 0, h = dp(8);
     for (int i = 0; i < items.n; i++) {
         const MenuItem *m = &items.v[i];
         float k = m->keys[0] ? text_dp(FONT_REGULAR, TEXT_SMALL, m->keys) + dp(28) : 0;
@@ -106,9 +106,9 @@ void menu_layout(void)
         h += dp(ROW) + (i && m->group != items.v[i - 1].group ? dp(GAP) : 0);
     }
     Rect win = ui_window();
-    w += dp(12 + 20) + (icons ? dp(26) : 0);
-    w = fmax2(w, dp(190));
-    float x = anchor.x0, y = anchor.y1 + (rect_empty(anchor) ? 0 : dp(4));
+    w += dp(8 + 14) + (icons ? dp(22) : 0);
+    w = fmax2(w, fmax2(dp(150), rect_w(anchor)));
+    float x = anchor.x0, y = anchor.y1 + (rect_empty(anchor) ? 0 : dp(2));
     if (y + h > win.y1 - dp(4)) y = fmax2(dp(4), rect_empty(anchor) ? win.y1 - h - dp(4) : anchor.y0 - h - dp(4));
     x = fclamp(x, dp(4), fmax2(dp(4), win.x1 - w - dp(4)));
     box = rect_round(rect(x, y, w, h));

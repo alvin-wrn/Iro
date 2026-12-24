@@ -6,19 +6,26 @@
 
 ![The workspace of Iro](docs/workspace.png)
 
-Iro is young: this is its first version, with the ground on which the rest will be built.
+Iro is young, and still being built from the ground up.
 
 ## What it does
 
-- **A workspace of your own.** It starts empty and you choose what to see. Panels can be docked at any side, grouped in tabs, or left floating.
-- **Canvas** with brush, eraser, eyedropper, hand and zoom, and undo.
-- **Color** by wheel, HSV, RGB or hexadecimal.
+- **Projects with several canvases**, each with its size, layers and guides. Sizes for screen, print, social media, film, photography, comics and icons, or by proportion, in pixels, millimeters, centimeters, inches, points or picas.
+- **Color modes**: RGB, HSB, CMYK, grayscale and bitmap. The screen shows what each one can give.
+- **Layers** with blend modes, opacity, locking of the layer or of its transparency, merging and flattening.
+- **Rulers, guides and a magnet** whose reach and force can be set.
+- **Saves** its own [project file](docs/project-format.md) and **exports** PNG, JPEG, TIFF and BMP, with the color profile inside: sRGB, Display P3, Adobe RGB compatible, CMYK, gray or bitmap.
+- **A workspace of your own.** Panels can be docked at any side, grouped in tabs, or left floating.
+- **Tools**: move, brush, eraser, eyedropper, hand and zoom, and undo for everything.
+- **Color** by wheel, HSB, RGB, HSL, CMYK, gray or hexadecimal.
 - **Tool properties** for the tool in use.
 - **Resource monitor**: every core and thread, memory and graphics cards, with the part that is Iro's.
 - **Draws with what suits best**: dedicated graphics card, integrated graphics card or processor. In automatic mode it looks at the hardware and at the power supply; you can choose by hand at any time, without restarting.
 - **Add-ons**: languages, themes and extensions, installed from inside the program.
 
-What it does not do yet: open or save images, layers, selections, pen pressure.
+What it does not do yet: open images of other formats, selections, transforming, text, pen pressure.
+
+The CMYK of Iro is a model of its own for two kinds of printing, not the measured profile of a press. Ask your printer how they want the file.
 
 ## Building
 
@@ -37,6 +44,7 @@ gcc build.c -o build.exe
 | | |
 |---|---|
 | [Architecture](docs/architecture.md) | How the program is made and where everything is |
+| [Project file](docs/project-format.md) | What is inside an `.iro` |
 | [Extensions](docs/extensions.md) | Panels, tools, filters and menu entries, in a DLL |
 | [Languages and themes](docs/languages-and-themes.md) | Two small JSON files |
 | [Publishing](docs/publishing.md) | How an add-on gets to everybody |

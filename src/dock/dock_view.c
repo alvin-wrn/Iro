@@ -7,7 +7,8 @@
 #include "ui/ui.h"
 
 #define BACK 0xDBA0u
-#define GAP 5.f
+#define GAP 3.f
+#define ROUND 4
 
 static Rect area;
 static char context[64];
@@ -37,8 +38,7 @@ static void gaps(Node *n)
         }
         if (act.hot || act.held) {
             ui_set_cursor(n->column ? CURSOR_NS : CURSOR_WE);
-            draw_rect(n->column ? (Rect){ g.x0 + dp(12), g.y0 + dp(1), g.x1 - dp(12), g.y1 - dp(1) }
-                                : (Rect){ g.x0 + dp(1), g.y0 + dp(12), g.x1 - dp(1), g.y1 - dp(12) }, dp(2), theme.accent);
+            draw_rect(g, 0, theme.accent);
         }
     }
     for (int i = 0; i < n->kid.n; i++) gaps(n->kid.v[i]);
@@ -56,14 +56,14 @@ static void back_view(Rect r, void *user)
 static float tab_width(const Node *n, int i)
 {
     const Panel *p = panel_find(n->tab.v[i]);
-    float w = text_dp(FONT_STRONG, TEXT_SMALL, p ? tr(p->title) : n->tab.v[i]) + dp(52);
-    float room = (rect_w(n->r) - dp(8)) / (float)n->tab.n;
+    float w = text_dp(FONT_STRONG, TEXT_SMALL, p ? tr(p->title) : n->tab.v[i]) + dp(34);
+    float room = rect_w(n->r) / (float)n->tab.n;
     return floorf(fmin2(w, room));
 }
 
 int dock_tab_slot(const Node *n, float x)
 {
-    float at = n->r.x0 + dp(4);
+    float at = n->r.x0;
     for (int i = 0; i < n->tab.n; i++) {
         float w = tab_width(n, i);
         if (x < at + w / 2) return i;
@@ -81,19 +81,19 @@ static void open_tab_menu(const char *panel)
 static void tabs(Node *n, Rect strip)
 {
     static float px, py;
-    float x = strip.x0 + dp(4);
+    float x = strip.x0;
     for (int i = 0; i < n->tab.n; i++) {
         const char *id = n->tab.v[i];
         const Panel *p = panel_find(id);
         float w = tab_width(n, i);
-        Rect t = rect(x, strip.y0 + dp(4), w - dp(2), rect_h(strip) - dp(6));
+        Rect t = rect(x, strip.y0, w, rect_h(strip));
         x += w;
         bool on = n->active == i;
         Rect close = t;
-        close.x0 = close.x1 - dp(22);
-        bool wide = w > dp(70);
+        close.x0 = close.x1 - dp(20);
+        bool wide = w > dp(56);
         u32 cid = ui_id("close", i);
-        Act c = wide ? ui_act(cid, rect_inset(close, dp(3))) : (Act){ 0 };
+        Act c = wide ? ui_act(cid, close) : (Act){ 0 };
         Act a = c.hot || c.held || c.clicked ? (Act){ 0 } : ui_act(ui_id("tab", i), t);
         bool over = ui_over(t);
         if (a.pressed) {
@@ -107,31 +107,33 @@ static void tabs(Node *n, Rect strip)
         if (a.menu) open_tab_menu(id);
         if (c.clicked || (over && in.released[MOUSE_MIDDLE])) dock_close(id);
 
-        if (on) draw_rect(t, dp(7), theme.raised);
-        else if (over) draw_rect(t, dp(7), color_mix(theme.surface, theme.raised, .6f));
-        Rect l = t;
-        l.x0 += dp(4);
-        draw_icon(cut_left(&l, dp(24)), p ? p->icon : "puzzle", 14, on ? theme.accent : theme.muted);
-        if (wide) l.x1 = close.x0 + dp(2);
-        const char *title = p ? tr(p->title) : id;
-        bool named = rect_w(l) > dp(48) || text_dp(FONT_STRONG, TEXT_SMALL, title) <= rect_w(l);    /* two letters say less than the icon */
-        if (named) draw_text(l, ALIGN_LEFT, FONT_STRONG, TEXT_SMALL, on ? theme.text : theme.muted, title);
-        else if (over) ui_tip(ui_id("name", i), t, title);
-        if (wide && (on || over)) {
-            if (c.hot) draw_rect(rect_inset(close, dp(3)), dp(5), theme.press);
-            draw_icon(close, "close", 12, c.hot ? theme.text : theme.muted);
+        /* the one in front is of the same colour as its panel, and joins it */
+        if (on || over) {
+            u32 bg = on ? theme.surface : color_mix(theme.window, theme.surface, .75f);
+            draw_rect(t, dp(ROUND), bg);
+            draw_rect((Rect){ t.x0, t.y1 - dp(ROUND), t.x1, t.y1 }, 0, bg);
         }
+        const char *title = p ? tr(p->title) : id;
+        Rect l = { t.x0 + dp(9), t.y0, wide ? close.x0 : t.x1 - dp(4), t.y1 };
+        if (rect_w(l) > dp(40) || text_dp(FONT_STRONG, TEXT_SMALL, title) <= rect_w(l))
+            draw_text(l, ALIGN_LEFT, FONT_STRONG, TEXT_SMALL, on ? theme.text : theme.muted, title);
+        else {                                          /* two letters say less than the icon */
+            draw_icon(t, p ? p->icon : "puzzle", 14, on ? theme.accent : theme.muted);
+            if (over) ui_tip(ui_id("name", i), t, title);
+        }
+        if (wide && over) draw_icon(close, "close", 10, c.hot ? theme.text : theme.muted);
     }
 }
-
 static void group_view(Rect r, void *user)
 {
     Node *n = user;
     bool floating = tree_is_float(&dock_tree, n);
     Rect box = floating ? n->r : r, strip, all = box;
-    if (floating) draw_shadow(box, dp(10), dp(14));
-    draw_rect(box, dp(10), theme.surface);
+    if (floating) draw_shadow(box, dp(ROUND), dp(14));
     strip = cut_top(&box, dp(TAB_H));
+    if (floating) draw_rect(all, dp(ROUND), color_mix(theme.window, theme.surface, .4f));
+    draw_rect(box, dp(ROUND), theme.surface);
+    draw_rect((Rect){ box.x0, box.y0, box.x1, fmin2(box.y1, box.y0 + dp(ROUND)) }, 0, theme.surface);
 
     if (floating) {
         Float *f = NULL;

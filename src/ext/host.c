@@ -165,7 +165,7 @@ void ext_wait_jobs(void)
 
 static int picture_size(int *w, int *h)
 {
-    const Doc *d = doc_current();
+    const Canvas *d = project_canvas();
     if (!d) return 0;
     if (w) *w = d->w;
     if (h) *h = d->h;

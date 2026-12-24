@@ -1,43 +1,170 @@
 #include "doc/document.h"
+#include "core/str.h"
 
-static Doc *current;
+/* ---- pixels ---- */
 
-Doc *doc_new(int w, int h, u32 paper)
+Block *block_new(void)
 {
-    Doc *d = mem_alloc(sizeof *d);
-    static u32 next;
-    d->id = ++next;
-    d->w = w;
-    d->h = h;
-    d->tw = (w + TILE - 1) / TILE;
-    d->th = (h + TILE - 1) / TILE;
-    d->paper = paper;
-    d->tiles = mem_alloc((size_t)d->tw * (size_t)d->th * sizeof *d->tiles);
-    for (int i = 0; i < d->tw * d->th; i++) InitializeSRWLock(&d->tiles[i].lock);
-    return d;
+    Block *b = calloc(1, sizeof *b);
+    if (b) b->refs = 1;
+    return b;
 }
 
-void doc_free(Doc *d)
+Block *block_copy(const Block *from)
 {
-    if (!d) return;
-    for (int i = 0; i < d->tw * d->th; i++) free(d->tiles[i].px);
-    mem_free(d->tiles);
-    mem_free(d);
+    Block *b = malloc(sizeof *b);
+    if (!b) return NULL;
+    b->refs = 1;
+    memcpy(b->px, from->px, sizeof b->px);
+    return b;
 }
 
-u32 *tile_alloc(u32 paper)
+Block *block_ref(Block *b) { if (b) InterlockedIncrement(&b->refs); return b; }
+void block_free(Block *b) { if (b && !InterlockedDecrement(&b->refs)) free(b); }
+
+void thumb_size(int w, int h, int *tw, int *th)
 {
-    u32 *px = calloc(TILE_PIXELS, sizeof *px);
-    if (px && paper) for (int i = 0; i < TILE_PIXELS; i++) px[i] = paper;
-    return px;
+    *tw = w >= h ? THUMB : imax(1, (int)((double)w * THUMB / h + .5));
+    *th = h >= w ? THUMB : imax(1, (int)((double)h * THUMB / w + .5));
 }
 
-void tile_make_levels(u32 *px)
+/* Counting goes on from one to the next, so that two never look like the same. */
+static void thumb_init(Thumb *t)
 {
+    static volatile LONG next = 1;
+    InitializeSRWLock(&t->lock);
+    t->rev = InterlockedAdd(&next, 1 << 16);
+    t->made = t->rev - 1;
+}
+
+Store *store_new(int x0, int y0, int w, int h)
+{
+    Store *s = mem_alloc(sizeof *s);
+    s->refs = 1;
+    s->x0 = x0;
+    s->y0 = y0;
+    s->w = w;
+    s->h = h;
+    s->at = mem_alloc((size_t)w * (size_t)h * sizeof *s->at);
+    thumb_init(&s->thumb);
+    return s;
+}
+
+Store *store_copy(const Store *s)
+{
+    Store *n = store_new(s->x0, s->y0, s->w, s->h);
+    for (int i = 0; i < s->w * s->h; i++) n->at[i] = block_ref(s->at[i]);
+    return n;
+}
+
+Store *store_ref(Store *s) { InterlockedIncrement(&s->refs); return s; }
+
+void store_free(Store *s)
+{
+    if (!s || InterlockedDecrement(&s->refs)) return;
+    for (int i = 0; i < s->w * s->h; i++) block_free(s->at[i]);
+    mem_free(s->at);
+    mem_free(s);
+}
+
+u64 store_bytes(const Store *s)
+{
+    u64 n = 0;
+    for (int i = 0; i < s->w * s->h; i++) n += s->at[i] ? sizeof(Block) : 0;
+    return n;
+}
+
+static int down(int a, int b) { return a >= 0 ? a / b : -((-a + b - 1) / b); }
+
+Store *store_shift(const Store *s, int dx, int dy, int tw, int th)
+{
+    int qx = down(dx, TILE), qy = down(dy, TILE), rx = dx - qx * TILE, ry = dy - qy * TILE;
+    /* what is empty at the sides is left behind, so that moving back and forth does not grow it */
+    int ux0 = 1 << 30, uy0 = 1 << 30, ux1 = -(1 << 30), uy1 = -(1 << 30);
+    for (int y = 0; y < s->h; y++) for (int x = 0; x < s->w; x++)
+        if (s->at[y * s->w + x]) {
+            ux0 = imin(ux0, s->x0 + x); ux1 = imax(ux1, s->x0 + x + 1);
+            uy0 = imin(uy0, s->y0 + y); uy1 = imax(uy1, s->y0 + y + 1);
+        }
+    int x0 = 0, y0 = 0, x1 = tw, y1 = th;
+    if (ux1 > ux0) {
+        x0 = imin(0, ux0 + qx); y0 = imin(0, uy0 + qy);
+        x1 = imax(tw, ux1 + qx + (rx != 0)); y1 = imax(th, uy1 + qy + (ry != 0));
+    }
+    Store *n = store_new(x0, y0, x1 - x0, y1 - y0);
+    for (int y = 0; y < s->h; y++)
+        for (int x = 0; x < s->w; x++) {
+            Block *b = s->at[y * s->w + x];
+            if (!b) continue;
+            for (int k = 0; k < 4; k++) {
+                int px = k & 1, py = k >> 1;
+                if ((px && !rx) || (py && !ry)) continue;
+                int i = store_index(n, s->x0 + x + qx + px, s->y0 + y + qy + py);
+                if (!rx && !ry) { n->at[i] = block_ref(b); continue; }
+                int fx = px ? TILE - rx : 0, fy = py ? TILE - ry : 0, tx = px ? 0 : rx, ty = py ? 0 : ry;
+                int w = px ? rx : TILE - rx, h = py ? ry : TILE - ry;
+                bool any = false;
+                for (int j = 0; j < h && !any; j++) for (int q = 0; q < w && !any; q++) any = b->px[(fy + j) * TILE + fx + q] != 0;
+                if (!any || (!n->at[i] && !(n->at[i] = block_new()))) continue;
+                for (int j = 0; j < h; j++) memcpy(n->at[i]->px + (ty + j) * TILE + tx, b->px + (fy + j) * TILE + fx, (size_t)w * sizeof(u32));
+            }
+        }
+    return n;
+}
+
+bool store_bounds(const Store *s, int box[4])
+{
+    int x0 = 1 << 30, y0 = 1 << 30, x1 = -(1 << 30), y1 = -(1 << 30);
+    for (int ty = 0; ty < s->h; ty++)
+        for (int tx = 0; tx < s->w; tx++) {
+            const Block *b = s->at[ty * s->w + tx];
+            if (!b) continue;
+            int ox = (s->x0 + tx) * TILE, oy = (s->y0 + ty) * TILE;
+            if (ox >= x0 && oy >= y0 && ox + TILE <= x1 && oy + TILE <= y1) continue;
+            for (int y = 0; y < TILE; y++) {
+                const u32 *p = b->px + y * TILE;
+                int l = 0, r = TILE;
+                while (l < TILE && !(p[l] >> 24)) l++;
+                if (l == TILE) continue;
+                while (!(p[r - 1] >> 24)) r--;
+                x0 = imin(x0, ox + l); x1 = imax(x1, ox + r);
+                y0 = imin(y0, oy + y); y1 = imax(y1, oy + y + 1);
+            }
+        }
+    box[0] = x0; box[1] = y0; box[2] = x1; box[3] = y1;
+    return x1 > x0;
+}
+
+Surface *surface_new(int n)
+{
+    Surface *s = mem_alloc(sizeof *s);
+    s->refs = 1;
+    s->n = n;
+    s->tiles = mem_alloc((size_t)n * sizeof *s->tiles);
+    for (int i = 0; i < n; i++) { InitializeSRWLock(&s->tiles[i].lock); s->tiles[i].rev = 1; }
+    thumb_init(&s->thumb);
+    return s;
+}
+
+Surface *surface_ref(Surface *s) { InterlockedIncrement(&s->refs); return s; }
+
+void surface_free(Surface *s)
+{
+    if (!s || InterlockedDecrement(&s->refs)) return;
+    for (int i = 0; i < s->n; i++) free(s->tiles[i].px);
+    mem_free(s->tiles);
+    mem_free(s);
+}
+
+void tile_make_levels(u32 *px, const int box[4])
+{
+    int x0 = box[0], y0 = box[1], x1 = box[2], y1 = box[3];
     for (int n = TILE; n > 1; n /= 2) {
         u32 *to = px + n * n;
-        for (int y = 0; y < n / 2; y++)
-            for (int x = 0; x < n / 2; x++) {
+        x0 /= 2; y0 /= 2;
+        x1 = (x1 + 1) / 2; y1 = (y1 + 1) / 2;
+        for (int y = y0; y < y1; y++)
+            for (int x = x0; x < x1; x++) {
                 const u32 *a = px + (y * 2) * n + x * 2, *b = a + n;
                 u32 rb = (a[0] & 0xFF00FF) + (a[1] & 0xFF00FF) + (b[0] & 0xFF00FF) + (b[1] & 0xFF00FF) + 0x20002;
                 u32 ag = (a[0] >> 8 & 0xFF00FF) + (a[1] >> 8 & 0xFF00FF) + (b[0] >> 8 & 0xFF00FF) + (b[1] >> 8 & 0xFF00FF) + 0x20002;
@@ -47,18 +174,142 @@ void tile_make_levels(u32 *px)
     }
 }
 
-Doc *doc_current(void) { return current; }
-void doc_set_current(Doc *d) { current = d; }
+/* ---- the project ---- */
 
-bool doc_pick(const Doc *d, int x, int y, u32 *argb)
+u32 doc_new_id(void)
 {
-    if (x < 0 || y < 0 || x >= d->w || y >= d->h) return false;
-    Tile *t = doc_tile(d, x / TILE, y / TILE);
-    if (!TryAcquireSRWLockShared(&t->lock)) return false;
-    u32 c = t->px ? t->px[(y % TILE) * TILE + x % TILE] : d->paper, a = c >> 24;
-    ReleaseSRWLockShared(&t->lock);
-    if (a && a < 255)
-        for (int sh = 0; sh < 24; sh += 8) c = (c & ~(255u << sh)) | (u32)imin(255, (int)(((c >> sh & 255) * 255 + a / 2) / a)) << sh;
-    *argb = c;
-    return true;
+    static volatile LONG next;
+    return (u32)InterlockedIncrement(&next);
 }
+
+Canvas *canvas_make(const char *name, int w, int h, u32 paper, const char *layer)
+{
+    Canvas *c = mem_alloc(sizeof *c);
+    c->refs = 1;
+    c->id = doc_new_id();
+    str_copy(c->name, sizeof c->name, name);
+    c->w = w;
+    c->h = h;
+    c->tw = (w + TILE - 1) / TILE;
+    c->th = (h + TILE - 1) / TILE;
+    c->paper = paper;
+    c->surface = surface_new(c->tw * c->th);
+    if (layer) {
+        Layer l = { .id = doc_new_id(), .store = store_new(0, 0, c->tw, c->th), .opacity = 100 };
+        str_copy(l.name, sizeof l.name, layer);
+        vec_push(&c->layer, l);
+    }
+    return c;
+}
+
+Canvas *canvas_ref(Canvas *c) { InterlockedIncrement(&c->refs); return c; }
+
+void canvas_free(Canvas *c)
+{
+    if (!c || InterlockedDecrement(&c->refs)) return;
+    for (int i = 0; i < c->layer.n; i++) store_free(c->layer.v[i].store);
+    vec_free(&c->layer);
+    vec_free(&c->guide);
+    surface_free(c->surface);
+    mem_free(c);
+}
+
+Canvas *canvas_copy(const Canvas *c)
+{
+    Canvas *n = mem_alloc(sizeof *n);
+    *n = *c;
+    n->refs = 1;
+    memset(&n->layer, 0, sizeof n->layer);
+    memset(&n->guide, 0, sizeof n->guide);
+    vec_reserve(&n->layer, c->layer.n + 1);
+    for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); store_ref(c->layer.v[i].store); }
+    for (int i = 0; i < c->guide.n; i++) vec_push(&n->guide, c->guide.v[i]);
+    surface_ref(n->surface);
+    return n;
+}
+
+Project *project_new(const char *name, ColorMode mode, Print print, double dpi, Unit unit)
+{
+    Project *p = mem_alloc(sizeof *p);
+    p->refs = 1;
+    p->id = doc_new_id();
+    str_copy(p->name, sizeof p->name, name);
+    p->mode = mode;
+    p->print = print;
+    p->dpi = dpi;
+    p->unit = unit;
+    return p;
+}
+
+Project *project_ref(Project *p) { InterlockedIncrement(&p->refs); return p; }
+
+void project_free(Project *p)
+{
+    if (!p || InterlockedDecrement(&p->refs)) return;
+    for (int i = 0; i < p->canvas.n; i++) canvas_free(p->canvas.v[i]);
+    vec_free(&p->canvas);
+    mem_free(p);
+}
+
+Project *project_copy(const Project *p)
+{
+    Project *n = mem_alloc(sizeof *n);
+    *n = *p;
+    n->refs = 1;
+    memset(&n->canvas, 0, sizeof n->canvas);
+    for (int i = 0; i < p->canvas.n; i++) vec_push(&n->canvas, canvas_ref(p->canvas.v[i]));
+    return n;
+}
+
+void project_add(Project *p, Canvas *c, int at)
+{
+    at = iclamp(at, 0, p->canvas.n);
+    vec_insert(&p->canvas, at, c);
+}
+
+Canvas *project_edit(Project *p, int i)
+{
+    Canvas *old = p->canvas.v[i];
+    p->canvas.v[i] = canvas_copy(old);
+    canvas_free(old);
+    return p->canvas.v[i];
+}
+
+int project_find(const Project *p, u32 id)
+{
+    for (int i = 0; i < p->canvas.n; i++) if (p->canvas.v[i]->id == id) return i;
+    return -1;
+}
+
+int canvas_find_layer(const Canvas *c, u32 id)
+{
+    for (int i = 0; i < c->layer.n; i++) if (c->layer.v[i].id == id) return i;
+    return -1;
+}
+
+void canvas_remove_layer(Canvas *c, int i)
+{
+    store_free(c->layer.v[i].store);
+    vec_remove(&c->layer, i);
+    if (c->active > i || c->active >= c->layer.n) c->active = imax(0, c->active - 1);
+}
+
+Project *project_freeze(const Project *p)
+{
+    Project *n = project_copy(p);
+    for (int i = 0; i < n->canvas.n; i++) {
+        Canvas *c = project_edit(n, i);
+        for (int k = 0; k < c->layer.n; k++) {
+            Store *own = store_copy(c->layer.v[k].store);
+            store_free(c->layer.v[k].store);
+            c->layer.v[k].store = own;
+        }
+    }
+    return n;
+}
+
+static Project *current;
+
+const Project *project_current(void) { return current; }
+void project_set_current(Project *p) { Project *old = current; current = p; project_free(old); }
+const Canvas *project_canvas(void) { return current ? current->canvas.v[current->active] : NULL; }

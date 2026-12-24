@@ -1,50 +1,135 @@
 /* The commands of Iro itself. */
 #include "app/app.h"
 #include "app/commands.h"
+#include "app/files.h"
+#include "canvas/assist.h"
+#include "canvas/view.h"
+#include "core/str.h"
+#include "doc/edit.h"
 #include "doc/paint.h"
 #include "dock/dock.h"
-#include "panels/canvas.h"
+#include "i18n/lang.h"
 #include "panels/panel.h"
 #include "platform/win.h"
 #include "tools/color.h"
 #include "window/window.h"
 
-static void new_canvas(void *u) { (void)u; new_dialog_open(); }
-static void close_canvas(void *u) { (void)u; paint_open(NULL); }
-static void quit(void *u) { (void)u; window_close(); }
-static void undo(void *u) { (void)u; paint_undo(); }
-static void redo(void *u) { (void)u; paint_redo(); }
-static void zoom_in(void *u) { (void)u; canvas_zoom_center(1.5f); }
-static void zoom_out(void *u) { (void)u; canvas_zoom_center(1 / 1.5f); }
-static void fit(void *u) { (void)u; canvas_fit(); }
-static void actual(void *u) { (void)u; canvas_actual_size(); }
-static void toggle_panel(void *id) { dock_toggle(id); }
-static void reset(void *u) { (void)u; dock_default(); }
-static void swap(void *u) { (void)u; color_swap(); }
-static void open_settings(void *u) { (void)u; dock_open("settings"); }
-static void close_tab(void *u) { (void)u; dock_close(dock_context()); }
-static void float_tab(void *u) { (void)u; dock_float(dock_context()); }
+#define ACT(name, what) static void name(void *u) { (void)u; what; }
+#define ASK(name, what) static bool name(void *u) { (void)u; return what; }
 
-static bool has_canvas(void *u) { (void)u; return doc_current() != NULL; }
-static bool can_undo(void *u) { (void)u; return paint_can_undo(); }
-static bool can_redo(void *u) { (void)u; return paint_can_redo(); }
+static void edit(EditKind kind, const char *text)
+{
+    Edit e = { .kind = kind };
+    str_copy(e.text, sizeof e.text, text);
+    edit_do(e);
+}
+
+static const Layer *layer(void) { return project_canvas() ? canvas_layer(project_canvas()) : NULL; }
+static void turn(EditKind kind, bool was) { edit_do((Edit){ .kind = kind, .a = !was }); }
+static void flip(bool *v) { *v = !*v; ui_dirty_all(); }
+
+ACT(new_project, project_dialog_new())
+ACT(open_project, files_open(NULL))
+ACT(save, files_save(false))
+ACT(save_as, files_save(true))
+ACT(export_, export_dialog())
+ACT(settings_of, project_dialog_edit())
+ACT(close_project, files_close())
+ACT(open_settings, dock_open("settings"))
+ACT(quit, window_close())
+ACT(undo, paint_undo())
+ACT(redo, paint_redo())
+ACT(swap, color_swap())
+
+ACT(canvas_add, canvas_dialog_add())
+ACT(canvas_copy_, edit(EDIT_CANVAS_COPY, tr("copy.suffix")))
+ACT(canvas_size, canvas_dialog_size())
+ACT(canvas_delete, edit(EDIT_CANVAS_DELETE, ""))
+
+ACT(layer_add, edit(EDIT_LAYER_ADD, tr("layer")))
+ACT(layer_copy, edit(EDIT_LAYER_COPY, tr("copy.suffix")))
+ACT(layer_delete, edit(EDIT_LAYER_DELETE, ""))
+ACT(layer_merge, edit(EDIT_LAYER_MERGE, ""))
+ACT(layer_flatten, edit(EDIT_LAYER_FLATTEN, ""))
+ACT(layer_clear, edit(EDIT_LAYER_CLEAR, ""))
+ACT(layer_show, turn(EDIT_LAYER_HIDDEN, layer()->hidden))
+ACT(layer_lock, turn(EDIT_LAYER_LOCKED, layer()->locked))
+ACT(layer_alpha, turn(EDIT_LAYER_KEEP_ALPHA, layer()->keep_alpha))
+
+ACT(zoom_in, view_zoom_center(1.5f))
+ACT(zoom_out, view_zoom_center(1 / 1.5f))
+ACT(fit, view_fit())
+ACT(actual, view_actual_size())
+ACT(rulers, flip(&assist.rulers))
+ACT(guides, flip(&assist.guides))
+ACT(snap, flip(&assist.snap))
+ACT(guides_lock, flip(&assist.locked))
+ACT(guides_clear, edit(EDIT_GUIDE_CLEAR, ""))
+
+ACT(reset, dock_default())
+ACT(close_tab, dock_close(dock_context()))
+ACT(float_tab, dock_float(dock_context()))
+static void toggle_panel(void *id) { dock_toggle(id); }
+
+ASK(has, project_canvas() != NULL)
+ASK(can_undo, paint_can_undo())
+ASK(can_redo, paint_can_redo())
+ASK(several, project_current() && project_current()->canvas.n > 1)
+ASK(many, project_canvas() && project_canvas()->layer.n > 1)
+ASK(above, project_canvas() && project_canvas()->active > 0)
+ASK(is_shown, layer() && !layer()->hidden)
+ASK(is_locked, layer() && layer()->locked)
+ASK(is_alpha, layer() && layer()->keep_alpha)
+ASK(has_rulers, assist.rulers)
+ASK(has_guides, assist.guides)
+ASK(has_snap, assist.snap)
+ASK(has_lock, assist.locked)
+ASK(any_guide, project_canvas() && project_canvas()->guide.n > 0)
+ASK(tab_floats, dock_is_floating(dock_context()))
 static bool panel_open(void *id) { return dock_is_open(id); }
-static bool tab_floats(void *u) { (void)u; return dock_is_floating(dock_context()); }
 
 void commands_register(void)
 {
     static const Command all[] = {
-        { .id = "file.new", .label = "file.new", .icon = "new", .menu = "file", .group = 0, .key = 'N', .ctrl = true, .run = new_canvas },
-        { .id = "file.close", .label = "file.close", .icon = "close", .menu = "file", .group = 0, .key = 'W', .ctrl = true, .run = close_canvas, .enabled = has_canvas },
-        { .id = "file.settings", .label = "panel.settings", .icon = "settings", .menu = "file", .group = 1, .key = VK_OEM_COMMA, .ctrl = true, .run = open_settings },
-        { .id = "file.quit", .label = "file.quit", .icon = "exit", .menu = "file", .group = 2, .key = 'Q', .ctrl = true, .run = quit },
+        { .id = "file.new", .label = "file.new", .icon = "new", .menu = "file", .group = 0, .key = 'N', .ctrl = true, .run = new_project },
+        { .id = "file.open", .label = "file.open", .icon = "open", .menu = "file", .group = 0, .key = 'O', .ctrl = true, .run = open_project },
+        { .id = "file.save", .label = "file.save", .icon = "save", .menu = "file", .group = 1, .key = 'S', .ctrl = true, .run = save, .enabled = has },
+        { .id = "file.saveas", .label = "file.save.as", .icon = "save", .menu = "file", .group = 1, .key = 'S', .ctrl = true, .shift = true, .run = save_as, .enabled = has },
+        { .id = "file.export", .label = "file.export", .icon = "export", .menu = "file", .group = 1, .key = 'E', .ctrl = true, .shift = true, .run = export_, .enabled = has },
+        { .id = "file.project", .label = "file.project", .icon = "project", .menu = "file", .group = 2, .run = settings_of, .enabled = has },
+        { .id = "file.close", .label = "file.close", .icon = "close", .menu = "file", .group = 2, .key = 'W', .ctrl = true, .run = close_project, .enabled = has },
+        { .id = "file.settings", .label = "panel.settings", .icon = "settings", .menu = "file", .group = 3, .key = VK_OEM_COMMA, .ctrl = true, .run = open_settings },
+        { .id = "file.quit", .label = "file.quit", .icon = "exit", .menu = "file", .group = 4, .key = 'Q', .ctrl = true, .run = quit },
+
         { .id = "edit.undo", .label = "edit.undo", .icon = "undo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .run = undo, .enabled = can_undo },
         { .id = "edit.redo", .label = "edit.redo", .icon = "redo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .shift = true, .run = redo, .enabled = can_redo },
         { .id = "edit.swap", .label = "color.swap", .icon = "swap", .menu = "edit color", .group = 1, .key = 'X', .run = swap },
-        { .id = "view.in", .label = "view.in", .icon = "zoom-in", .menu = "view", .group = 0, .key = VK_OEM_PLUS, .ctrl = true, .run = zoom_in, .enabled = has_canvas },
-        { .id = "view.out", .label = "view.out", .icon = "zoom-out", .menu = "view", .group = 0, .key = VK_OEM_MINUS, .ctrl = true, .run = zoom_out, .enabled = has_canvas },
-        { .id = "view.fit", .label = "view.fit", .icon = "fit", .menu = "view canvas", .group = 1, .key = '0', .ctrl = true, .run = fit, .enabled = has_canvas },
-        { .id = "view.actual", .label = "view.actual", .icon = "actual", .menu = "view canvas", .group = 1, .key = '1', .ctrl = true, .run = actual, .enabled = has_canvas },
+
+        { .id = "image.add", .label = "image.add", .icon = "new", .menu = "image", .group = 0, .run = canvas_add, .enabled = has },
+        { .id = "image.copy", .label = "image.copy", .icon = "copy", .menu = "image", .group = 0, .run = canvas_copy_, .enabled = has },
+        { .id = "image.size", .label = "image.size", .icon = "resize-canvas", .menu = "image", .group = 1, .run = canvas_size, .enabled = has },
+        { .id = "image.delete", .label = "image.delete", .icon = "trash", .menu = "image", .group = 2, .run = canvas_delete, .enabled = several },
+
+        { .id = "layer.add", .label = "layer.add", .icon = "plus", .menu = "layer", .group = 0, .key = 'N', .ctrl = true, .shift = true, .run = layer_add, .enabled = has },
+        { .id = "layer.copy", .label = "layer.copy", .icon = "copy", .menu = "layer", .group = 0, .key = 'J', .ctrl = true, .run = layer_copy, .enabled = has },
+        { .id = "layer.show", .label = "layer.show", .icon = "eye", .menu = "layer", .group = 1, .run = layer_show, .enabled = has, .checked = is_shown },
+        { .id = "layer.lock", .label = "layer.lock", .icon = "lock", .menu = "layer", .group = 1, .run = layer_lock, .enabled = has, .checked = is_locked },
+        { .id = "layer.alpha", .label = "layer.keep.alpha", .icon = "keep-alpha", .menu = "layer", .group = 1, .run = layer_alpha, .enabled = has, .checked = is_alpha },
+        { .id = "layer.merge", .label = "layer.merge", .icon = "merge", .menu = "layer", .group = 2, .key = 'E', .ctrl = true, .run = layer_merge, .enabled = above },
+        { .id = "layer.flatten", .label = "layer.flatten", .icon = "layers", .menu = "layer", .group = 2, .run = layer_flatten, .enabled = many },
+        { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .key = VK_DELETE, .run = layer_clear, .enabled = has },
+        { .id = "layer.delete", .label = "layer.delete", .icon = "trash", .menu = "layer", .group = 3, .run = layer_delete, .enabled = many },
+
+        { .id = "view.in", .label = "view.in", .icon = "zoom-in", .menu = "view", .group = 0, .key = VK_OEM_PLUS, .ctrl = true, .run = zoom_in, .enabled = has },
+        { .id = "view.out", .label = "view.out", .icon = "zoom-out", .menu = "view", .group = 0, .key = VK_OEM_MINUS, .ctrl = true, .run = zoom_out, .enabled = has },
+        { .id = "view.fit", .label = "view.fit", .icon = "fit", .menu = "view canvas", .group = 1, .key = '0', .ctrl = true, .run = fit, .enabled = has },
+        { .id = "view.actual", .label = "view.actual", .icon = "actual", .menu = "view canvas", .group = 1, .key = '1', .ctrl = true, .run = actual, .enabled = has },
+        { .id = "view.rulers", .label = "view.rulers", .icon = "ruler", .menu = "view canvas", .group = 2, .key = 'R', .ctrl = true, .run = rulers, .checked = has_rulers },
+        { .id = "view.guides", .label = "view.guides", .icon = "guide", .menu = "view canvas", .group = 2, .key = 'H', .ctrl = true, .run = guides, .checked = has_guides },
+        { .id = "view.snap", .label = "view.snap", .icon = "magnet", .menu = "view canvas", .group = 2, .key = 'M', .ctrl = true, .run = snap, .checked = has_snap },
+        { .id = "guides.lock", .label = "guides.lock", .icon = "lock", .menu = "view", .group = 3, .run = guides_lock, .checked = has_lock },
+        { .id = "guides.clear", .label = "guides.clear", .icon = "clear", .menu = "view", .group = 3, .run = guides_clear, .enabled = any_guide },
+
         { .id = "window.reset", .label = "window.reset", .icon = "layout", .menu = "window", .group = 1, .run = reset },
         { .id = "tab.float", .label = "tab.float", .icon = "float", .menu = "tab", .group = 0, .run = float_tab, .checked = tab_floats },
         { .id = "tab.close", .label = "tab.close", .icon = "close", .menu = "tab", .group = 1, .run = close_tab },

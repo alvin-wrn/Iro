@@ -185,7 +185,7 @@ static void add_builtin(AddonType t, const char *id, const char *name, const cha
     str_copy(a.about[0], sizeof a.about[0], en);
     str_copy(a.about[1], sizeof a.about[1], es);
     if (t == ADDON_THEME) {
-        static const u32 p[5] = { 0xFF100F0E, 0xFF1C1A18, 0xFF2A2724, 0xFFD9C6B0, 0xFFEDE7E0 };
+        static const u32 p[5] = { 0xFF161616, 0xFF212121, 0xFF2D2D2D, 0xFFD9C6B0, 0xFFDCDCDC };
         memcpy(a.preview, p, sizeof p);
     }
     merge(&a);
@@ -198,7 +198,7 @@ void addons_start(void (*changed)(void))
     on_change = changed;
     add_builtin(ADDON_LANGUAGE, "en", "English", "English.", "Ingl\xC3\xA9s.");
     add_builtin(ADDON_LANGUAGE, "es", "Espa\xC3\xB1ol", "Spanish.", "Espa\xC3\xB1ol.");
-    add_builtin(ADDON_THEME, "iro-dark", "Iro Dark", "Warm and dark, with the color of the logo.", "C\xC3\xA1lido y oscuro, con el color del logo.");
+    add_builtin(ADDON_THEME, "iro-dark", "Iro Dark", "Neutral grays that do not color what you see.", "Grises neutros que no ti\xC3\xB1" "en lo que ves.");
     jobs_run_blocking(scan, mem_alloc(sizeof(Found)));
     addons_refresh();
 }

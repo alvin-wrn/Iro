@@ -1,0 +1,55 @@
+/* Changes to the project other than its pixels: canvases, layers and guides.
+   Each can be undone, except choosing. */
+#ifndef IRO_DOC_EDIT_H
+#define IRO_DOC_EDIT_H
+
+#include "doc/document.h"
+
+typedef enum {
+    /* the project */
+    EDIT_PROJECT,           /* text: name; a: mode; b: print; c: unit; v: dpi */
+    /* the canvases; `canvas` says which, 0 = the active one */
+    EDIT_CANVAS_ADD,        /* made: the canvas, which it takes */
+    EDIT_CANVAS_DELETE,
+    EDIT_CANVAS_COPY,       /* text: what to add to the name */
+    EDIT_CANVAS_CHOOSE,
+    EDIT_CANVAS_NAME,       /* text */
+    EDIT_CANVAS_ORDER,      /* a: its new place */
+    EDIT_CANVAS_SIZE,       /* a, b: size; c, d: where the old corner goes */
+    EDIT_CANVAS_PAPER,      /* a: 0xFFRRGGBB, or 0 */
+    /* the layers of that canvas; `layer` says which, 0 = the active one */
+    EDIT_LAYER_ADD,         /* text: name, to which a number is added */
+    EDIT_LAYER_DELETE,
+    EDIT_LAYER_COPY,        /* text: what to add to the name */
+    EDIT_LAYER_CHOOSE,
+    EDIT_LAYER_NAME,        /* text */
+    EDIT_LAYER_ORDER,       /* a: its new place, from the bottom */
+    EDIT_LAYER_OPACITY,     /* a: 0 to 100 */
+    EDIT_LAYER_BLEND,       /* a */
+    EDIT_LAYER_HIDDEN, EDIT_LAYER_LOCKED, EDIT_LAYER_KEEP_ALPHA,    /* a: yes or no */
+    EDIT_LAYER_MERGE,       /* with the one below */
+    EDIT_LAYER_FLATTEN,     /* all that are seen, into one */
+    EDIT_LAYER_CLEAR,
+    EDIT_LAYER_SHIFT,       /* a, b: from where it was when the gesture began */
+    /* the guides of that canvas; a: which one */
+    EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
+    EDIT_GUIDE_MOVE,        /* v: where */
+    EDIT_GUIDE_DELETE, EDIT_GUIDE_CLEAR
+} EditKind;
+
+typedef struct {
+    EditKind kind;
+    u32 canvas, layer;
+    int a, b, c, d;
+    double v;
+    char text[96];
+    Canvas *made;
+    u32 gesture;            /* those with the same one, not 0, are undone together */
+} Edit;
+
+void edit_do(Edit e);       /* returns at once, like all of paint.h */
+
+/* For the paint thread: the project after it, or NULL when nothing changes. */
+Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused);
+
+#endif

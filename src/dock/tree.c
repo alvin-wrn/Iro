@@ -1,6 +1,6 @@
 #include "dock/tree.h"
 
-#define LEAST 90.f              /* dp: no panel gets narrower by dragging */
+#define LEAST 38.f              /* dp: no panel gets narrower by dragging */
 
 static Node *new_node(bool leaf)
 {
@@ -254,7 +254,7 @@ static Node *load(const Json *j, Seen *seen, int depth)
     if (depth > 24 || (!tabs && !kids)) return NULL;
     Node *n = new_node(tabs != NULL);
     n->column = column;
-    n->size = fclamp((float)json_num(j, "size", 280), 40, 8000);
+    n->size = fclamp((float)json_num(j, "size", 280), 36, 8000);
     if (tabs) {
         json_each(s, tabs) {
             bool twice = s->type != JSON_STR || !*s->str;

@@ -41,6 +41,77 @@ bool fs_write(const char *path, const void *data, size_t n)
     return ok;
 }
 
+struct FsOut { HANDLE h; wchar_t *path, *tmp; u64 at; bool bad; };
+
+FsOut *fs_out_open(const char *path)
+{
+    StrBuf tmp = { 0 };
+    FsOut *f = mem_alloc(sizeof *f);
+    sb_printf(&tmp, "%s.%lu.tmp", path, GetCurrentThreadId());
+    f->path = utf8_to_wide(path);
+    f->tmp = utf8_to_wide(tmp.s);
+    sb_free(&tmp);
+    f->h = CreateFileW(f->tmp, GENERIC_WRITE, 0, NULL, CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, NULL);
+    if (f->h != INVALID_HANDLE_VALUE) return f;
+    mem_free(f->path);
+    mem_free(f->tmp);
+    mem_free(f);
+    return NULL;
+}
+
+void fs_out_add(FsOut *f, const void *data, size_t n)
+{
+    const u8 *p = data;
+    f->at += n;
+    while (n && !f->bad) {
+        DWORD put = 0, k = n > 1 << 26 ? 1 << 26 : (DWORD)n;
+        f->bad = !WriteFile(f->h, p, k, &put, NULL) || put != k;
+        p += k;
+        n -= k;
+    }
+}
+
+void fs_out_patch(FsOut *f, u64 at, const void *data, size_t n)
+{
+    LARGE_INTEGER to = { .QuadPart = (LONGLONG)at }, end = { .QuadPart = (LONGLONG)f->at };
+    DWORD put = 0;
+    f->bad = f->bad || !SetFilePointerEx(f->h, to, NULL, FILE_BEGIN) || !WriteFile(f->h, data, (DWORD)n, &put, NULL) || put != n
+          || !SetFilePointerEx(f->h, end, NULL, FILE_BEGIN);
+}
+
+u64 fs_out_at(const FsOut *f) { return f->at; }
+
+bool fs_out_close(FsOut *f, bool ok)
+{
+    ok = ok && !f->bad;
+    CloseHandle(f->h);
+    ok = ok && MoveFileExW(f->tmp, f->path, MOVEFILE_REPLACE_EXISTING);
+    if (!ok) DeleteFileW(f->tmp);
+    mem_free(f->path);
+    mem_free(f->tmp);
+    mem_free(f);
+    return ok;
+}
+
+bool fs_map(const char *path, FsMap *m)
+{
+    wchar_t *w = utf8_to_wide(path);
+    HANDLE f = CreateFileW(w, GENERIC_READ, FILE_SHARE_READ, NULL, OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, NULL), map = NULL;
+    LARGE_INTEGER size = { 0 };
+    mem_free(w);
+    memset(m, 0, sizeof *m);
+    if (f == INVALID_HANDLE_VALUE) return false;
+    if (GetFileSizeEx(f, &size) && size.QuadPart) map = CreateFileMappingW(f, NULL, PAGE_READONLY, 0, 0, NULL);
+    CloseHandle(f);
+    if (!map) return false;
+    m->p = MapViewOfFile(map, FILE_MAP_READ, 0, 0, 0);
+    CloseHandle(map);                   /* the view keeps it */
+    m->n = (u64)size.QuadPart;
+    return m->p != NULL;
+}
+
+void fs_unmap(FsMap *m) { if (m->p) UnmapViewOfFile(m->p); m->p = NULL; }
+
 bool fs_exists(const char *path)
 {
     wchar_t *w = utf8_to_wide(path);

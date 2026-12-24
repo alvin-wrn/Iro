@@ -77,8 +77,8 @@ static void dock_home(const char *id)
     /* side panels share their column, as long as each keeps a useful height */
     bool room = near_ && !(rect_h(near_->r) > 0 && rect_h(near_->r) < dp(300));
     if (near_ && home == HOME_RIGHT && room) {
-        near_->size = 300;
         tree_insert(&dock_tree, near_, SIDE_BOTTOM, tree_leaf(id, 300));
+        near_->size = 300;              /* after: until now it may have been a width */
         return;
     }
     if (near_) { tree_add_tab(near_, id, -1); return; }
@@ -143,9 +143,15 @@ static void apply(const DockOp *o)
         break;
     case OP_ACTIVATE: if (n) n->active = i; break;
     case OP_DEFAULT: {
-        static const char *const all[] = { "canvas", "tools", "color", "tool-options", "monitor" };
+        static const struct { const char *id; float size; } all[] = { { "canvas", 0 }, { "tools", 0 }, { "color", 352 }, { "tool-options", 198 }, { "layers", 240 } };
         tree_free(&dock_tree);
-        for (int k = 0; k < COUNT(all); k++) dock_home(all[k]);
+        for (int k = 0; k < COUNT(all); k++) dock_home(all[k].id);
+        for (int k = 2; k < COUNT(all); k++) if ((n = tree_find(&dock_tree, all[k].id, NULL)) != NULL) n->size = all[k].size;
+        if (n) {                /* together with the layers, which stay in front */
+            tree_add_tab(n, "canvases", -1);
+            tree_add_tab(n, "guides", -1);
+            n->active = 0;
+        }
         break;
     }
     case OP_FORGET: forget_unknown(); break;

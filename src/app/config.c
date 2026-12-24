@@ -1,4 +1,5 @@
 #include "app/config.h"
+#include "canvas/assist.h"
 #include "core/json.h"
 #include "dock/dock.h"
 #include "platform/fs.h"
@@ -6,6 +7,9 @@
 Config config = { .language = "en", .theme = "iro-dark" };
 
 static const char *const modes[MODE_COUNT] = { "auto", "dedicated", "integrated", "cpu" };
+/* Raised when the panels change so much that an old arrangement makes no sense. */
+#define LAYOUT 2
+
 static char folder[512];
 static VEC(char *) disabled;
 static JsonDoc doc;
@@ -42,12 +46,13 @@ void config_load(const char *dir)
     str_copy(config.theme, sizeof config.theme, json_str(j, "theme", "iro-dark"));
     for (int i = 0; i < MODE_COUNT; i++) if (!strcmp(json_str(j, "render", "auto"), modes[i])) config.render = (RenderMode)i;
     config.window = (Placement){ (int)json_num(w, "x", 0), (int)json_num(w, "y", 0), (int)json_num(w, "w", 0), (int)json_num(w, "h", 0), json_bool(w, "maximized", false) };
+    assist_load(json_get(j, "assist"));
     json_each(d, json_get(j, "disabled")) if (d->type == JSON_STR) vec_push(&disabled, mem_strdup(d->str));
 }
 
 void config_apply_layout(void)
 {
-    dock_load(json_get(doc.root, "layout"));
+    if (json_num(doc.root, "layoutVersion", 1) >= LAYOUT) dock_load(json_get(doc.root, "layout")); else dock_default();
     json_free(&doc);
 }
 
@@ -70,6 +75,8 @@ void config_save(void)
     jw_begin(&w, "disabled", '[');
     for (int i = 0; i < disabled.n; i++) jw_str(&w, NULL, disabled.v[i]);
     jw_end(&w, ']');
+    assist_save(&w, "assist");
+    jw_num(&w, "layoutVersion", LAYOUT);
     dock_save(&w, "layout");
     jw_end(&w, '}');
     fs_mkdirs(folder);

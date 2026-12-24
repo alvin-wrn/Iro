@@ -11,7 +11,7 @@
 #include "ui/widgets.h"
 
 #define PAST 60
-#define CARD_H 176.f
+#define CARD_H 160.f
 
 static struct { float all, iro; } past[PAST];
 static int npast;
@@ -53,8 +53,8 @@ static const char *bytes(u64 n)
 
 static Rect card(Rect r, const char *icon, const char *title, const char *detail)
 {
-    draw_rect(r, dp(9), theme.raised);
-    r = rect_inset(r, dp(12));
+    draw_rect(r, dp(4), theme.raised);
+    r = rect_inset(r, dp(10));
     Rect head = cut_top(&r, dp(18));
     draw_icon(cut_left(&head, dp(22)), icon, 15, theme.accent);
     float w = text_dp(FONT_STRONG, TEXT_BODY, title);
@@ -253,7 +253,7 @@ static void draw(Rect r, void *user)
     const Adapters *a = device_adapters();
     r = rect_inset(r, dp(10));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &scroll);
-    float top = c.y0, gap = dp(8), room = rect_w(c);
+    float top = c.y0, gap = dp(4), room = rect_w(c);
     legend(cut_top(&c, dp(22)));
     cut_top(&c, dp(4));
     if (!s->number) {
@@ -284,5 +284,5 @@ static void visible(bool on) { sampler_watch(on); }
 
 void panel_monitor_register(void)
 {
-    panel_add(&(Panel){ .id = "monitor", .title = "panel.monitor", .icon = "monitor", .home = HOME_BOTTOM, .size = 256, .draw = draw, .visible = visible });
+    panel_add(&(Panel){ .id = "monitor", .title = "panel.monitor", .icon = "monitor", .home = HOME_BOTTOM, .size = 230, .draw = draw, .visible = visible });
 }

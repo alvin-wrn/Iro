@@ -1,18 +1,20 @@
 #include "app/app.h"
 #include "app/commands.h"
 #include "app/config.h"
+#include "app/files.h"
+#include "canvas/view.h"
 #include "core/str.h"
 #include "doc/paint.h"
 #include "dock/dock.h"
 #include "ext/ext.h"
 #include "i18n/lang.h"
 #include "jobs/jobs.h"
-#include "panels/canvas.h"
 #include "panels/panel.h"
 #include "platform/clock.h"
 #include "platform/http.h"
 #include "platform/sampler.h"
 #include "tools/tool.h"
+#include "ui/dialog.h"
 #include "ui/menu.h"
 #include "ui/ui.h"
 #include "window/window.h"
@@ -34,13 +36,13 @@ static void layout(void)
         return;
     }
     Rect status = cut_bottom(&r, dp(STATUS_H));
-    r = (Rect){ r.x0 + dp(5), r.y0, r.x1 - dp(5), r.y1 };
+    r = (Rect){ r.x0 + dp(3), r.y0, r.x1 - dp(3), r.y1 };
     dock_layout(r);
     if (dock_empty()) welcome_layout(r);
     titlebar_layout(title, false);
     statusbar_layout(status);
     dock_overlay();
-    new_dialog_layout();
+    dialog_layout();
     menu_layout();
 }
 
@@ -128,19 +130,30 @@ static void scaled(float s) { ui_set_scale(s); }
 static void key(int vk)
 {
     ui_key(vk);
-    if (setup || ui_typing() || menu_is_open() || new_dialog_is_open()) return;
-    if (vk == VK_SPACE) canvas_hand(true);
+    if (setup || ui_typing() || menu_is_open() || dialog_is_open()) return;
+    if (vk == VK_SPACE) view_hand(true);
     if (in.alt || in.down[MOUSE_LEFT]) return;
     if (command_key(vk, in.ctrl, in.shift) || (!in.ctrl && !in.shift && tool_key(vk))) ui_key_hit(vk);
 }
 
-static void key_up(int vk) { if (vk == VK_SPACE) canvas_hand(false); }
+static void key_up(int vk) { if (vk == VK_SPACE) view_hand(false); }
 static void sampled(void) { monitor_sampled(); dock_dirty("monitor"); }
-static void painted(void) { dock_dirty("canvas"); ui_dirty_all(); }
+
+/* Only pixels: what shows them. Anything else may be anywhere. */
+static void painted(bool structure)
+{
+    static const char *const seen[] = { "canvas", "layers", "canvases" };
+    files_project_came();
+    if (structure) ui_dirty_all();
+    else for (int i = 0; i < COUNT(seen); i++) dock_dirty(seen[i]);
+}
+
+static void refused(const char *why) { notice_say(tr(why), true); }
 
 static bool closing(void)
 {
     if (setup) return true;             /* not answered: it will be asked again */
+    if (!files_can_quit()) return false;
     config.window = window_placement();
     config_save();
     return true;
@@ -174,13 +187,16 @@ static void loop(void)
     }
 }
 
-int app_run(const char *data)
+int app_run(const char *data, const char *project)
 {
     config_load(data);
     addons_set_folder(config_addons());
     setup = !config.ready;
     tools_register();
     panel_canvas_register();
+    panel_layers_register();
+    panel_canvases_register();
+    panel_guides_register();
     panel_tools_register();
     panel_color_register();
     panel_tool_options_register();
@@ -195,13 +211,14 @@ int app_run(const char *data)
     ui_set_scale(window_scale());
     jobs_start(window_wake);
     thread_register_current("Interface");
-    paint_start(painted);
+    paint_start(&(PaintEvents){ painted, refused });
     sampler_start(sampled);
     device_start(w, config.render, draw_now);
     running = true;
     ui_frame(true);
     window_show(!setup && config.window.maximized);
     addons_start(addons_changed);
+    if (project) files_open(project);
     loop();
 
     running = false;

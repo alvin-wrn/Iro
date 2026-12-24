@@ -4,7 +4,7 @@
 #include "platform/win.h"
 #include "ui/widgets.h"
 
-static struct { u32 id; char s[256]; int at, mark; float shift; bool drag; } ed;
+static struct { u32 id; char s[520]; int at, mark; float shift; bool drag; } ed;
 
 static int back(int i) { if (i) do i--; while (i && ((u8)ed.s[i] & 0xC0) == 0x80); return i; }
 static int ahead(int i) { if (ed.s[i]) do i++; while (((u8)ed.s[i] & 0xC0) == 0x80); return i; }
@@ -19,7 +19,7 @@ static void erase(void)
 static void insert(const char *t)
 {
     erase();
-    char clean[256];
+    char clean[520];
     size_t n = 0;
     for (; *t && n + 1 < sizeof clean; t++) if ((u8)*t >= 0x20) clean[n++] = *t;
     clean[n] = 0;
@@ -34,7 +34,7 @@ static void copy(void)
 {
     int a = imin(ed.at, ed.mark), b = imax(ed.at, ed.mark);
     if (a == b) return;
-    char t[256];
+    char t[520];
     memcpy(t, ed.s + a, (size_t)(b - a));
     t[b - a] = 0;
     clipboard_set(t);
@@ -63,19 +63,26 @@ static void keys(void)
     in.text[0] = 0;
 }
 
+bool text_field_open(u32 id) { return ed.id == id; }
+
+void text_field_begin(u32 id, const char *s)
+{
+    ed.id = id;
+    str_copy(ed.s, sizeof ed.s, s);
+    ed.mark = 0;
+    ed.at = (int)strlen(ed.s);
+    ed.shift = 0;
+    ed.drag = false;
+    ui_set_focus(id);
+}
+
 bool text_field(u32 id, Rect r, char *buf, size_t cap, Align align)
 {
     Act a = ui_act(id, r);
     bool mine = ed.id == id, done = false;
     if (a.hot) ui_set_cursor(CURSOR_TEXT);
     if (a.pressed && !mine) {
-        ed.id = id;
-        str_copy(ed.s, sizeof ed.s, buf);
-        ed.mark = 0;
-        ed.at = (int)strlen(ed.s);
-        ed.shift = 0;
-        ed.drag = false;
-        ui_set_focus(id);
+        text_field_begin(id, buf);
         mine = true;
     } else if (a.pressed) ed.drag = true;
 
@@ -92,7 +99,7 @@ bool text_field(u32 id, Rect r, char *buf, size_t cap, Align align)
         mine = false;
     }
 
-    draw_rect(r, dp(6), mine ? theme.press : a.hot ? theme.hover : theme.raised);
+    draw_rect(r, dp(3), mine ? theme.press : a.hot ? theme.hover : theme.raised);
     Rect t = r;
     t.x0 += dp(7);
     t.x1 -= dp(7);

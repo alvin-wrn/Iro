@@ -1,0 +1,89 @@
+#include "doc/compose.h"
+
+static bool seen(const Layer *l) { return !l->hidden && l->opacity > 0; }
+static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100; }
+
+bool compose_empty(const Canvas *c, int tx, int ty)
+{
+    for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && store_get(c->layer.v[i].store, tx, ty)) return false;
+    return true;
+}
+
+void compose_box(const Canvas *c, int tx, int ty, const int b[4], u32 *out, bool paper, ColorMode mode, Print print)
+{
+    int n = b[2] - b[0];
+    u32 base = paper ? c->paper : 0;
+    for (int y = b[1]; y < b[3]; y++) for (int x = b[0]; x < b[2]; x++) out[y * TILE + x] = base;
+    for (int i = 0; i < c->layer.n; i++) {
+        const Layer *l = &c->layer.v[i];
+        const Block *k = seen(l) ? store_get(l->store, tx, ty) : NULL;
+        if (!k) continue;
+        for (int y = b[1]; y < b[3]; y++) blend_row(out + y * TILE + b[0], k->px + y * TILE + b[0], n, l->blend, strength(l));
+    }
+    for (int y = b[1]; y < b[3]; y++) color_mode_row(out + y * TILE + b[0], n, mode, print);
+}
+
+/* ---- miniatures ---- */
+
+#define SUB 3                   /* looks at so many by so many places for each pixel */
+
+static void sample(const Store *s, u32 *row, int n, double step, int y)
+{
+    int ty = y / TILE, last = -1;
+    const Block *b = NULL;
+    for (int i = 0; i < n; i++) {
+        int x = (int)((i + .5) * step), tx = x / TILE;
+        if (tx != last) b = store_get(s, last = tx, ty);
+        row[i] = b ? b->px[(y % TILE) * TILE + x % TILE] : 0;
+    }
+}
+
+static void thumb(const Canvas *c, const Store *one, u32 *out, ColorMode mode, Print print)
+{
+    int w, h;
+    thumb_size(c->w, c->h, &w, &h);
+    u32 row[THUMB * SUB], over[THUMB * SUB], sum[THUMB][4];
+    double sx = (double)c->w / (w * SUB), sy = (double)c->h / (h * SUB);
+    for (int y = 0; y < h; y++) {
+        memset(sum, 0, sizeof sum);
+        for (int j = 0; j < SUB; j++) {
+            int at = imin(c->h - 1, (int)((y * SUB + j + .5) * sy));
+            if (one) sample(one, row, w * SUB, sx, at);
+            else {
+                for (int i = 0; i < w * SUB; i++) row[i] = c->paper;
+                for (int i = 0; i < c->layer.n; i++) {
+                    const Layer *l = &c->layer.v[i];
+                    if (!seen(l)) continue;
+                    sample(l->store, over, w * SUB, sx, at);
+                    blend_row(row, over, w * SUB, l->blend, strength(l));
+                }
+                color_mode_row(row, w * SUB, mode, print);
+            }
+            for (int i = 0; i < w * SUB; i++) for (int k = 0; k < 4; k++) sum[i / SUB][k] += row[i] >> 8 * k & 255;
+        }
+        for (int i = 0; i < w; i++) {
+            u32 v = 0;
+            for (int k = 0; k < 4; k++) v |= (sum[i][k] + SUB * SUB / 2) / (SUB * SUB) << 8 * k;
+            out[y * w + i] = v;
+        }
+    }
+}
+
+void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print) { thumb(c, NULL, out, mode, print); }
+void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out) { thumb(c, s, out, CM_RGB, PRINT_COATED); }
+
+bool compose_pick(const Canvas *c, int x, int y, u32 *argb)
+{
+    if (x < 0 || y < 0 || x >= c->w || y >= c->h) return false;
+    u32 v = c->paper;
+    for (int i = 0; i < c->layer.n; i++) {
+        const Layer *l = &c->layer.v[i];
+        const Block *b = seen(l) ? store_get(l->store, x / TILE, y / TILE) : NULL;
+        if (b) blend_row(&v, &b->px[(y % TILE) * TILE + x % TILE], 1, l->blend, strength(l));
+    }
+    u32 a = v >> 24;
+    if (a && a < 255)
+        for (int sh = 0; sh < 24; sh += 8) v = (v & ~(255u << sh)) | (u32)imin(255, (int)(((v >> sh & 255) * 255 + a / 2) / a)) << sh;
+    *argb = v;
+    return true;
+}

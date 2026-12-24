@@ -28,6 +28,9 @@ const Panel *panel_at(int i);
 
 /* Each of these registers itself; main calls them once. */
 void panel_canvas_register(void);
+void panel_canvases_register(void);
+void panel_layers_register(void);
+void panel_guides_register(void);
 void panel_color_register(void);
 void panel_tool_options_register(void);
 void panel_tools_register(void);

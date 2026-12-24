@@ -33,7 +33,7 @@ static void choose(int k, const Addon *a)
 
 static void preview(Rect r, const Addon *a)
 {
-    draw_rect(r, dp(6), a->preview[0]);
+    draw_rect(r, dp(3), a->preview[0]);
     Rect p = rect_inset(r, dp(5)), side = cut_right(&p, floorf(rect_w(p) * .36f));
     cut_right(&p, dp(3));
     draw_rect(p, dp(3), a->preview[1]);
@@ -55,10 +55,10 @@ static void column(int k, Rect r)
         const Addon *a = addons_at(i);
         if (a->type != types[k]) continue;
         const char *detail = a->error ? tr(a->error) : a->busy ? tr("addon.installing") : addon_usable(a) ? addon_about(a) : tr("setup.download");
-        Rect row = cut_top(&c, dp(54));
+        Rect row = cut_top(&c, dp(42));
         if (choice_row(ui_id(a->id, k), row, a->name, detail, !strcmp(chosen[k], a->id)) && !installing) choose(k, a);
-        if (k) preview((Rect){ row.x1 - dp(74), row.y0 + dp(7), row.x1 - dp(8), row.y1 - dp(7) }, a);
-        cut_top(&c, dp(6));
+        if (k) preview((Rect){ row.x1 - dp(74), row.y0 + dp(5), row.x1 - dp(6), row.y1 - dp(5) }, a);
+        cut_top(&c, dp(3));
     }
     scroll_end(sid, r, &scroll[k], c.y0 - top);
 }
@@ -95,7 +95,7 @@ static void view(Rect r, void *user)
     draw_text((Rect){ head.x0, head.y0 + dp(42), head.x1, head.y0 + dp(64) }, ALIGN_LEFT, FONT_REGULAR, TEXT_BODY, theme.muted, tr("setup.text"));
     cut_top(&c, dp(18));
 
-    Rect foot = cut_bottom(&c, dp(38));
+    Rect foot = cut_bottom(&c, dp(30));
     const char *go = tr(installing ? "addon.installing" : "setup.start");
     if (button(ui_id("go", 0), cut_right(&foot, button_width(go) + dp(12)), go, BUTTON_PRIMARY, !installing)) {
         installing = true;

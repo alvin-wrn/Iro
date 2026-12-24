@@ -57,7 +57,7 @@ typedef struct {
     void *user;
 } IroPanel;
 
-/* An entry in one or several menus: "file", "edit", "view", "window", and the
+/* An entry in one or several menus: "file", "edit", "image", "layer", "view", "window", and the
    context menus "canvas", "color" and "tab", separated by spaces. */
 typedef struct {
     const char *id, *label, *icon, *menus;
@@ -132,7 +132,7 @@ typedef struct IroHost {
        each control of a panel. ---- */
     int (*button)(const char *id, IroRect r, const char *label, int primary);
     int (*toggle)(const char *id, IroRect r, const char *label, int *on);
-    int (*slider)(const char *id, IroRect r, const char *label, double *v, double lo, double hi, const char *unit);     /* 40 high */
+    int (*slider)(const char *id, IroRect r, const char *label, double *v, double lo, double hi, const char *unit);     /* 22 high */
     int (*text_field)(const char *id, IroRect r, char *buf, size_t cap);
     /* An area of your own. Bits: 1 the mouse is over, 2 held, 4 clicked, 8 right click. */
     int (*area)(const char *id, IroRect r, const char *tip);

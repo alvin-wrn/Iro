@@ -5,25 +5,30 @@
 #include "addons/addons.h"
 #include "core/base.h"
 
-int app_run(const char *data_folder);
+int app_run(const char *data_folder, const char *project);     /* a file to open, or NULL */
 
 /* Puts a language or theme to use and remembers it. */
 void app_use(const Addon *a);
 bool app_uses(const Addon *a);
 
 void titlebar_layout(Rect r, bool setup);
-#define TITLE_H 38.f
+#define TITLE_H 30.f
 void statusbar_layout(Rect r);
-#define STATUS_H 26.f
+#define STATUS_H 22.f
 void welcome_layout(Rect r);            /* the workspace with nothing open */
 void setup_layout(Rect r);              /* the first window */
 void setup_start(void);
 void setup_done(void);                  /* from setup.c: go to the workspace */
 void commands_register(void);
 
-void new_dialog_open(void);
-bool new_dialog_is_open(void);
-void new_dialog_layout(void);
+/* A line on the status bar for a few seconds. */
+void notice_say(const char *text, bool bad);
+
+void project_dialog_new(void);
+void project_dialog_edit(void);
+void canvas_dialog_add(void);
+void canvas_dialog_size(void);
+void export_dialog(void);
 
 void monitor_sampled(void);             /* panels/monitor.c */
 

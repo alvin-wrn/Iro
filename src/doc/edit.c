@@ -1,0 +1,271 @@
+#include "doc/edit.h"
+#include "core/str.h"
+#include "doc/blend.h"
+#include "jobs/jobs.h"
+
+static void add_name(char *out, size_t cap, const char *name, const char *more)
+{
+    char s[160];
+    snprintf(s, sizeof s, "%s%s", name, more);
+    str_copy(out, cap, s);
+}
+
+static void numbered(const Canvas *c, char *out, size_t cap, const char *base)
+{
+    for (int n = c->layer.n + 1;; n++) {
+        bool used = false;
+        char s[128];
+        snprintf(s, sizeof s, "%s %d", base, n);
+        str_copy(out, cap, s);
+        for (int i = 0; i < c->layer.n; i++) used |= !strcmp(c->layer.v[i].name, out);
+        if (!used) return;
+    }
+}
+
+/* ---- joining layers ---- */
+
+typedef struct { const Canvas *c; int from, to; Store *out; bool lower; } Join;
+
+static void join_block(int i, void *ctx)
+{
+    const Join *j = ctx;
+    int tx = j->out->x0 + i % j->out->w, ty = j->out->y0 + i / j->out->w;
+    Block *b = NULL;
+    for (int k = j->from; k <= j->to; k++) {
+        const Layer *l = &j->c->layer.v[k];
+        Block *s = store_get(l->store, tx, ty);
+        bool plain = j->lower && k == j->from;          /* keeps its opacity and its mode as they are */
+        if (!s || (!plain && (l->hidden || !l->opacity))) continue;
+        if (plain) { b = block_copy(s); continue; }
+        if (!b && !(b = block_new())) return;
+        blend_row(b->px, s->px, TILE * TILE, l->blend, (u32)(l->opacity * 255 + 50) / 100);
+    }
+    j->out->at[i] = b;
+}
+
+static Store *join(const Canvas *c, int from, int to, bool lower)
+{
+    int x0 = 0, y0 = 0, x1 = c->tw, y1 = c->th;
+    for (int i = from; i <= to; i++) {
+        const Store *s = c->layer.v[i].store;
+        x0 = imin(x0, s->x0); y0 = imin(y0, s->y0);
+        x1 = imax(x1, s->x0 + s->w); y1 = imax(y1, s->y0 + s->h);
+    }
+    Join j = { c, from, to, store_new(x0, y0, x1 - x0, y1 - y0), lower };
+    jobs_for(j.out->w * j.out->h, join_block, &j);
+    return j.out;
+}
+
+static void put_store(Layer *l, Store *s) { store_free(l->store); l->store = s; }
+
+static void resize(Canvas *c, int w, int h, int dx, int dy)
+{
+    c->w = iclamp(w, 1, CANVAS_MOST);
+    c->h = iclamp(h, 1, CANVAS_MOST);
+    c->tw = (c->w + TILE - 1) / TILE;
+    c->th = (c->h + TILE - 1) / TILE;
+    for (int i = 0; i < c->layer.n; i++) put_store(&c->layer.v[i], store_shift(c->layer.v[i].store, dx, dy, c->tw, c->th));
+    for (int i = 0; i < c->guide.n; i++) c->guide.v[i].at += c->guide.v[i].vertical ? dx : dy;
+    surface_free(c->surface);
+    c->surface = surface_new(c->tw * c->th);
+}
+
+/* ---- canvases ---- */
+
+static bool on_canvases(Project *p, int i, const Edit *e)
+{
+    const Canvas *old = p->canvas.v[i];
+    switch (e->kind) {
+    case EDIT_CANVAS_ADD:
+        project_add(p, canvas_ref(e->made), p->active + 1);
+        p->active = imin(p->active + 1, p->canvas.n - 1);
+        return true;
+    case EDIT_CANVAS_DELETE:
+        if (p->canvas.n < 2) return false;
+        canvas_free(p->canvas.v[i]);
+        vec_remove(&p->canvas, i);
+        if (p->active > i || p->active == p->canvas.n) p->active--;
+        return true;
+    case EDIT_CANVAS_COPY: {
+        Canvas *n = canvas_copy(old);
+        n->id = doc_new_id();
+        add_name(n->name, sizeof n->name, old->name, e->text);
+        surface_free(n->surface);
+        n->surface = surface_new(n->tw * n->th);
+        for (int k = 0; k < n->layer.n; k++) {
+            n->layer.v[k].id = doc_new_id();
+            put_store(&n->layer.v[k], store_copy(old->layer.v[k].store));
+        }
+        project_add(p, n, i + 1);
+        p->active = i + 1;
+        return true;
+    }
+    case EDIT_CANVAS_CHOOSE:
+        if (p->active == i) return false;
+        p->active = i;
+        return true;
+    case EDIT_CANVAS_ORDER: {
+        int to = iclamp(e->a, 0, p->canvas.n - 1);
+        if (to == i) return false;
+        u32 active = p->canvas.v[p->active]->id;
+        Canvas *c = p->canvas.v[i];
+        vec_remove(&p->canvas, i);
+        vec_insert(&p->canvas, to, c);
+        p->active = project_find(p, active);
+        return true;
+    }
+    default: return false;
+    }
+}
+
+static bool on_canvas(Project *p, int i, const Edit *e)
+{
+    const Canvas *old = p->canvas.v[i];
+    if (e->kind == EDIT_CANVAS_NAME) {
+        if (!e->text[0] || !strcmp(old->name, e->text)) return false;
+        str_copy(project_edit(p, i)->name, sizeof old->name, e->text);
+        return true;
+    }
+    if (e->kind == EDIT_CANVAS_PAPER) {
+        if (old->paper == (u32)e->a) return false;
+        project_edit(p, i)->paper = (u32)e->a;
+        return true;
+    }
+    if (old->w == e->a && old->h == e->b && !e->c && !e->d) return false;
+    resize(project_edit(p, i), e->a, e->b, e->c, e->d);
+    return true;
+}
+
+/* ---- layers ---- */
+
+static bool on_layers(Project *p, int i, const Edit *e, const Project *base, const char **refused)
+{
+    const Canvas *old = p->canvas.v[i];
+    int k = e->layer ? canvas_find_layer(old, e->layer) : old->active;
+    if (k < 0) return false;
+    const Layer *was = &old->layer.v[k];
+    bool touches = e->kind == EDIT_LAYER_DELETE || e->kind == EDIT_LAYER_CLEAR || e->kind == EDIT_LAYER_SHIFT || e->kind == EDIT_LAYER_MERGE;
+    if (touches && (was->locked || (e->kind == EDIT_LAYER_MERGE && k > 0 && old->layer.v[k - 1].locked))) { *refused = "layer.is.locked"; return false; }
+    /* first what would change nothing */
+    switch (e->kind) {
+    case EDIT_LAYER_DELETE: case EDIT_LAYER_FLATTEN: if (old->layer.n < 2) return false; break;
+    case EDIT_LAYER_MERGE: if (!k) return false; break;
+    case EDIT_LAYER_CHOOSE: if (k == old->active) return false; break;
+    case EDIT_LAYER_NAME: if (!e->text[0] || !strcmp(was->name, e->text)) return false; break;
+    case EDIT_LAYER_ORDER: if (iclamp(e->a, 0, old->layer.n - 1) == k) return false; break;
+    case EDIT_LAYER_OPACITY: if (was->opacity == iclamp(e->a, 0, 100)) return false; break;
+    case EDIT_LAYER_BLEND: if (was->blend == (Blend)e->a || e->a < 0 || e->a >= BLEND_COUNT) return false; break;
+    case EDIT_LAYER_HIDDEN: if (was->hidden == !!e->a) return false; break;
+    case EDIT_LAYER_LOCKED: if (was->locked == !!e->a) return false; break;
+    case EDIT_LAYER_KEEP_ALPHA: if (was->keep_alpha == !!e->a) return false; break;
+    case EDIT_LAYER_CLEAR: if (!store_bytes(was->store)) return false; break;
+    case EDIT_LAYER_SHIFT: if (!base && !e->a && !e->b) return false; break;
+    default: break;
+    }
+    Canvas *c = project_edit(p, i);
+    Layer *l = &c->layer.v[k];
+    switch (e->kind) {
+    case EDIT_LAYER_ADD: {
+        Layer n = { .id = doc_new_id(), .store = store_new(0, 0, c->tw, c->th), .opacity = 100 };
+        numbered(c, n.name, sizeof n.name, e->text);
+        vec_insert(&c->layer, k + 1, n);
+        c->active = k + 1;
+        break;
+    }
+    case EDIT_LAYER_COPY: {
+        Layer n = *l;
+        n.id = doc_new_id();
+        n.store = store_copy(l->store);
+        n.locked = false;
+        add_name(n.name, sizeof n.name, l->name, e->text);
+        vec_insert(&c->layer, k + 1, n);
+        c->active = k + 1;
+        break;
+    }
+    case EDIT_LAYER_DELETE: canvas_remove_layer(c, k); break;
+    case EDIT_LAYER_CHOOSE: c->active = k; break;
+    case EDIT_LAYER_NAME: str_copy(l->name, sizeof l->name, e->text); break;
+    case EDIT_LAYER_ORDER: {
+        Layer m = *l;
+        int to = iclamp(e->a, 0, c->layer.n - 1);
+        u32 active = canvas_layer(c)->id;
+        vec_remove(&c->layer, k);
+        vec_insert(&c->layer, to, m);
+        c->active = canvas_find_layer(c, active);
+        break;
+    }
+    case EDIT_LAYER_OPACITY: l->opacity = iclamp(e->a, 0, 100); break;
+    case EDIT_LAYER_BLEND: l->blend = (Blend)e->a; break;
+    case EDIT_LAYER_HIDDEN: l->hidden = e->a != 0; break;
+    case EDIT_LAYER_LOCKED: l->locked = e->a != 0; break;
+    case EDIT_LAYER_KEEP_ALPHA: l->keep_alpha = e->a != 0; break;
+    case EDIT_LAYER_MERGE:
+        put_store(&c->layer.v[k - 1], join(c, k - 1, k, true));
+        canvas_remove_layer(c, k);
+        c->active = k - 1;
+        break;
+    case EDIT_LAYER_FLATTEN: {
+        Layer n = { .id = doc_new_id(), .store = join(c, 0, c->layer.n - 1, false), .opacity = 100 };
+        str_copy(n.name, sizeof n.name, c->layer.v[0].name);
+        while (c->layer.n) canvas_remove_layer(c, c->layer.n - 1);
+        vec_push(&c->layer, n);
+        c->active = 0;
+        break;
+    }
+    case EDIT_LAYER_CLEAR: put_store(l, store_new(0, 0, c->tw, c->th)); break;
+    case EDIT_LAYER_SHIFT: {
+        const Store *from = l->store;
+        int b = base ? project_find(base, c->id) : -1, bl = b < 0 ? -1 : canvas_find_layer(base->canvas.v[b], l->id);
+        if (bl >= 0) from = base->canvas.v[b]->layer.v[bl].store;
+        put_store(l, store_shift(from, e->a, e->b, c->tw, c->th));
+        break;
+    }
+    default: break;
+    }
+    return true;
+}
+
+static bool on_guides(Project *p, int i, const Edit *e)
+{
+    const Canvas *old = p->canvas.v[i];
+    if (e->kind == EDIT_GUIDE_ADD) {
+        Guide g = { e->b != 0, e->v };
+        Canvas *c = project_edit(p, i);
+        vec_push(&c->guide, g);
+        return true;
+    }
+    if (e->kind == EDIT_GUIDE_CLEAR) {
+        if (!old->guide.n) return false;
+        project_edit(p, i)->guide.n = 0;
+        return true;
+    }
+    if (e->a < 0 || e->a >= old->guide.n || (e->kind == EDIT_GUIDE_MOVE && old->guide.v[e->a].at == e->v)) return false;
+    Canvas *c = project_edit(p, i);
+    if (e->kind == EDIT_GUIDE_MOVE) c->guide.v[e->a].at = e->v;
+    else vec_remove(&c->guide, e->a);
+    return true;
+}
+
+Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused)
+{
+    int i = e->canvas ? project_find(now, e->canvas) : now->active;
+    *undoable = e->kind != EDIT_CANVAS_CHOOSE && e->kind != EDIT_LAYER_CHOOSE;
+    if (i < 0) return NULL;
+    Project *p = project_copy(now);
+    bool changed;
+    if (e->kind == EDIT_PROJECT) {
+        if (e->text[0]) str_copy(p->name, sizeof p->name, e->text);
+        p->mode = (ColorMode)iclamp(e->a, 0, CM_COUNT - 1);
+        p->print = (Print)iclamp(e->b, 0, PRINT_COUNT - 1);
+        p->unit = (Unit)iclamp(e->c, 0, UNIT_COUNT - 1);
+        if (e->v >= 1) p->dpi = e->v;
+        changed = strcmp(p->name, now->name) || p->mode != now->mode || p->print != now->print || p->unit != now->unit || p->dpi != now->dpi;
+    }
+    else if (e->kind == EDIT_CANVAS_NAME || e->kind == EDIT_CANVAS_SIZE || e->kind == EDIT_CANVAS_PAPER) changed = on_canvas(p, i, e);
+    else if (e->kind < EDIT_LAYER_ADD) changed = on_canvases(p, i, e);
+    else if (e->kind < EDIT_GUIDE_ADD) changed = on_layers(p, i, e, base, refused);
+    else changed = on_guides(p, i, e);
+    if (changed) return p;
+    project_free(p);
+    return NULL;
+}

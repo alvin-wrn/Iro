@@ -21,9 +21,9 @@ IRO_EXPORT int iro_extension(const IroHost *host, IroExtension *self)
 ## What it can add
 
 - **Panels** (`add_panel`): tabs that dock like any other.
-- **Commands** (`add_command`): entries in the menus of the title bar and in the context menus, with a key if wanted.
+- **Commands** (`add_command`): entries in the menus of the title bar (`file`, `edit`, `image`, `layer`, `view`, `window`) and in the context menus (`canvas`, `color`, `tab`), with a key if wanted.
 - **Tools** (`add_tool`): with their own properties.
-- **Filters** (`filter`): your function gets the picture tile by tile, on every processor, as one step of undo.
+- **Filters** (`filter`): your function gets the active layer tile by tile, on every processor, as one step of undo.
 
 What takes time goes through `job`, so that the interface never stops.
 

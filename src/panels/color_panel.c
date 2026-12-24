@@ -1,17 +1,18 @@
 /* The colour selector: a ring for the hue and a square for the rest. */
 #include "app/commands.h"
 #include "core/str.h"
+#include "doc/document.h"
 #include "i18n/lang.h"
+#include "jobs/jobs.h"
 #include "panels/panel.h"
 #include "tools/color.h"
 #include "ui/widgets.h"
 
 static Scroll scroll;
-static int model;               /* 0: HSV, 1: RGB */
 
 static void knob(float x, float y, u32 c)
 {
-    float r = dp(8);
+    float r = dp(6);
     draw_rect((Rect){ x - r, y - r, x + r, y + r }, r, 0x66000000);
     r -= 1;
     draw_rect((Rect){ x - r, y - r, x + r, y + r }, r, 0xFFFFFFFF);
@@ -22,8 +23,8 @@ static void knob(float x, float y, u32 c)
 static void wheel(Rect r)
 {
     Hsv c = color_hsv();
-    float cx = floorf((r.x0 + r.x1) / 2), cy = floorf((r.y0 + r.y1) / 2), R = floorf(fmin2(rect_w(r), rect_h(r)) / 2), th = dp(16);
-    float half = floorf((R - th - dp(8)) * .7071f);
+    float cx = floorf((r.x0 + r.x1) / 2), cy = floorf((r.y0 + r.y1) / 2), R = floorf(fmin2(rect_w(r), rect_h(r)) / 2), th = dp(12);
+    float half = floorf((R - th - dp(5)) * .7071f);
     Rect sq = { cx - half, cy - half, cx + half, cy + half };
     float dx = in.x - cx, dy = in.y - cy, dist = hypotf(dx, dy);
 
@@ -52,59 +53,127 @@ static void wheel(Rect r)
 
 static void swatches(Rect r)
 {
-    Rect old = { r.x0 + dp(18), r.y0 + dp(10), r.x0 + dp(46), r.y1 }, now = { r.x0, r.y0, r.x0 + dp(32), r.y0 + dp(32) };
-    draw_rect(old, dp(6), color_other());
-    draw_rect(rect_inset(now, -dp(2)), dp(8), theme.surface);
-    draw_rect(now, dp(6), color_rgb());
-    Rect swap = rect(r.x0 + dp(54), r.y0 + dp(7), dp(28), dp(28));
-    if (icon_button(ui_id("swap", 0), swap, "swap", tr("color.swap"), false)) color_swap();
+    Rect old = { r.x0 + dp(14), r.y0 + dp(8), r.x0 + dp(34), r.y1 }, now = { r.x0, r.y0, r.x0 + dp(24), r.y1 - dp(6) };
+    draw_rect(old, dp(3), color_other());
+    draw_rect(rect_inset(now, -dp(2)), dp(4), theme.surface);
+    draw_rect(now, dp(3), color_rgb());
+    float cy = floorf((r.y0 + r.y1) / 2), h = dp(ROW_H);
+    if (small_button(ui_id("swap", 0), rect(r.x0 + dp(40), cy - h / 2, h, h), "swap", tr("color.swap"), true)) color_swap();
 
     char hex[16];
     snprintf(hex, sizeof hex, "#%06X", color_rgb() & 0xFFFFFF);
-    if (text_field(ui_id("hex", 0), (Rect){ r.x1 - dp(92), r.y0 + dp(7), r.x1, r.y0 + dp(35) }, hex, sizeof hex, ALIGN_CENTER)) {
+    if (text_field(ui_id("hex", 0), rect(r.x1 - dp(78), cy - h / 2, dp(78), h), hex, sizeof hex, ALIGN_CENTER)) {
         u32 c;
         if (parse_hex_color(hex, &c)) color_set_rgb(c);
     }
 }
 
-static void sliders(Rect r)
+/* ---- naming it by numbers ---- */
+
+enum { BY_HSB, BY_RGB, BY_HSL, BY_CMYK, BY_GRAY, MODELS };
+static int model;
+
+static Print press(void) { return project_current() ? project_current()->print : PRINT_COATED; }
+static void prepared(void *u) { (void)u; ui_dirty_all(); }
+static void prepare(void *u) { print_prepare((Print)(intptr_t)u); jobs_to_ui(prepared, NULL); }
+
+/* What the numbers were before: a colour of ink has many, and a grey no hue. */
+static struct { u32 rgb; int model; Print print; double v[4]; } last = { .model = -1 };
+
+static bool read_color(double v[4])
 {
-    static const char *const names[2][3] = { { "color.h", "color.s", "color.v" }, { "color.r", "color.g", "color.b" } };
-    static const double most[2][3] = { { 360, 100, 100 }, { 255, 255, 255 } };
-    static const char *const units[2][3] = { { "\xC2\xB0", " %", " %" }, { "", "", "" } };
-    Hsv c = color_hsv();
-    u32 rgb = color_rgb();
-    double v[3] = { c.h * 360, c.s * 100, c.v * 100 };
-    if (model) for (int i = 0; i < 3; i++) v[i] = rgb >> (16 - 8 * i) & 255;
-    bool changed = false;
-    for (int i = 0; i < 3; i++) {
-        changed |= slider(ui_id(names[model][i], 0), cut_top(&r, dp(SLIDER_H)), tr(names[model][i]), &v[i], 0, most[model][i], 1, units[model][i]);
-        cut_top(&r, dp(4));
+    u32 c = color_rgb();
+    if (last.model == model && last.rgb == c && last.print == press()) { memcpy(v, last.v, sizeof last.v); return true; }
+    Hsv h = color_hsv();
+    float hsl[3];
+    u8 ink[4];
+    switch (model) {
+    case BY_HSB: v[0] = h.h * 360; v[1] = h.s * 100; v[2] = h.v * 100; break;
+    case BY_RGB: for (int i = 0; i < 3; i++) v[i] = c >> (16 - 8 * i) & 255; break;
+    case BY_HSL: rgb_to_hsl(c, hsl, h.h); v[0] = hsl[0] * 360; v[1] = hsl[1] * 100; v[2] = hsl[2] * 100; break;
+    case BY_GRAY: v[0] = 100 - color_grey(c) / 2.55; break;
+    default:
+        if (!print_ready(press())) {
+            static bool asked[PRINT_COUNT];
+            if (!asked[press()]) { asked[press()] = true; jobs_run(prepare, (void *)(intptr_t)press()); }
+            return false;
+        }
+        print_from_rgb(press(), c, ink);
+        for (int i = 0; i < 4; i++) v[i] = ink[i] / 2.55;
     }
-    if (!changed) return;
-    if (model) color_set_rgb(0xFF000000u | (u32)v[0] << 16 | (u32)v[1] << 8 | (u32)v[2]);
-    else color_set_hsv((Hsv){ (float)v[0] / 360, (float)v[1] / 100, (float)v[2] / 100 });
+    return true;
+}
+
+static void write_color(const double v[4])
+{
+    float f[4];
+    for (int i = 0; i < 4; i++) f[i] = (float)v[i] / 100;
+    if (model == BY_HSB) color_set_hsv((Hsv){ (float)v[0] / 360, f[1], f[2] });
+    else if (model == BY_RGB) color_set_rgb(0xFF000000u | (u32)v[0] << 16 | (u32)v[1] << 8 | (u32)v[2]);
+    else if (model == BY_HSL) { f[0] = (float)v[0] / 360; color_set_rgb(hsl_to_rgb(f)); }
+    else if (model == BY_CMYK) color_set_rgb(print_to_rgb(press(), f));
+    else color_set_rgb(0xFF000000u | (u32)((100 - v[0]) * 2.55 + .5) * 0x10101u);
+    last.rgb = color_rgb();
+    last.model = model;
+    last.print = press();
+    memcpy(last.v, v, sizeof last.v);
+}
+
+static void sliders(Rect *r)
+{
+    static const char *const names[MODELS][4] = {
+        { "color.h", "color.s", "color.v" }, { "color.r", "color.g", "color.b" }, { "color.h", "color.s", "color.l" },
+        { "color.c", "color.m", "color.y", "color.k" }, { "color.k" },
+    };
+    static const int count[MODELS] = { 3, 3, 3, 4, 1 };
+    double v[4] = { 0 };
+    bool changed = false;
+    if (!read_color(v)) { cut_top(r, dp((ROW_H + ROW_GAP) * 4)); return; }
+    for (int i = 0; i < count[model]; i++) {
+        bool hue = i == 0 && (model == BY_HSB || model == BY_HSL);
+        changed |= slider(ui_id(names[model][i], model), cut_top(r, dp(ROW_H)), tr(names[model][i]), &v[i], 0, hue ? 360 : model == BY_RGB ? 255 : 100, 1, hue ? "\xC2\xB0" : model == BY_RGB ? "" : " %");
+        cut_top(r, dp(ROW_GAP));
+    }
+    if (changed) write_color(v);
+    if (model != BY_CMYK) return;
+    char s[96];
+    double ink = v[0] + v[1] + v[2] + v[3], most = print_most_ink(press()) * 100;
+    snprintf(s, sizeof s, "%s: %.0f %% / %.0f %%", tr("color.ink"), ink, most);
+    draw_text(cut_top(r, dp(16)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, ink > most + 1 ? theme.danger : theme.muted, s);
+}
+
+/* A project for ink is thought of in inks, and one of greys in greys. */
+static void follow_project(void)
+{
+    static u32 of;
+    static ColorMode mode;
+    const Project *p = project_current();
+    if (!p || (p->id == of && p->mode == mode)) return;
+    of = p->id;
+    mode = p->mode;
+    static const int first[CM_COUNT] = { BY_RGB, BY_HSB, BY_CMYK, BY_GRAY, BY_GRAY };
+    model = first[mode];
 }
 
 static void draw(Rect r, void *user)
 {
     (void)user;
+    follow_project();
     if (ui_over(r) && in.released[MOUSE_RIGHT]) command_menu("color", (Rect){ in.x, in.y, in.x, in.y });
-    r = rect_inset(r, dp(12));
+    r = rect_inset(r, dp(8));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &scroll);
-    float top = c.y0, d = fclamp(rect_w(c), dp(120), dp(230));
+    float top = c.y0, d = fclamp(rect_w(c), dp(100), dp(150));
     wheel(cut_top(&c, d));
-    cut_top(&c, dp(12));
-    swatches(cut_top(&c, dp(42)));
-    cut_top(&c, dp(10));
-    static const char *const models[] = { "HSV", "RGB" };
-    segments(ui_id("model", 0), cut_top(&c, dp(28)), models, 2, &model, 0);
     cut_top(&c, dp(8));
-    sliders(cut_top(&c, dp(SLIDER_H * 3 + 12)));
+    swatches(cut_top(&c, dp(30)));
+    cut_top(&c, dp(6));
+    static const char *const models[MODELS] = { "HSB", "RGB", "HSL", "CMYK", "K" };
+    segments(ui_id("model", 0), cut_top(&c, dp(ROW_H)), models, MODELS, &model, 0);
+    cut_top(&c, dp(ROW_GAP));
+    sliders(&c);
     scroll_end(ui_id("scroll", 0), view, &scroll, c.y0 - top);
 }
-
 void panel_color_register(void)
 {
-    panel_add(&(Panel){ .id = "color", .title = "panel.color", .icon = "color", .home = HOME_RIGHT, .size = 280, .draw = draw });
+    panel_add(&(Panel){ .id = "color", .title = "panel.color", .icon = "color", .home = HOME_RIGHT, .size = 256, .draw = draw });
 }

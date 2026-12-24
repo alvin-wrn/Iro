@@ -2,10 +2,10 @@
   "id": "iro-dark",
   "type": "theme",
   "api": 1,
-  "version": "1.0.0",
+  "version": "1.1.0",
   "name": "Iro Dark",
   "author": "Iro",
-  "description": { "en": "Warm and dark, with the color of the logo.", "es": "C\u00e1lido y oscuro, con el color del logo." },
+  "description": { "en": "Neutral grays that do not color what you see.", "es": "Grises neutros que no ti\u00f1en lo que ves." },
   "entry": "theme.json",
-  "preview": ["#100f0e", "#1c1a18", "#2a2724", "#d9c6b0", "#ede7e0"]
+  "preview": ["#161616", "#212121", "#2d2d2d", "#d9c6b0", "#dcdcdc"]
 }

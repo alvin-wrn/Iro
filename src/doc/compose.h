@@ -1,0 +1,20 @@
+/* All the layers of a canvas together. */
+#ifndef IRO_DOC_COMPOSE_H
+#define IRO_DOC_COMPOSE_H
+
+#include "doc/document.h"
+
+bool compose_empty(const Canvas *c, int tx, int ty);    /* nothing but paper there */
+/* The box {x0, y0, x1, y1} of a tile, written at the same place of a buffer the
+   size of a tile. The pixels come out premultiplied and as the mode shows them. */
+void compose_box(const Canvas *c, int tx, int ty, const int box[4], u32 *out, bool paper, ColorMode mode, Print print);
+
+/* Miniatures; out holds THUMB * THUMB, in rows as wide as thumb_size says. */
+void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print);
+void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out);
+
+/* What is there, not premultiplied and before the mode; false outside of it. Only
+   while nobody paints, or on a frozen project. */
+bool compose_pick(const Canvas *c, int x, int y, u32 *argb);
+
+#endif

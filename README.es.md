@@ -6,19 +6,26 @@
 
 ![El espacio de trabajo de Iro](docs/workspace.png)
 
-Iro acaba de nacer: esta es su primera versión, la base sobre la que se construirá el resto.
+Iro es joven y se sigue construyendo desde los cimientos.
 
 ## Qué hace
 
-- **Un espacio de trabajo tuyo.** Empieza vacío y tú eliges qué ver. Los paneles se acoplan a cualquier lado, se agrupan en pestañas o se dejan flotando.
-- **Lienzo** con pincel, borrador, cuentagotas, mano y zoom, y deshacer.
-- **Color** por rueda, HSV, RGB o hexadecimal.
+- **Proyectos con varios lienzos**, cada uno con su tamaño, sus capas y sus guías. Medidas para pantalla, impresión, redes sociales, cine, fotografía, cómic e iconos, o por proporción, en píxeles, milímetros, centímetros, pulgadas, puntos o picas.
+- **Modos de color**: RGB, HSB, CMYK, escala de grises y mapa de bits. La pantalla muestra lo que cada uno puede dar.
+- **Capas** con modos de fusión, opacidad, bloqueo de la capa o de su transparencia, combinar y acoplar.
+- **Reglas, guías e imán**, con alcance y fuerza configurables.
+- **Guarda** su propio [archivo de proyecto](docs/project-format.md) y **exporta** PNG, JPEG, TIFF y BMP con el perfil de color incrustado: sRGB, Display P3, compatible con Adobe RGB, CMYK, grises o mapa de bits.
+- **Un espacio de trabajo tuyo.** Los paneles se acoplan a cualquier lado, se agrupan en pestañas o se dejan flotando.
+- **Herramientas**: mover, pincel, borrador, cuentagotas, mano y zoom, y deshacer para todo.
+- **Color** por rueda, HSB, RGB, HSL, CMYK, grises o hexadecimal.
 - **Propiedades** de la herramienta en uso.
 - **Monitor de recursos**: cada núcleo e hilo, la memoria y las tarjetas gráficas, con la parte que es de Iro.
 - **Dibuja con lo que más conviene**: GPU dedicada, GPU integrada o procesador. En modo automático mira el hardware y la alimentación; puedes elegir a mano cuando quieras, sin reiniciar.
 - **Complementos**: idiomas, temas y extensiones, que se instalan desde el propio programa.
 
-Lo que todavía no hace: abrir o guardar imágenes, capas, selecciones, presión del lápiz.
+Lo que todavía no hace: abrir imágenes de otros formatos, selecciones, transformar, texto, presión del lápiz.
+
+El CMYK de Iro es un modelo propio de dos tipos de impresión, no el perfil medido de una prensa. Pregunta a tu imprenta cómo quiere el archivo.
 
 ## Compilar
 
@@ -34,7 +41,7 @@ gcc build.c -o build.exe
 
 ## Ampliarlo
 
-La documentación está en inglés: [arquitectura](docs/architecture.md), [extensiones](docs/extensions.md), [idiomas y temas](docs/languages-and-themes.md) y [publicación](docs/publishing.md).
+La documentación está en inglés: [arquitectura](docs/architecture.md), [archivo de proyecto](docs/project-format.md), [extensiones](docs/extensions.md), [idiomas y temas](docs/languages-and-themes.md) y [publicación](docs/publishing.md).
 
 ## Licencia
 

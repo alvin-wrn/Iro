@@ -1,40 +1,143 @@
-/* The picture being edited, in tiles that take memory only once they are painted. */
+/* The project: canvases, their layers, and the pixels of each.
+
+   A Project and its Canvases never change once made: an edit makes new ones that
+   share everything else with those before. So the interface can look at one while
+   the paint thread makes the next, undoing is going back to the one before, and
+   saving or exporting takes a copy that costs nothing.
+
+   Only pixels change in place, in blocks that are copied when somebody else is
+   holding them, and only the paint thread does it. */
 #ifndef IRO_DOC_DOCUMENT_H
 #define IRO_DOC_DOCUMENT_H
 
+#include "color/modes.h"
 #include "core/base.h"
+#include "doc/blend.h"
+#include "doc/units.h"
 #include "platform/win.h"
 
 #define TILE 256
 #define TILE_LEVELS 9                               /* 256, 128, ... 1 */
 #define TILE_PIXELS (TILE * TILE * 4 / 3 + 1)       /* all the levels, one after another */
+#define THUMB 48                                    /* the longest side of a miniature */
+#define CANVAS_MOST 32768                           /* pixels on a side */
 
-/* Pixels are premultiplied BGRA. The paint thread writes them holding the lock;
-   the interface only tries it, and comes back later if it is taken. */
+/* ---- pixels ---- */
+
+/* Premultiplied BGRA. */
+typedef struct { volatile LONG refs; u32 pad[15]; u32 px[TILE * TILE]; } Block;
+Block *block_new(void);                 /* transparent; NULL when there is no memory */
+Block *block_copy(const Block *b);
+Block *block_ref(Block *b);             /* both accept NULL */
+void block_free(Block *b);
+
+/* The paint thread fills it when somebody wants it. */
+typedef struct { SRWLOCK lock; volatile LONG rev, made, want; u32 px[THUMB * THUMB]; } Thumb;
+void thumb_size(int w, int h, int *tw, int *th);
+
+/* The pixels of a layer: a grid of blocks, NULL where nothing is painted. It
+   always covers the canvas, and more when the layer was moved out of it. */
+typedef struct {
+    volatile LONG refs;
+    int x0, y0, w, h;                   /* in tiles, from the corner of the canvas */
+    Block **at;
+    Thumb thumb;
+} Store;
+Store *store_new(int x0, int y0, int w, int h);
+Store *store_copy(const Store *s);      /* shares the blocks */
+Store *store_ref(Store *s);
+void store_free(Store *s);
+static inline int store_index(const Store *s, int tx, int ty)
+{
+    tx -= s->x0;
+    ty -= s->y0;
+    return tx < 0 || ty < 0 || tx >= s->w || ty >= s->h ? -1 : ty * s->w + tx;
+}
+static inline Block *store_get(const Store *s, int tx, int ty)
+{
+    int i = store_index(s, tx, ty);
+    return i < 0 ? NULL : s->at[i];
+}
+u64 store_bytes(const Store *s);
+/* The same picture somewhere else, over a canvas of tw by th tiles. */
+Store *store_shift(const Store *s, int dx, int dy, int tw, int th);
+/* The part with something in it, in pixels of the canvas. False when it is empty. */
+bool store_bounds(const Store *s, int box[4]);
+
+/* What is seen of a canvas: all of its layers together, in tiles that exist only
+   while they are on the screen. The interface tries the lock, and comes back
+   later if it is taken. */
 typedef struct {
     SRWLOCK lock;
-    u32 *px;                /* NULL: all of it is paper */
-    volatile LONG rev;
+    u32 *px;                            /* with its levels; NULL: only paper */
+    volatile LONG rev, made, want;      /* up to date when rev == made */
 } Tile;
+typedef struct { volatile LONG refs; int n; Tile *tiles; Thumb thumb; } Surface;
+Surface *surface_new(int n);
+Surface *surface_ref(Surface *s);
+void surface_free(Surface *s);
+void tile_make_levels(u32 *px, const int box[4]);       /* only what is under that part */
+
+/* ---- the project ---- */
 
 typedef struct {
-    u32 id;                 /* never repeated */
-    int w, h;               /* pixels */
-    int tw, th;             /* tiles */
-    u32 paper;              /* premultiplied; 0 = transparent */
-    Tile *tiles;
-} Doc;
+    u32 id;                             /* never repeated */
+    char name[64];
+    Store *store;
+    Blend blend;
+    int opacity;                        /* 0 to 100 */
+    bool hidden, locked, keep_alpha;    /* keep_alpha: painting does not change what is transparent */
+} Layer;
 
-Doc *doc_new(int w, int h, u32 paper);
-void doc_free(Doc *d);
-static inline Tile *doc_tile(const Doc *d, int x, int y) { return &d->tiles[y * d->tw + x]; }
-u32 *tile_alloc(u32 paper);         /* NULL when there is no memory */
-void tile_make_levels(u32 *px);
+typedef struct { bool vertical; double at; } Guide;     /* in pixels */
 
-/* The document on the screen. Interface thread only; NULL when there is none. */
-Doc *doc_current(void);
-void doc_set_current(Doc *d);
-/* False when the tile is being painted right now. */
-bool doc_pick(const Doc *d, int x, int y, u32 *argb);
+typedef struct {
+    volatile LONG refs;
+    u32 id;
+    char name[64];
+    int w, h, tw, th;                   /* pixels and tiles */
+    u32 paper;                          /* 0xFFRRGGBB under all the layers; 0 = none */
+    VEC(Layer) layer;                   /* from the bottom up; never empty */
+    int active;
+    VEC(Guide) guide;
+    Surface *surface;
+} Canvas;
+
+typedef struct {
+    volatile LONG refs;
+    u32 id;
+    char name[96];
+    ColorMode mode;
+    Print print;                        /* for CMYK */
+    double dpi;
+    Unit unit;                          /* for rulers and measures */
+    VEC(Canvas *) canvas;               /* never empty */
+    int active;
+    u32 changes;                        /* of a frozen one: paint_changes() when it was taken */
+} Project;
+
+u32 doc_new_id(void);
+Project *project_new(const char *name, ColorMode mode, Print print, double dpi, Unit unit);
+Project *project_ref(Project *p);
+void project_free(Project *p);
+Project *project_copy(const Project *p);        /* shares the canvases */
+Canvas *canvas_make(const char *name, int w, int h, u32 paper, const char *layer);
+Canvas *canvas_ref(Canvas *c);
+void canvas_free(Canvas *c);
+Canvas *canvas_copy(const Canvas *c);           /* shares the pixels */
+void project_add(Project *p, Canvas *c, int at);        /* takes it */
+/* For changing a canvas of a project nobody else has yet: puts a copy in its place. */
+Canvas *project_edit(Project *p, int i);
+int project_find(const Project *p, u32 canvas);         /* -1 when it is not there */
+int canvas_find_layer(const Canvas *c, u32 layer);
+void canvas_remove_layer(Canvas *c, int i);
+static inline Layer *canvas_layer(const Canvas *c) { return &c->layer.v[c->active]; }
+/* With pixels of its own, that painting will not change. From the paint thread. */
+Project *project_freeze(const Project *p);
+
+/* The one on the screen. Interface thread only; NULL when there is none. */
+const Project *project_current(void);
+void project_set_current(Project *p);           /* takes it */
+const Canvas *project_canvas(void);             /* its active one, or NULL */
 
 #endif

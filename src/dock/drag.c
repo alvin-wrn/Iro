@@ -8,7 +8,7 @@
 #include "ui/ui.h"
 
 #define VIEW 0xD7A6u
-#define PAD 40.f
+#define PAD 34.f
 #define PADS 9
 
 typedef struct { bool on, shown; u32 target; Side side; int index; Rect preview, pad; } Goal;
@@ -127,19 +127,19 @@ static void view(Rect r, void *user)
 {
     (void)r;
     (void)user;
-    if (goal.on) draw_rect(goal.preview, dp(10), color_alpha(theme.accent, .22f));
+    if (goal.on) draw_rect(goal.preview, dp(4), color_alpha(theme.accent, .22f));
     for (int i = 0; i < npads; i++) {
         bool on = goal.on && goal.shown && goal.target == pads[i].target && goal.side == pads[i].side;
-        draw_shadow(pads[i].pad, dp(10), dp(8));
-        draw_rect(pads[i].pad, dp(10), on ? theme.accent : theme.popup);
+        draw_shadow(pads[i].pad, dp(5), dp(8));
+        draw_rect(pads[i].pad, dp(5), on ? theme.accent : theme.popup);
         draw_icon(pads[i].pad, icons[pads[i].side], 20, on ? theme.on_accent : theme.text);
     }
     const Panel *p = panel_find(panel);
     const char *title = p ? tr(p->title) : panel;
-    Rect g = rect(in.x + dp(14), in.y + dp(12), text_dp(FONT_STRONG, TEXT_BODY, title) + dp(48), dp(32));
-    draw_shadow(g, dp(8), dp(10));
-    draw_rect(g, dp(8), theme.popup);
-    if (p) draw_icon(cut_left(&g, dp(34)), p->icon, 16, theme.accent);
+    Rect g = rect(in.x + dp(14), in.y + dp(12), text_dp(FONT_STRONG, TEXT_BODY, title) + dp(38), dp(26));
+    draw_shadow(g, dp(4), dp(10));
+    draw_rect(g, dp(4), theme.popup);
+    if (p) draw_icon(cut_left(&g, dp(28)), p->icon, 14, theme.accent);
     draw_text(g, ALIGN_LEFT, FONT_STRONG, TEXT_BODY, theme.text, title);
 }
 

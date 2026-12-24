@@ -7,8 +7,8 @@
 #include "core/base.h"
 #include "panels/panel.h"
 
-/* Menus: "file", "edit", "view", "window", "canvas" (right button on the
-   canvas), "color" (on the colour panel), "tab" (on a tab). */
+/* Menus: "file", "edit", "image" (the canvas), "layer", "view", "window",
+   "canvas" (right button on the canvas), "color" (on the colour panel), "tab" (on a tab). */
 typedef struct {
     char id[64];
     char label[96];             /* a key of the language file, or the text itself */

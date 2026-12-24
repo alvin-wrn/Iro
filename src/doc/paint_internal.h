@@ -1,0 +1,28 @@
+/* Shared by the files of the paint thread and nobody else. */
+#ifndef IRO_DOC_PAINT_INTERNAL_H
+#define IRO_DOC_PAINT_INTERNAL_H
+
+#include "doc/history.h"
+#include "doc/paint.h"
+
+extern Project *work;                       /* the project of the paint thread, or NULL */
+void work_notify(bool structure);           /* from any thread: there is something new */
+void work_refuse(const char *why);
+void work_changed(void);                    /* one more thing to save */
+
+/* view.c: keeping what is on the screen up to date */
+void view_mark(Canvas *c, Store *s, int tx, int ty);            /* a block changed */
+void view_mark_changes(const Project *old, const Project *now);
+/* That box of a tile changed; made at once if it is being shown. */
+void view_box(const Canvas *c, int tx, int ty, const int box[4]);
+void view_refresh(bool thumbs);                                 /* makes what is wanted and old */
+
+/* stroke.c */
+void stroke_begin(const Brush *b);
+void stroke_to(float x, float y);
+void stroke_dab(float x, float y, float r, float alpha);
+void stroke_flush(void);
+void stroke_end(void);
+void filter_run(PaintFilter fn, void *user);
+
+#endif

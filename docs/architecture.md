@@ -6,7 +6,8 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | Types, arrays, strings, JSON, SHA-256 |
+| `src/core` | Types, arrays, strings, JSON, SHA-256, deflate |
+| `src/color` | Color spaces, printing inks, color modes, ICC profiles |
 | `src/platform` | Windows: files, HTTPS, clock, power, clipboard, processor and usage counters |
 | `src/jobs` | The thread pool |
 | `src/gfx` | Outlines, rasterizer, SVG, TrueType, the atlas of letters and icons |
@@ -14,7 +15,9 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 | `src/ui` | Views, controls, menus, themes |
 | `src/window` | The frameless window: moving, resizing and snapping |
 | `src/dock` | The tree of panels, the dragging of tabs, floating groups |
-| `src/doc` | The picture in tiles, undo, painting |
+| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting |
+| `src/canvas` | How a canvas is seen: view, rulers, guides, magnet |
+| `src/files` | The project file, and one file for each format to export |
 | `src/tools`, `src/panels` | One file for each family of tools, and for each panel |
 | `src/i18n`, `src/addons`, `src/ext` | Languages; catalog and installing; DLLs |
 | `src/app` | What puts it together: start, loop, commands, title bar, first run |
@@ -45,7 +48,11 @@ The first frame is always drawn by the processor, so the window does not wait fo
 
 ## The picture
 
-Tiles of 256 x 256, each with its smaller versions, premultiplied BGRA. A tile without paint has no memory. Only visible tiles get to the graphics card. Undo keeps the tiles that a stroke changed.
+A project has canvases, and a canvas has layers. Each layer is made of tiles of 256 x 256, premultiplied BGRA in sRGB. A tile without paint has no memory. The tiles that are seen are mixed, with their smaller versions, and only those get to the graphics card. Undo keeps the tiles that a step changed.
+
+Pixels stay in sRGB in every color mode: the mode changes how the mix is shown, and what exporting starts from. So changing the mode of a project loses nothing.
+
+Saving works on a frozen copy that shares its tiles with the project, so painting can go on meanwhile. The file takes the place of the old one only when it is complete.
 
 A stroke gathers its coverage apart and is mixed with the tile as it was, so opacity belongs to the whole stroke and flow to each dab.
 

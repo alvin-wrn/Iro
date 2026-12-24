@@ -23,7 +23,7 @@ void dock_apply(void);
 void dock_tell_visible(void);
 Node *dock_node(u32 id);
 
-#define TAB_H 34.f
+#define TAB_H 26.f
 
 /* Dragging a tab (drag.c). */
 void drag_begin(const char *panel, Rect tab);

@@ -41,7 +41,7 @@ int main(void)
     CHECK(logo != NULL);
     memset(px, 0, sizeof px);
     CHECK(logo && svg_mask(logo, n, m, &c));
-    CHECK((c & 0xFFFFFF) == 0xD9C6B0);
+    CHECK((c & 0xFFFFFF) == 0xC9C9C9);
     CHECK(covered() > 200 && covered() < 3000);
     mem_free(logo);
 
@@ -61,3 +61,4 @@ int main(void)
     }
     return REPORT("gfx");
 }
+

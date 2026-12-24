@@ -25,7 +25,7 @@ static void (*layout_fn)(void);
 static float scale = 1;
 static int win_w = 1, win_h = 1;
 static bool in_frame, again, everything, layout_dirty = true;
-static u32 hover_view, active, active_view, focus;
+static u32 gesture = 1, hover_view, active, active_view, focus;
 static Cursor cursor;
 static Damage damage;
 static UiStats stats;
@@ -142,15 +142,15 @@ static void tip_view(Rect r, void *user)
 {
     (void)user;
     Rect box = rect_inset(r, dp(8));
-    draw_shadow(box, dp(6), dp(8));
-    draw_rect(box, dp(6), theme.popup);
+    draw_shadow(box, dp(3), dp(8));
+    draw_rect(box, dp(3), theme.popup);
     draw_text(box, ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.text, tip.text);
 }
 
 static void tip_layout(void)
 {
     if (!tip.shown || !tip.text[0]) return;
-    float w = text_dp(FONT_REGULAR, TEXT_SMALL, tip.text) + dp(18), h = dp(26), out = dp(8);
+    float w = text_dp(FONT_REGULAR, TEXT_SMALL, tip.text) + dp(14), h = dp(22), out = dp(8);
     float x = fclamp((tip.r.x0 + tip.r.x1 - w) / 2, dp(4), (float)win_w - w - dp(4));
     float y = tip.r.y1 + dp(6) + h > (float)win_h ? tip.r.y0 - dp(6) - h : tip.r.y1 + dp(6);
     ui_view(TIP_VIEW, rect_inset(rect(floorf(x), floorf(y), ceilf(w), h), -out), tip_view, NULL);
@@ -285,7 +285,7 @@ void ui_mouse_leave(void)
 void ui_mouse_button(int b, bool down, int clicks)
 {
     in.down[b] = down;
-    if (down) { in.pressed[b] = true; in.clicks = clicks; tip.id = 0; }
+    if (down) { gesture++; in.pressed[b] = true; in.clicks = clicks; tip.id = 0; }
     else in.released[b] = true;
     ui_dirty_all();
 }
@@ -363,6 +363,7 @@ u32 ui_active(void) { return active; }
 void ui_release(void) { active = active_view = 0; }
 u32 ui_focus(void) { return focus; }
 void ui_set_focus(u32 id) { focus = id; ui_dirty_all(); }
+u32 ui_gesture(void) { return gesture; }
 bool ui_typing(void) { return focus != 0; }
 
 void ui_wake_after(double s)

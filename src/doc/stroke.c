@@ -1,0 +1,209 @@
+/* Strokes and filters, on the active layer. */
+#include "doc/paint_internal.h"
+#include "jobs/jobs.h"
+
+typedef struct { float x, y, r, alpha; } Dab;
+
+/* A tile the stroke has touched: how covered it is so far, and what was there.
+   The result is always worked out from both, so a stroke never adds to itself
+   beyond its opacity. */
+typedef struct { int tx, ty; u16 *cover; Block *before; } Touched;
+
+static Brush brush;
+static bool stroking, has_last, keep_alpha;
+static Canvas *canvas;                  /* those of `work` at the beginning of the stroke */
+static Store *store;
+static float last_x, last_y, rest;
+static VEC(Touched) touched;
+static VEC(Dab) dabs;
+
+static bool can_paint(void)
+{
+    if (!work) return false;
+    canvas = work->canvas.v[work->active];
+    const Layer *l = canvas_layer(canvas);
+    if (l->locked) { work_refuse("layer.is.locked"); return false; }
+    if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
+    store = l->store;
+    keep_alpha = l->keep_alpha;
+    return true;
+}
+
+static u32 mix_pixel(u32 base, u32 color, u32 k, bool erase)
+{
+    /* k of 65535 */
+    u32 inv = 65535 - k, out = 0;
+    for (int sh = 0; sh < 32; sh += 8) {
+        u32 v = (base >> sh & 255) * inv + (erase ? 0 : (color >> sh & 255) * k);
+        out |= (v + 32767) / 65535 << sh;
+    }
+    return out;
+}
+
+/* The colour as opaque as what is there. */
+static u32 mix_inside(u32 base, u32 color, u32 k)
+{
+    u32 a = base >> 24, c = a << 24;
+    for (int sh = 0; sh < 24; sh += 8) c |= ((color >> sh & 255) * a + 127) / 255 << sh;
+    return a << 24 | (mix_pixel(base, c, k, false) & 0xFFFFFF);
+}
+
+static void stamp(Touched *t, const Dab *d, int ox, int oy, int box[4])
+{
+    float r = fmax2(d->r, .5f), inner = fmin2(r * brush.hardness, r - .5f), outer = r + .5f, soft = 1 / (outer - inner);
+    int x0 = imax(0, (int)floorf(d->x - outer) - ox), x1 = imin(TILE, (int)ceilf(d->x + outer) - ox);
+    int y0 = imax(0, (int)floorf(d->y - outer) - oy), y1 = imin(TILE, (int)ceilf(d->y + outer) - oy);
+    if (x0 >= x1 || y0 >= y1) return;
+    for (int y = y0; y < y1; y++) {
+        float dy = (float)(y + oy) + .5f - d->y;
+        u16 *row = t->cover + y * TILE;
+        for (int x = x0; x < x1; x++) {
+            float dx = (float)(x + ox) + .5f - d->x, dist = sqrtf(dx * dx + dy * dy);
+            float k = fclamp((outer - dist) * soft, 0, 1);
+            k = k * k * (3 - 2 * k) * d->alpha;
+            float c = (float)row[x];
+            row[x] = (u16)(c + (65535 - c) * k + .5f);
+        }
+    }
+    box[0] = imin(box[0], x0); box[1] = imin(box[1], y0);
+    box[2] = imax(box[2], x1); box[3] = imax(box[3], y1);
+}
+
+static void work_tile(int i, void *ctx)
+{
+    (void)ctx;
+    Touched *t = &touched.v[i];
+    int box[4] = { TILE, TILE, 0, 0 };
+    for (int k = 0; k < dabs.n; k++) stamp(t, &dabs.v[k], t->tx * TILE, t->ty * TILE, box);
+    /* past the edge of the picture there is nothing to paint */
+    box[2] = imin(box[2], canvas->w - t->tx * TILE);
+    box[3] = imin(box[3], canvas->h - t->ty * TILE);
+    if (box[0] >= box[2] || box[1] >= box[3]) return;
+    u32 opacity = (u32)(brush.opacity * 65535 + .5f), *px = store_get(store, t->tx, t->ty)->px;
+    for (int y = box[1]; y < box[3]; y++) {
+        const u16 *c = t->cover + y * TILE;
+        for (int x = box[0]; x < box[2]; x++) {
+            if (!c[x]) continue;
+            u32 base = t->before ? t->before->px[y * TILE + x] : 0, k = (u32)((u64)c[x] * opacity / 65535);
+            if (!keep_alpha) px[y * TILE + x] = mix_pixel(base, brush.color, k, brush.erase);
+            else if (!brush.erase) px[y * TILE + x] = mix_inside(base, brush.color, k);
+        }
+    }
+    view_box(canvas, t->tx, t->ty, box);
+}
+
+static void touch(int tx, int ty)
+{
+    for (int i = 0; i < touched.n; i++) if (touched.v[i].tx == tx && touched.v[i].ty == ty) return;
+    Block **at = &store->at[store_index(store, tx, ty)];
+    if (!*at && (brush.erase || keep_alpha)) return;        /* nothing there, and nothing will be */
+    Block *own = *at ? block_copy(*at) : block_new();
+    Touched t = { tx, ty, calloc(TILE * TILE, sizeof(u16)), *at };
+    if (!own || !t.cover) { block_free(own); free(t.cover); return; }   /* without a copy there is no undo: leave it alone */
+    *at = own;
+    vec_push(&touched, t);
+}
+
+void stroke_flush(void)
+{
+    if (!dabs.n || !stroking) { dabs.n = 0; return; }
+    for (int i = 0; i < dabs.n; i++) {
+        const Dab *d = &dabs.v[i];
+        float r = d->r + 1;
+        int x0 = imax(0, (int)floorf((d->x - r) / TILE)), x1 = imin(canvas->tw - 1, (int)floorf((d->x + r) / TILE));
+        int y0 = imax(0, (int)floorf((d->y - r) / TILE)), y1 = imin(canvas->th - 1, (int)floorf((d->y + r) / TILE));
+        for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) touch(x, y);
+    }
+    jobs_for(touched.n, work_tile, NULL);
+    dabs.n = 0;
+    view_refresh(false);
+    work_notify(false);
+}
+
+static void dab(float x, float y, float r, float alpha)
+{
+    vec_push(&dabs, ((Dab){ x, y, r, alpha }));
+    if (dabs.n >= 64) stroke_flush();           /* so that a long line is seen growing */
+}
+
+void stroke_dab(float x, float y, float r, float alpha) { if (stroking) dab(x, y, r, alpha); }
+
+void stroke_to(float x, float y)
+{
+    if (!stroking) return;
+    float r = brush.size / 2, step = fmax2(.5f, brush.size * brush.spacing);
+    if (!has_last) { dab(x, y, r, brush.flow); rest = 0; }
+    else {
+        float dx = x - last_x, dy = y - last_y, len = hypotf(dx, dy), t = step - rest;
+        for (; t <= len; t += step) dab(last_x + dx * t / len, last_y + dy * t / len, r, brush.flow);
+        rest = len - (t - step);
+    }
+    last_x = x;
+    last_y = y;
+    has_last = true;
+}
+
+void stroke_begin(const Brush *b)
+{
+    stroke_end();
+    brush = *b;
+    has_last = false;
+    stroking = can_paint();
+}
+
+void stroke_end(void)
+{
+    if (!stroking) return;
+    stroke_flush();
+    SavedVec v = { 0 };
+    for (int i = 0; i < touched.n; i++) {
+        vec_push(&v, ((Saved){ touched.v[i].tx, touched.v[i].ty, touched.v[i].before }));
+        free(touched.v[i].cover);
+    }
+    if (touched.n) {
+        InterlockedIncrement(&canvas->surface->thumb.rev);
+        InterlockedIncrement(&store->thumb.rev);
+    }
+    touched.n = 0;
+    bool any = v.n > 0;
+    history_push_blocks(canvas->id, store, &v);
+    if (any) work_changed();
+    stroking = false;
+    work_notify(false);
+}
+
+/* ---- filters ---- */
+
+typedef struct { PaintFilter fn; void *user; Saved *saved; } FilterRun;
+
+static void filter_tile(int i, void *ctx)
+{
+    FilterRun *f = ctx;
+    int tx = i % canvas->tw, ty = i / canvas->tw, x = tx * TILE, y = ty * TILE;
+    Block **at = &store->at[store_index(store, tx, ty)], *b = *at ? block_copy(*at) : block_new();
+    f->saved[i].tx = -1;
+    if (!b) return;
+    f->fn(b->px, TILE, x, y, imin(TILE, canvas->w - x), imin(TILE, canvas->h - y), f->user);
+    bool any = *at != NULL;
+    for (int k = 0; k < TILE * TILE && !any; k++) any = b->px[k] != 0;
+    if (!any) { block_free(b); return; }                /* it left nothing where there was nothing */
+    f->saved[i] = (Saved){ tx, ty, *at };
+    *at = b;
+    view_mark(canvas, store, tx, ty);
+}
+
+void filter_run(PaintFilter fn, void *user)
+{
+    stroke_end();
+    if (!can_paint()) return;
+    int n = canvas->tw * canvas->th;
+    FilterRun f = { fn, user, mem_alloc((size_t)n * sizeof(Saved)) };
+    jobs_for(n, filter_tile, &f);
+    SavedVec v = { 0 };
+    for (int i = 0; i < n; i++) if (f.saved[i].tx >= 0) vec_push(&v, f.saved[i]);
+    mem_free(f.saved);
+    bool any = v.n > 0;
+    history_push_blocks(canvas->id, store, &v);
+    if (any) work_changed();
+    work_notify(false);
+}

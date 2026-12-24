@@ -1,7 +1,6 @@
 /* Tools that look without changing anything: eyedropper, hand and zoom. */
-#include "doc/document.h"
+#include "canvas/picture.h"
 #include "i18n/lang.h"
-#include "panels/canvas.h"
 #include "tools/color.h"
 #include "tools/tool.h"
 #include "ui/widgets.h"
@@ -10,7 +9,7 @@ static void pick(const ToolEvent *e, void *user)
 {
     u32 c;
     (void)user;
-    if (doc_current() && doc_pick(doc_current(), (int)floorf(e->x), (int)floorf(e->y), &c) && c >> 24) color_set_rgb(c);
+    if (project_canvas() && picture_pick(project_canvas(), (int)floorf(e->x), (int)floorf(e->y), &c)) color_set_rgb(c);
 }
 
 static float px, py;
@@ -18,14 +17,14 @@ static void hand_down(const ToolEvent *e, void *user) { (void)user; px = e->sx; 
 static void hand_move(const ToolEvent *e, void *user)
 {
     (void)user;
-    canvas_pan(e->sx - px, e->sy - py);
+    view_pan(e->sx - px, e->sy - py);
     px = e->sx;
     py = e->sy;
 }
 
-static void zoom_down(const ToolEvent *e, void *user) { (void)user; canvas_zoom(e->alt ? 1 / 1.5f : 1.5f, e->sx, e->sy); }
+static void zoom_down(const ToolEvent *e, void *user) { (void)user; view_zoom(e->alt ? 1 / 1.5f : 1.5f, e->sx, e->sy); }
 
-static float hint(Rect r, const char *key) { return draw_paragraph(r, TEXT_BODY, theme.muted, tr(key), true); }
+static float hint(Rect r, const char *key) { return draw_paragraph(r, TEXT_SMALL, theme.muted, tr(key), true); }
 static float pick_options(Rect r, void *user) { (void)user; return hint(r, "tool.eyedropper.hint"); }
 static float hand_options(Rect r, void *user) { (void)user; return hint(r, "tool.hand.hint"); }
 
@@ -34,12 +33,12 @@ static float zoom_options(Rect r, void *user)
     (void)user;
     float y = r.y0;
     hint(r, "tool.zoom.hint");
-    cut_top(&r, draw_paragraph(r, TEXT_BODY, 0, tr("tool.zoom.hint"), false) + dp(12));
-    Rect row = cut_top(&r, dp(32));
-    float w = floorf((rect_w(row) - dp(8)) / 2);
-    if (button(ui_id("fit", 0), cut_left(&row, w), tr("view.fit"), BUTTON_PLAIN, doc_current() != NULL)) canvas_fit();
-    cut_left(&row, dp(8));
-    if (button(ui_id("one", 0), row, "100 %", BUTTON_PLAIN, doc_current() != NULL)) canvas_actual_size();
+    cut_top(&r, draw_paragraph(r, TEXT_SMALL, 0, tr("tool.zoom.hint"), false) + dp(8));
+    Rect row = cut_top(&r, dp(BUTTON_H));
+    float w = floorf((rect_w(row) - dp(4)) / 2);
+    if (button(ui_id("fit", 0), cut_left(&row, w), tr("view.fit"), BUTTON_PLAIN, project_canvas() != NULL)) view_fit();
+    cut_left(&row, dp(4));
+    if (button(ui_id("one", 0), row, "100 %", BUTTON_PLAIN, project_canvas() != NULL)) view_actual_size();
     return r.y0 - y;
 }
 
