@@ -5,7 +5,7 @@
       "id": "en",
       "type": "language",
       "api": 1,
-      "version": "1.0.0",
+      "version": "1.1.0",
       "name": "English",
       "author": "Iro",
       "description": {
@@ -18,14 +18,14 @@
         {
           "path": "plugin.json",
           "url": "languages/en/plugin.json",
-          "sha256": "c3dcf6c340fb92087e3018fe2b6059cad9b88eff5fa94179acdfa4424a99e331",
+          "sha256": "9f528dc7e69b4081627968822327153acce1325bdf56adcafc8694a0c1416c8a",
           "size": 219
         },
         {
           "path": "strings.json",
           "url": "languages/en/strings.json",
-          "sha256": "91795f1e9ab06d4e7819daf2ff08d3b49d7f5ea3dad38b8ab89f2ff840a660cb",
-          "size": 4940
+          "sha256": "b5e6a573dc546d1c833b1a41167b3f1aa5e31bd9f4e12ca093873be707cb7629",
+          "size": 11331
         }
       ]
     },
@@ -33,7 +33,7 @@
       "id": "es",
       "type": "language",
       "api": 1,
-      "version": "1.0.0",
+      "version": "1.1.0",
       "name": "Español",
       "author": "Iro",
       "description": {
@@ -46,14 +46,14 @@
         {
           "path": "plugin.json",
           "url": "languages/es/plugin.json",
-          "sha256": "6f4e3ccbad09d55d02883682a97dacdc43523fdb367670ee10ccfeb7e6ada027",
+          "sha256": "a40f3ff7cc7728bdef52d5cafaf2978e6a54c9f997a9031657c1a00d68d0334d",
           "size": 225
         },
         {
           "path": "strings.json",
           "url": "languages/es/strings.json",
-          "sha256": "28e155daf42b96c39f1b64c846b9c9779aa8a2a1df2065f611a29e5e37d54a37",
-          "size": 5184
+          "sha256": "776fa3563f19c31b621f23f549ab590e6f3048b2fe20e44255cc3f886425b260",
+          "size": 11912
         }
       ]
     },
@@ -61,7 +61,7 @@
       "id": "pt-BR",
       "type": "language",
       "api": 1,
-      "version": "1.0.0",
+      "version": "1.1.0",
       "name": "Português (Brasil)",
       "author": "Iro",
       "description": {
@@ -74,14 +74,14 @@
         {
           "path": "plugin.json",
           "url": "languages/pt-BR/plugin.json",
-          "sha256": "3a3be59ba9a62d7370977185c193cd8dd2f5c24377ed9a3dd50801b8e88aba82",
+          "sha256": "4f9333737c3a1f61725e75a5bdfb2e47efd50b9f442bb2ca1f774483dc31e5a6",
           "size": 267
         },
         {
           "path": "strings.json",
           "url": "languages/pt-BR/strings.json",
-          "sha256": "8210c953d961071be30888bc1d111df7c0015bd6eb0068d09eb14cb37ca03db1",
-          "size": 5165
+          "sha256": "e23039ec93ed03f47d1fff3c9e3e265e5d343f4e2a9380641c266dc4fcd367dc",
+          "size": 11835
         }
       ]
     },
@@ -123,32 +123,32 @@
       "id": "iro-dark",
       "type": "theme",
       "api": 1,
-      "version": "1.0.0",
+      "version": "1.1.0",
       "name": "Iro Dark",
       "author": "Iro",
       "description": {
-        "en": "Warm and dark, with the color of the logo.",
-        "es": "Cálido y oscuro, con el color del logo."
+        "en": "Neutral grays that do not color what you see.",
+        "es": "Grises neutros que no tiñen lo que ves."
       },
       "entry": "theme.json",
       "preview": [
-        "#100f0e",
-        "#1c1a18",
-        "#2a2724",
+        "#161616",
+        "#212121",
+        "#2d2d2d",
         "#d9c6b0",
-        "#ede7e0"
+        "#dcdcdc"
       ],
       "files": [
         {
           "path": "plugin.json",
           "url": "themes/iro-dark/plugin.json",
-          "sha256": "2fea33e832df8c2fa9f05dc796a840542721f491e0a9d4245a7640eb36aac557",
-          "size": 339
+          "sha256": "18d974b23a87b412cbcfd72331b088c84d8373a3957525040bb7efbda9911a38",
+          "size": 342
         },
         {
           "path": "theme.json",
           "url": "themes/iro-dark/theme.json",
-          "sha256": "2e151abb1e9824542305829e4b516c718dfe3b6dc976bb110d919e7a13bf4dfc",
+          "sha256": "e91c0175a5e5a6a5e3313ccf55710fc475f0390bb3ccea3c47252cba5a8a33b6",
           "size": 355
         }
       ]
@@ -247,7 +247,7 @@
       "id": "spray",
       "type": "extension",
       "api": 1,
-      "version": "1.0.0",
+      "version": "1.0.1",
       "name": "Spray",
       "author": "Iro",
       "description": {
@@ -260,13 +260,13 @@
         {
           "path": "plugin.json",
           "url": "extensions/spray/plugin.json",
-          "sha256": "118b0c23323b0272a41699ccb8902c7295337920dd55e90eef48d7b8a205ca20",
+          "sha256": "92bf222720797c8ddf7b172bb6a5510c565c955575a527febce56c4b0e5f1b3a",
           "size": 477
         },
         {
           "path": "spray.dll",
-          "url": "https://github.com/alvin-wrn/Iro/releases/download/plugins/spray-1.0.0.dll",
-          "sha256": "836e2b7794baca7afa0d8f76147e80de539cf8e378ec0b83b3159afe67ee903b",
+          "url": "https://github.com/alvin-wrn/Iro/releases/download/plugins/spray-1.0.1.dll",
+          "sha256": "b4beb606f1a9fc972b9b57139b017815f207ca54ea03bbf3a1cb7bfd9e593f44",
           "size": 14336
         }
       ]
