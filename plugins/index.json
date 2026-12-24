@@ -5,7 +5,7 @@
       "id": "en",
       "type": "language",
       "api": 1,
-      "version": "1.1.0",
+      "version": "1.2.0",
       "name": "English",
       "author": "Iro",
       "description": {
@@ -18,14 +18,14 @@
         {
           "path": "plugin.json",
           "url": "languages/en/plugin.json",
-          "sha256": "9f528dc7e69b4081627968822327153acce1325bdf56adcafc8694a0c1416c8a",
+          "sha256": "584784c845d0f5decd7a197068c916c3859fc809daeab3f3a546bc10bb1b6997",
           "size": 219
         },
         {
           "path": "strings.json",
           "url": "languages/en/strings.json",
-          "sha256": "b5e6a573dc546d1c833b1a41167b3f1aa5e31bd9f4e12ca093873be707cb7629",
-          "size": 11331
+          "sha256": "440d02a62589404dc1a20fa2bb47fd819dc459c69ec7b5c86e98a472f3c3b250",
+          "size": 15188
         }
       ]
     },
@@ -33,7 +33,7 @@
       "id": "es",
       "type": "language",
       "api": 1,
-      "version": "1.1.0",
+      "version": "1.2.0",
       "name": "Español",
       "author": "Iro",
       "description": {
@@ -46,14 +46,14 @@
         {
           "path": "plugin.json",
           "url": "languages/es/plugin.json",
-          "sha256": "a40f3ff7cc7728bdef52d5cafaf2978e6a54c9f997a9031657c1a00d68d0334d",
+          "sha256": "55670cc518a6454115ebd4f91d75bdeb3fdac5667623a90c6ae52635cd1638e4",
           "size": 225
         },
         {
           "path": "strings.json",
           "url": "languages/es/strings.json",
-          "sha256": "776fa3563f19c31b621f23f549ab590e6f3048b2fe20e44255cc3f886425b260",
-          "size": 11912
+          "sha256": "8a0a67aada1776c89b8f2690adfe65596bf7d85d9d8ca420ec07a50aef50c22f",
+          "size": 16017
         }
       ]
     },
@@ -61,7 +61,7 @@
       "id": "pt-BR",
       "type": "language",
       "api": 1,
-      "version": "1.1.0",
+      "version": "1.2.0",
       "name": "Português (Brasil)",
       "author": "Iro",
       "description": {
@@ -74,14 +74,14 @@
         {
           "path": "plugin.json",
           "url": "languages/pt-BR/plugin.json",
-          "sha256": "4f9333737c3a1f61725e75a5bdfb2e47efd50b9f442bb2ca1f774483dc31e5a6",
+          "sha256": "8f3de7f1f3a572d8c6d3ad82e5a812f9cfbfcf34308fc55b005cf80964a7a2d5",
           "size": 267
         },
         {
           "path": "strings.json",
           "url": "languages/pt-BR/strings.json",
-          "sha256": "e23039ec93ed03f47d1fff3c9e3e265e5d343f4e2a9380641c266dc4fcd367dc",
-          "size": 11835
+          "sha256": "8b2df5ec7333d1e671584b2ea9058ef9883a8e2e19ce7986e429a78a62b75412",
+          "size": 15852
         }
       ]
     },
@@ -123,7 +123,7 @@
       "id": "iro-dark",
       "type": "theme",
       "api": 1,
-      "version": "1.1.0",
+      "version": "1.2.0",
       "name": "Iro Dark",
       "author": "Iro",
       "description": {
@@ -132,9 +132,9 @@
       },
       "entry": "theme.json",
       "preview": [
-        "#161616",
-        "#212121",
-        "#2d2d2d",
+        "#1a1a1a",
+        "#242424",
+        "#303030",
         "#d9c6b0",
         "#dcdcdc"
       ],
@@ -142,13 +142,13 @@
         {
           "path": "plugin.json",
           "url": "themes/iro-dark/plugin.json",
-          "sha256": "18d974b23a87b412cbcfd72331b088c84d8373a3957525040bb7efbda9911a38",
+          "sha256": "26f611aefb56e06934e1391c5582e1c23e9b42eee487c76604bfd2b753bffdea",
           "size": 342
         },
         {
           "path": "theme.json",
           "url": "themes/iro-dark/theme.json",
-          "sha256": "e91c0175a5e5a6a5e3313ccf55710fc475f0390bb3ccea3c47252cba5a8a33b6",
+          "sha256": "7470bd3d7d8e207fd848ddd30654c4e073793bc66fef98de8601702c01ee7539",
           "size": 355
         }
       ]
