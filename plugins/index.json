@@ -24,8 +24,8 @@
         {
           "path": "strings.json",
           "url": "languages/en/strings.json",
-          "sha256": "057d3f92b8f6700edf5b3bf58b8f9f3888cc3fdebb46bce5b82705442143a2e9",
-          "size": 17383
+          "sha256": "b7a9beff32b466f26b724e5db17c18efe35f983568f751ba7e279e74dffbcbbe",
+          "size": 17494
         }
       ]
     },
@@ -52,8 +52,8 @@
         {
           "path": "strings.json",
           "url": "languages/es/strings.json",
-          "sha256": "318b9d803c9debf8ea9c7a751ed7cf8d257f2cd1047812f66475c291cb074232",
-          "size": 18309
+          "sha256": "daea5a006dfd0cdcd860e9a28875ef775fdf21314527673d94201c974fd078dc",
+          "size": 18425
         }
       ]
     },
@@ -80,8 +80,8 @@
         {
           "path": "strings.json",
           "url": "languages/pt-BR/strings.json",
-          "sha256": "56baa49bd2d259f9c5fa77998d84460dabaf5913cd1f96de74bf5e34eee01f5b",
-          "size": 18097
+          "sha256": "3fbdfa814e8fdf0250065706bd1cacc2be1173a7bfc2a55fc65692538235de9d",
+          "size": 18211
         }
       ]
     },
