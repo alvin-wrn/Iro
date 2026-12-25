@@ -57,6 +57,8 @@ ACT(layer_delete, edit(EDIT_LAYER_DELETE, ""))
 ACT(layer_merge, edit(EDIT_LAYER_MERGE, ""))
 ACT(layer_flatten, edit(EDIT_LAYER_FLATTEN, ""))
 ACT(layer_clear, edit(EDIT_LAYER_CLEAR, ""))
+ACT(layer_effects, dock_open("effects"))
+ACT(layer_bake, edit(EDIT_LAYER_BAKE, ""))
 ACT(layer_show, turn(EDIT_LAYER_HIDDEN, layer()->hidden))
 ACT(layer_lock, turn(EDIT_LAYER_LOCKED, layer()->locked))
 ACT(layer_alpha, turn(EDIT_LAYER_KEEP_ALPHA, layer()->keep_alpha))
@@ -89,6 +91,7 @@ static void toggle_panel(void *id) { dock_toggle(id); }
 ASK(has, project_canvas() != NULL)
 ASK(can_paste, project_canvas() && bring_can_paste())
 ASK(has_origin, layer() && layer()->origin)
+ASK(has_effects, layer() && layer()->fx)
 ASK(can_undo, paint_can_undo())
 ASK(can_redo, paint_can_redo())
 ASK(several, project_current() && project_current()->canvas.n > 1)
@@ -141,9 +144,11 @@ void commands_register(void)
         { .id = "layer.show", .label = "layer.show", .icon = "eye", .menu = "layer", .group = 1, .run = layer_show, .enabled = has, .checked = is_shown },
         { .id = "layer.lock", .label = "layer.lock", .icon = "lock", .menu = "layer", .group = 1, .run = layer_lock, .enabled = has, .checked = is_locked },
         { .id = "layer.alpha", .label = "layer.keep.alpha", .icon = "keep-alpha", .menu = "layer", .group = 1, .run = layer_alpha, .enabled = has, .checked = is_alpha },
+        { .id = "layer.effects", .label = "layer.effects", .icon = "effects", .menu = "layer", .group = 1, .run = layer_effects, .enabled = has },
         { .id = "layer.merge", .label = "layer.merge", .icon = "merge", .menu = "layer", .group = 2, .key = 'E', .ctrl = true, .run = layer_merge, .enabled = above },
         { .id = "layer.flatten", .label = "layer.flatten", .icon = "layers", .menu = "layer", .group = 2, .run = layer_flatten, .enabled = many },
         { .id = "layer.raster", .label = "layer.raster", .icon = "pixel", .menu = "layer", .group = 2, .run = raster, .enabled = has_origin },
+        { .id = "layer.bake", .label = "layer.bake", .icon = "effects", .menu = "layer", .group = 2, .run = layer_bake, .enabled = has_effects },
         { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .key = VK_DELETE, .run = layer_clear, .enabled = has },
         { .id = "layer.delete", .label = "layer.delete", .icon = "trash", .menu = "layer", .group = 3, .run = layer_delete, .enabled = many },
 

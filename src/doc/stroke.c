@@ -1,4 +1,5 @@
 /* Strokes and filters, on the active layer. */
+#include "doc/dress.h"
 #include "doc/paint_internal.h"
 #include "jobs/jobs.h"
 
@@ -12,6 +13,7 @@ typedef struct { int tx, ty; u16 *cover; Block *before; } Touched;
 static Brush brush;
 static bool stroking, has_last, keep_alpha;
 static Canvas *canvas;                  /* those of `work` at the beginning of the stroke */
+static const Layer *layer;
 static Store *store;
 static float last_x, last_y, rest;
 static VEC(Touched) touched;
@@ -22,9 +24,11 @@ static bool can_paint(void)
     if (!work) return false;
     canvas = work->canvas.v[work->active];
     const Layer *l = canvas_layer(canvas);
+    if (l->follow) { work_refuse("layer.follows"); return false; }
     if (l->locked) { work_refuse("layer.is.locked"); return false; }
     if (l->origin) { work_refuse(l->origin->kind == ORIGIN_TEXT ? "layer.is.text" : "layer.is.image"); return false; }
     if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
+    layer = l;
     store = l->store;
     keep_alpha = l->keep_alpha;
     return true;
@@ -90,7 +94,7 @@ static void work_tile(int i, void *ctx)
             else if (!brush.erase) px[y * TILE + x] = mix_inside(base, brush.color, k);
         }
     }
-    view_box(canvas, t->tx, t->ty, box);
+    if (!layer->shown) view_box(canvas, t->tx, t->ty, box);
 }
 
 static void touch(int tx, int ty)
@@ -108,15 +112,19 @@ static void touch(int tx, int ty)
 void stroke_flush(void)
 {
     if (!dabs.n || !stroking) { dabs.n = 0; return; }
+    int box[4] = { 1 << 30, 1 << 30, -(1 << 30), -(1 << 30) }, seen[4];
     for (int i = 0; i < dabs.n; i++) {
         const Dab *d = &dabs.v[i];
         float r = d->r + 1;
+        box[0] = imin(box[0], (int)floorf(d->x - r)); box[1] = imin(box[1], (int)floorf(d->y - r));
+        box[2] = imax(box[2], (int)ceilf(d->x + r)); box[3] = imax(box[3], (int)ceilf(d->y + r));
         int x0 = imax(0, (int)floorf((d->x - r) / TILE)), x1 = imin(canvas->tw - 1, (int)floorf((d->x + r) / TILE));
         int y0 = imax(0, (int)floorf((d->y - r) / TILE)), y1 = imin(canvas->th - 1, (int)floorf((d->y + r) / TILE));
         for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) touch(x, y);
     }
     jobs_for(touched.n, work_tile, NULL);
     dabs.n = 0;
+    if (layer->shown) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, seen); }
     view_refresh(false);
     work_notify(false);
 }
@@ -204,6 +212,8 @@ void filter_run(PaintFilter fn, void *user)
     for (int i = 0; i < n; i++) if (f.saved[i].tx >= 0) vec_push(&v, f.saved[i]);
     mem_free(f.saved);
     bool any = v.n > 0;
+    int seen[4];
+    if (any && layer->shown) { layer_dress_again(canvas, layer, NULL, seen); view_area(canvas, seen); }
     history_push_blocks(canvas->id, store, &v);
     if (any) work_changed();
     work_notify(false);

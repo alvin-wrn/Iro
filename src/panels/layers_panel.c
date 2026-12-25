@@ -61,6 +61,8 @@ static void row(const Canvas *c, int i, Rect r)
     cut_left(&t, dp(8));
     cut_right(&t, dp(4));
     if (l->locked) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
+    if (l->fx) draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
+    if (l->follow || l->twins) draw_icon(cut_right(&t, dp(16)), "link", 12, theme.muted);
     if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : "picture", 12, theme.muted);
     if (l->keep_alpha) draw_icon(cut_right(&t, dp(16)), "keep-alpha", 12, theme.muted);
     char name[64], detail[96], key[40];

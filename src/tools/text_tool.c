@@ -160,7 +160,7 @@ static const Layer *text_under(double x, double y, Typeset *t)
         const Layer *l = &c->layer.v[i];
         Source from = { 0 };
         bool lost;
-        if (l->hidden || l->locked || !l->origin || l->origin->kind != ORIGIN_TEXT || (ed.on && l->id == ed.layer)) continue;
+        if (l->hidden || l->locked || l->follow || !l->origin || l->origin->kind != ORIGIN_TEXT || (ed.on && l->id == ed.layer)) continue;
         in_project(l->origin->res, l->origin->face, &from);
         Typeface *f = face_of(l->origin, &from, &lost);
         if (!f) continue;

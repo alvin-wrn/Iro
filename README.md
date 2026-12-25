@@ -15,20 +15,23 @@ Iro is young, and still being built from the ground up.
 - **Three ways to keep the files of a project**: linked from where they are, copied into the folder of the project, or all inside a single `.irop`, which is a ZIP.
 - **Opens and places pictures**: PNG, JPEG, TIFF, BMP, GIF, WebP and JPEG XL, by opening, dropping or pasting them, with their color profile taken into account. A placed picture keeps pointing at its file, so scaling and turning it again loses nothing.
 - **Text** written straight on the canvas, that can always be written again: any font of the computer, or a file of yours in TTF, OTF, WOFF or WOFF2, with kerning, leading, tracking, alignment and boxes.
+- **Effects that can always be changed**: blur, shadow, outline, a glow that can go from one side to the other in strength and in colour, and colour adjustments. They are of the layer, not of its pixels: a blurred text is still a text you can write in.
+- **White balance** by pointing at something that has to be white, or by itself.
+- **Linked layers**: one that always moves with another and does not react to the mouse, or texts that say the same, each in its place and with its style.
 - **Transform** a layer or a canvas: flip, turn by any angle and scale.
 - **Color modes**: RGB, HSB, CMYK, grayscale and bitmap. The screen shows what each one can give.
 - **Layers** with blend modes, opacity, locking of the layer or of its transparency, merging and flattening.
 - **Rulers, guides and a magnet** whose reach and force can be set. Guides can also be **slanted**, at any angle, or **arcs and circles** of a given radius. And a **grid** with the thirds, the golden section and spiral, diagonals and safe areas over it.
 - **Saves** its own [project file](docs/project-format.md) and **exports** PNG, JPEG, TIFF and BMP, with the color profile inside: sRGB, Display P3, Adobe RGB compatible, CMYK, gray or bitmap.
 - **A workspace of your own.** Panels can be docked at any side, grouped in tabs, or left floating.
-- **Tools**: move, brush, eraser, text, guides, eyedropper, hand and zoom, and undo for everything.
+- **Tools**: move, brush, eraser, text, guides, white balance, eyedropper, hand and zoom, and undo for everything.
 - **Color** by wheel, HSB, RGB, HSL, CMYK, gray or hexadecimal.
 - **Tool properties** for the tool in use.
 - **Resource monitor**: every core and thread, memory and graphics cards, with the part that is Iro's.
 - **Draws with what suits best**: dedicated graphics card, integrated graphics card or processor. In automatic mode it looks at the hardware and at the power supply; you can choose by hand at any time, without restarting.
 - **Add-ons**: languages, themes and extensions, installed from inside the program.
 
-What it does not do yet: selections, masks, effects, pen pressure.
+What it does not do yet: selections, masks, pen pressure.
 
 Of the formats it opens: animations (GIF, WebP, JPEG XL) show their first frame; JPEG of 12 bits, without loss or with arithmetic coding, TIFF with fax compression, and JPEG XL with splines are not read, and the grain that a JPEG XL may ask for is not added. AVIF and HEIC are not there yet. Text has no ligatures, no scripts that join their letters or go from right to left, and variable fonts are used as they come by default.
 

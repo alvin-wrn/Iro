@@ -13,6 +13,7 @@
 #include "color/modes.h"
 #include "core/base.h"
 #include "doc/blend.h"
+#include "doc/effects.h"
 #include "doc/guide.h"
 #include "doc/origin.h"
 #include "doc/units.h"
@@ -90,6 +91,10 @@ typedef struct {
     int opacity;                        /* 0 to 100 */
     bool hidden, locked, keep_alpha;    /* keep_alpha: painting does not change what is transparent */
     Origin *origin;                     /* NULL: it is painted. With one, it cannot be painted on */
+    Effects *fx;                        /* NULL: none */
+    Store *shown;                       /* what they make of `store`; NULL when there is nothing to do, or nobody sees it */
+    u32 follow;                         /* the layer it moves with, or 0. It does not move, nor is touched, by itself */
+    u32 twins;                          /* texts with the same number, not 0, say the same */
 } Layer;
 
 typedef struct {
@@ -149,6 +154,12 @@ int project_find(const Project *p, u32 canvas);         /* -1 when it is not the
 int canvas_find_layer(const Canvas *c, u32 layer);
 void canvas_remove_layer(Canvas *c, int i);
 static inline Layer *canvas_layer(const Canvas *c) { return &c->layer.v[c->active]; }
+static inline Store *layer_seen(const Layer *l) { return l->shown ? l->shown : l->store; }
+/* Layers share what they hold: one more that holds it, and one less. */
+void layer_hold(const Layer *l);
+void layer_leave(Layer *l);
+/* Does that layer move with the other one, itself or through others? */
+bool canvas_follows(const Canvas *c, u32 layer, u32 other);
 /* With pixels of its own, that painting will not change. From the paint thread. */
 Project *project_freeze(const Project *p);
 

@@ -1,4 +1,5 @@
 /* The paint thread and its queue. */
+#include "doc/dress.h"
 #include "doc/edit.h"
 #include "doc/paint_internal.h"
 #include "jobs/jobs.h"
@@ -97,8 +98,14 @@ static void run_edit(const Edit *e)
     }
 }
 
+static struct { Store *store; u32 canvas; int box[4]; } back;      /* what a step of pixels put back */
+
 static void moved(u32 canvas, Store *s, int tx, int ty)
 {
+    const int box[4] = { tx * TILE, ty * TILE, (tx + 1) * TILE, (ty + 1) * TILE };
+    for (int k = 0; k < 4; k++) back.box[k] = !back.store ? box[k] : k < 2 ? imin(back.box[k], box[k]) : imax(back.box[k], box[k]);
+    back.store = s;
+    back.canvas = canvas;
     int i = project_find(work, canvas);
     if (i >= 0) view_mark(work->canvas.v[i], s, tx, ty);
     if (i < 0 || i == work->active) return;
@@ -108,12 +115,25 @@ static void moved(u32 canvas, Store *s, int tx, int ty)
     work = p;
 }
 
+static void dress_back(void)
+{
+    int i = back.store ? project_find(work, back.canvas) : -1, seen[4];
+    const Canvas *c = i < 0 ? NULL : work->canvas.v[i];
+    for (int k = 0; c && k < c->layer.n; k++) {
+        if (c->layer.v[k].store != back.store || !c->layer.v[k].shown) continue;
+        layer_dress_again(c, &c->layer.v[k], back.box, seen);
+        view_area(c, seen);
+    }
+    back.store = NULL;
+}
+
 static void step(bool forward)
 {
     stroke_end();
     if (!work) return;
     Project *before = project_ref(work);
     if (history_move(&work, forward, moved)) {
+        dress_back();
         if (work != before) view_mark_changes(before, work);
         work_changed();
         work_notify(true);

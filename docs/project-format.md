@@ -104,6 +104,23 @@ A layer made from a picture or from text has an `origin`. Its pixels are in its 
 - `resource` is the name of a file in `resources`. With `kind` `image` there are only `width` and `height` besides, in pixels.
 - `leading` is in sizes, and 0 is what the font says; `tracking`, in thousandths of the size; `wide`, if there is one, is the width of the box where lines are cut.
 
+## Effects and links
+
+A layer may have `effects`, a list that is applied in order each time the layer is shown. The blocks keep the pixels without them.
+
+```json
+"effects": [
+  { "kind": "blur", "radius": 4 },
+  { "kind": "glow", "size": 60, "fade": 100, "along": 1, "color": "#ae06f9", "color2": "#ff7a3c" }
+],
+"follows": 2,
+"sameText": 7
+```
+
+- The kinds, with their values and what they are when one is missing, are in `fx_info`, in `src/doc/effects.c`. `off` keeps one without applying it. One that is not known is left out.
+- `follows` is the place in the canvas, from 0 at the bottom, of the layer this one moves with.
+- Texts with the same `sameText`, in any canvas, say the same.
+
 ## Files of the project
 
 `media` says what happens, when saving, to the fonts, pictures and other files in `resources`:

@@ -5,7 +5,7 @@ static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100;
 
 bool compose_empty(const Canvas *c, int tx, int ty)
 {
-    for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && store_get(c->layer.v[i].store, tx, ty)) return false;
+    for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && store_get(layer_seen(&c->layer.v[i]), tx, ty)) return false;
     return true;
 }
 
@@ -16,7 +16,7 @@ void compose_box(const Canvas *c, int tx, int ty, const int b[4], u32 *out, bool
     for (int y = b[1]; y < b[3]; y++) for (int x = b[0]; x < b[2]; x++) out[y * TILE + x] = base;
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
-        const Block *k = seen(l) ? store_get(l->store, tx, ty) : NULL;
+        const Block *k = seen(l) ? store_get(layer_seen(l), tx, ty) : NULL;
         if (!k) continue;
         for (int y = b[1]; y < b[3]; y++) blend_row(out + y * TILE + b[0], k->px + y * TILE + b[0], n, l->blend, strength(l));
     }
@@ -52,7 +52,7 @@ static void small(const Canvas *c, const Store *one, int w, int h, u32 *out, Col
                 for (int i = 0; i < c->layer.n; i++) {
                     const Layer *l = &c->layer.v[i];
                     if (!seen(l)) continue;
-                    sample(l->store, over, w * SUB, sx, at);
+                    sample(layer_seen(l), over, w * SUB, sx, at);
                     blend_row(row, over, w * SUB, l->blend, strength(l));
                 }
                 color_mode_row(row, w * SUB, mode, print);
@@ -86,7 +86,7 @@ bool compose_pick(const Canvas *c, int x, int y, u32 *argb)
     u32 v = c->paper;
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
-        const Block *b = seen(l) ? store_get(l->store, x / TILE, y / TILE) : NULL;
+        const Block *b = seen(l) ? store_get(layer_seen(l), x / TILE, y / TILE) : NULL;
         if (b) blend_row(&v, &b->px[(y % TILE) * TILE + x % TILE], 1, l->blend, strength(l));
     }
     u32 a = v >> 24;

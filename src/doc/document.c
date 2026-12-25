@@ -202,12 +202,38 @@ Canvas *canvas_make(const char *name, int w, int h, u32 paper, const char *layer
     return c;
 }
 
+void layer_hold(const Layer *l)
+{
+    store_ref(l->store);
+    if (l->shown) store_ref(l->shown);
+    origin_ref(l->origin);
+    effects_ref(l->fx);
+}
+
+void layer_leave(Layer *l)
+{
+    store_free(l->store);
+    store_free(l->shown);
+    origin_free(l->origin);
+    effects_free(l->fx);
+}
+
+bool canvas_follows(const Canvas *c, u32 layer, u32 other)
+{
+    for (int turns = 0; turns <= c->layer.n; turns++) {
+        int i = canvas_find_layer(c, layer);
+        if (i < 0 || !c->layer.v[i].follow) return false;
+        if ((layer = c->layer.v[i].follow) == other) return true;
+    }
+    return false;
+}
+
 Canvas *canvas_ref(Canvas *c) { InterlockedIncrement(&c->refs); return c; }
 
 void canvas_free(Canvas *c)
 {
     if (!c || InterlockedDecrement(&c->refs)) return;
-    for (int i = 0; i < c->layer.n; i++) { store_free(c->layer.v[i].store); origin_free(c->layer.v[i].origin); }
+    for (int i = 0; i < c->layer.n; i++) layer_leave(&c->layer.v[i]);
     vec_free(&c->layer);
     vec_free(&c->guide);
     surface_free(c->surface);
@@ -222,7 +248,7 @@ Canvas *canvas_copy(const Canvas *c)
     memset(&n->layer, 0, sizeof n->layer);
     memset(&n->guide, 0, sizeof n->guide);
     vec_reserve(&n->layer, c->layer.n + 1);
-    for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); store_ref(c->layer.v[i].store); origin_ref(c->layer.v[i].origin); }
+    for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); layer_hold(&c->layer.v[i]); }
     for (int i = 0; i < c->guide.n; i++) vec_push(&n->guide, c->guide.v[i]);
     surface_ref(n->surface);
     return n;
@@ -329,9 +355,10 @@ int canvas_find_layer(const Canvas *c, u32 id)
 
 void canvas_remove_layer(Canvas *c, int i)
 {
-    store_free(c->layer.v[i].store);
-    origin_free(c->layer.v[i].origin);
+    u32 id = c->layer.v[i].id;
+    layer_leave(&c->layer.v[i]);
     vec_remove(&c->layer, i);
+    for (int k = 0; k < c->layer.n; k++) if (c->layer.v[k].follow == id) c->layer.v[k].follow = 0;
     if (c->active > i || c->active >= c->layer.n) c->active = imax(0, c->active - 1);
 }
 
@@ -344,6 +371,10 @@ Project *project_freeze(const Project *p)
             Store *own = store_copy(c->layer.v[k].store);
             store_free(c->layer.v[k].store);
             c->layer.v[k].store = own;
+            if (!c->layer.v[k].shown) continue;
+            own = store_copy(c->layer.v[k].shown);
+            store_free(c->layer.v[k].shown);
+            c->layer.v[k].shown = own;
         }
     }
     return n;

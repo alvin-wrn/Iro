@@ -39,6 +39,12 @@ typedef enum {
     EDIT_LAYER_ORIGIN,      /* origin; path: its file, when the project may not have it yet; store: its pixels, if they
                                are made. `layer`: the one that changes, or the id of a new one */
     EDIT_LAYER_RASTER,      /* it becomes a painted one; with `store`, a new layer with those pixels, called text */
+    EDIT_LAYER_EFFECTS,     /* fx: all it has now, or NULL */
+    EDIT_LAYER_BAKE,        /* its effects become its pixels */
+    EDIT_LAYER_WHITE,       /* a, b: the place that has to be white or grey, and c how far around to look; c: 0, it is guessed.
+                               Goes to its colour effect, which is added when it has none */
+    EDIT_LAYER_FOLLOW,      /* a: the id of the layer it moves with, or 0 */
+    EDIT_LAYER_TWIN,        /* a: the id of the text that says the same, in any canvas, or 0 */
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where */
@@ -52,9 +58,10 @@ typedef struct {
     int a, b, c, d;
     double v, m[6];
     char text[96], path[520];
-    Canvas *made;           /* these three are taken */
+    Canvas *made;           /* these four are taken */
     Origin *origin;
     Store *store;
+    Effects *fx;
     Guide guide;
     u32 gesture;            /* those with the same one, not 0, are undone together */
 } Edit;

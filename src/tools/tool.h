@@ -43,6 +43,7 @@ void tool_move_register(void);
 void tool_brushes_register(void);
 void tool_guide_register(void);
 void tool_text_register(void);
+void tool_white_register(void);
 void tool_view_register(void);
 
 #endif

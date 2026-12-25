@@ -1,0 +1,364 @@
+/* Effects, and what ties layers together. What is seen has to be the same as if it
+   were all made again, whatever was done to the pixels in between. */
+#include "core/str.h"
+#include "doc/compose.h"
+#include "doc/edit.h"
+#include "doc/paint.h"
+#include "files/project_file.h"
+#include "fx/fx.h"
+#include "fx/work.h"
+#include "jobs/jobs.h"
+#include "media/fonts.h"
+#include "platform/clock.h"
+#include "platform/fs.h"
+#include "test.h"
+
+static void nothing(void) { }
+static void changed(bool structure) { (void)structure; }
+static const char *why_not;
+static void refused(const char *why) { why_not = why; }
+static const Canvas *now(void) { paint_wait(); jobs_drain_ui(); return project_canvas(); }
+static const Layer *nth(int i) { return &now()->layer.v[i]; }
+static u32 pixel(const Store *s, int x, int y) { const Block *b = store_get(s, x >> 8, y >> 8); return b ? b->px[(y & 255) * TILE + (x & 255)] : 0; }
+
+/* The most any channel differs, in the canvas. */
+static int apart(const Store *a, const Store *b, int w, int h)
+{
+    int most = 0;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        u32 p = pixel(a, x, y), q = pixel(b, x, y);
+        for (int k = 0; p != q && k < 32; k += 8) most = imax(most, abs((int)(p >> k & 255) - (int)(q >> k & 255)));
+    }
+    return most;
+}
+
+/* Is what is seen what its pixels and its effects give? */
+static bool fresh(const Canvas *c, const Layer *l)
+{
+    if (!effects_work(l->fx)) return !l->shown;
+    Store *s = fx_render(l->store, l->fx, c->tw, c->th);
+    int d = l->shown ? apart(s, l->shown, c->w, c->h) : 999;
+    store_free(s);
+    if (d > 1) printf("fx       what is seen is %d apart\n", d);
+    return d <= 1;
+}
+
+static void blurs(void)
+{
+    static const float sigma[] = { .3f, .5f, 1, 1.7f, 8, 40 };
+    enum { N = 601 };
+    float *p = mem_alloc(N * N * sizeof *p);
+    for (int i = 0; i < COUNT(sigma); i++) {
+        memset(p, 0, N * N * sizeof *p);
+        p[N / 2 * N + N / 2] = 1;
+        fx_blur(p, N, N, 1, sigma[i]);
+        double sum = 0, vx = 0, vy = 0;
+        int far_ = 0;
+        for (int y = 0; y < N; y++) for (int x = 0; x < N; x++) {
+            double v = p[y * N + x], dx = x - N / 2, dy = y - N / 2;
+            if (fabs(v) < 1e-6 / fmax(1, sigma[i] * sigma[i] / 16)) continue;           /* what is left of adding and taking away, far from it */
+            sum += v; vx += v * dx * dx; vy += v * dy * dy;
+            if (v > 1e-7) far_ = imax(far_, (int)fmax(fabs(dx), fabs(dy)));
+        }
+        CHECK(fabs(sum - 1) < 1e-3 && fabs(sqrt(vx) - sigma[i]) < .02 * sigma[i] && fabs(sqrt(vy) - sigma[i]) < .02 * sigma[i]);
+        CHECK(far_ <= fx_blur_reach(sigma[i]));
+    }
+    /* wider: against looking at all of them */
+    enum { M = 90 };
+    float a[M * M] = { 0 }, b[M * M];
+    u32 r = 5;
+    for (int i = 0; i < 12; i++) { r = r * 1664525 + 1013904223; a[(r >> 8) % (M * M)] = i & 1 ? 1 : .5f; }
+    fx_grow(a, b, M, M, 7.5f);
+    float worst = 0;
+    for (int y = 0; y < M; y++) for (int x = 0; x < M; x++) {
+        double least = 1e9;
+        float edge = 1;
+        for (int j = 0; j < M; j++) for (int i = 0; i < M; i++) if (a[j * M + i] > 0) {
+            double d = hypot(i - x, j - y);
+            if (d < least) { least = d; edge = a[j * M + i]; }
+        }
+        float want = fclamp(7.5f + edge - (float)least, 0, 1), d = fabsf(want - b[y * M + x]);
+        if (d > .51f) worst = fmax2(worst, d);         /* two as close with another edge: either is right */
+    }
+    CHECK(worst == 0);
+    mem_free(p);
+}
+
+static Store *square(int x0, int y0, int x1, int y1, u32 color)
+{
+    Store *s = store_new(0, 0, 4, 4);
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        Block **b = &s->at[store_index(s, x >> 8, y >> 8)];
+        if (!*b) *b = block_new();
+        (*b)->px[(y & 255) * TILE + (x & 255)] = color;
+    }
+    return s;
+}
+
+static void kinds(void)
+{
+    Store *s = square(300, 300, 500, 400, 0xFF808080);
+    Effects *e = effects_new(NULL);
+    e->n = 1;
+    e->v[0] = fx_usual(FX_OUTLINE);
+    e->v[0].v[OUTLINE_WIDTH] = 10;
+    e->v[0].color[0] = 0xFFFF0000;
+    Store *o = fx_render(s, e, 4, 4);
+    CHECK(pixel(o, 291, 350) == 0xFFFF0000 && pixel(o, 288, 350) == 0 && pixel(o, 509, 350) == 0xFFFF0000 && pixel(o, 511, 350) == 0 && pixel(o, 400, 350) == 0xFF808080);
+    CHECK(pixel(o, 292, 292) >> 24 == 0);               /* round at the corner */
+    store_free(o);
+    e->v[0].v[OUTLINE_INSIDE] = 1;
+    o = fx_render(s, e, 4, 4);
+    CHECK(pixel(o, 299, 350) == 0 && pixel(o, 301, 350) == 0xFFFF0000 && pixel(o, 309, 350) == 0xFFFF0000 && pixel(o, 311, 350) == 0xFF808080);
+    store_free(o);
+
+    e->v[0] = fx_usual(FX_SHADOW);
+    e->v[0].v[SHADOW_BLUR] = 0; e->v[0].v[SHADOW_DISTANCE] = 40; e->v[0].v[SHADOW_ANGLE] = 0; e->v[0].v[SHADOW_OPACITY] = 100;
+    o = fx_render(s, e, 4, 4);
+    CHECK(pixel(o, 539, 350) == 0xFF000000 && pixel(o, 540, 350) == 0 && pixel(o, 299, 350) == 0 && pixel(o, 499, 350) == 0xFF808080);
+    store_free(o);
+
+    /* the glow that goes from left to right, in strength and in colour */
+    e->v[0] = fx_usual(FX_GLOW);
+    e->v[0].v[GLOW_FADE] = 100; e->v[0].v[GLOW_ALONG] = 1;
+    e->v[0].color[0] = 0xFF0000FF; e->v[0].color[1] = 0xFFFF0000;
+    o = fx_render(s, e, 4, 4);
+    u32 l = pixel(o, 292, 350), m = pixel(o, 400, 292), r = pixel(o, 507, 350), up = pixel(o, 330, 292);
+    CHECK(l >> 24 < 20 && r >> 24 > 100 && m >> 24 > up >> 24 && m >> 24 < r >> 24);
+    CHECK((r >> 16 & 255) > 8 * (r & 255) && abs((int)(m >> 16 & 255) - (int)(m & 255)) < 12);
+    store_free(o);
+    e->v[0].v[GLOW_ANGLE] = 90;                         /* upwards */
+    o = fx_render(s, e, 4, 4);
+    CHECK(pixel(o, 400, 292) >> 24 > 100 && pixel(o, 400, 407) >> 24 < 20 && pixel(o, 292, 350) >> 24 > 20);
+    store_free(o);
+
+    /* colour: as it comes, nothing changes; and a cast goes away with its white */
+    e->v[0] = fx_usual(FX_COLOR);
+    Store *g = square(0, 0, 256, 256, 0);
+    for (int i = 0; i < 65536; i++) g->at[0]->px[i] = 0xFF000000u | (u32)i * 251 % 0xFFFFFF;
+    o = fx_render(g, e, 4, 4);
+    CHECK(apart(g, o, 256, 256) <= 1);
+    store_free(o);
+    u32 cast[] = { 0xFFE8D2B0, 0xFFB8C8E6, 0xFF90A890, 0xFF503C28 };
+    for (int i = 0; i < COUNT(cast); i++) {
+        fx_white(cast[i], &e->v[0].v[COLOR_WARMTH], &e->v[0].v[COLOR_TINT]);
+        Store *q = square(0, 0, 10, 10, cast[i]);
+        o = fx_render(q, e, 4, 4);
+        u32 p = pixel(o, 5, 5);
+        int a = (int)(p >> 16 & 255), b = (int)(p >> 8 & 255), c = (int)(p & 255);
+        CHECK(imax(a, imax(b, c)) - imin(a, imin(b, c)) <= 1);
+        store_free(o);
+        store_free(q);
+    }
+    store_free(g);
+    effects_free(e);
+    store_free(s);
+}
+
+static Effects *some(int which)
+{
+    Effects *e = effects_new(NULL);
+    e->v[e->n++] = fx_usual(FX_BLUR);
+    e->v[0].v[BLUR_RADIUS] = 3;
+    if (which) {
+        e->v[e->n++] = fx_usual(FX_GLOW);
+        if (which > 1) e->v[1].v[GLOW_FADE] = 100;
+        e->v[e->n++] = fx_usual(FX_SHADOW);
+    }
+    return e;
+}
+
+static void put_effects(u32 layer, Effects *e) { edit_do((Edit){ .kind = EDIT_LAYER_EFFECTS, .layer = layer, .fx = e }); }
+
+static void stroke(float x0, float y0, float x1, float y1, u32 color)
+{
+    Brush b = { .size = 30, .hardness = .5f, .opacity = 1, .flow = 1, .spacing = .1f, .color = color };
+    paint_begin(&b);
+    paint_to(x0, y0);
+    for (int i = 1; i <= 8; i++) paint_to(x0 + (x1 - x0) * (float)i / 8, y0 + (y1 - y0) * (float)i / 8);
+    paint_end();
+}
+
+static void open_new(int w, int h)
+{
+    Project *p = project_new("p", CM_RGB, PRINT_COATED, 72, UNIT_PX);
+    project_add(p, canvas_make("c", w, h, 0xFFFFFFFF, "a"), 0);
+    paint_open(p);
+    now();
+}
+
+static void painted(void)
+{
+    open_new(900, 700);
+    for (int k = 0; k < 3; k++) {
+        put_effects(0, some(k));
+        CHECK(fresh(now(), nth(0)));
+        for (int i = 0; i < 4; i++) {
+            stroke(100 + 150.f * (float)i, 100, 700, 200 + 100.f * (float)i, 0xFF2060C0);
+            CHECK(fresh(now(), nth(0)));
+        }
+        paint_undo();
+        CHECK(fresh(now(), nth(0)));
+        paint_undo();
+        paint_redo();
+        CHECK(fresh(now(), nth(0)));
+        edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .a = 37, .b = -21, .gesture = 5 + (u32)k });
+        edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .a = 137, .b = -91, .gesture = 5 + (u32)k });
+        CHECK(fresh(now(), nth(0)));
+        edit_do((Edit){ .kind = EDIT_LAYER_TURN, .a = 0 });
+        CHECK(fresh(now(), nth(0)));
+        paint_undo();
+        CHECK(fresh(now(), nth(0)));
+    }
+    /* hidden, nothing is made; and seen again, it is right */
+    edit_do((Edit){ .kind = EDIT_LAYER_HIDDEN, .a = 1 });
+    put_effects(0, some(1));
+    CHECK(!nth(0)->shown);
+    edit_do((Edit){ .kind = EDIT_LAYER_HIDDEN, .a = 0 });
+    CHECK(fresh(now(), nth(0)));
+    /* a copy does not change with what is painted on the other */
+    edit_do((Edit){ .kind = EDIT_LAYER_COPY });
+    stroke(50, 600, 800, 600, 0xFFFF0000);
+    CHECK(fresh(now(), nth(0)) && fresh(now(), nth(1)) && nth(0)->shown != nth(1)->shown);
+    /* joined, they look the same */
+    u32 before[2] = { 0 }, after[2] = { 0 };
+    static const int at[2][2] = { { 400, 610 }, { 300, 180 } };
+    for (int i = 0; i < 2; i++) compose_pick(now(), at[i][0], at[i][1], &before[i]);
+    edit_do((Edit){ .kind = EDIT_LAYER_MERGE });
+    for (int i = 0; i < 2; i++) compose_pick(now(), at[i][0], at[i][1], &after[i]);
+    CHECK(now()->layer.n == 1 && !nth(0)->fx && !nth(0)->shown);
+    for (int i = 0; i < 2; i++) for (int k = 0; k < 24; k += 8) CHECK(abs((int)(before[i] >> k & 255) - (int)(after[i] >> k & 255)) <= 2);
+    put_effects(0, some(1));
+    compose_pick(now(), 400, 610, &before[0]);
+    edit_do((Edit){ .kind = EDIT_LAYER_BAKE });
+    compose_pick(now(), 400, 610, &after[0]);
+    CHECK(!nth(0)->fx && before[0] == after[0]);
+    paint_undo();
+    CHECK(nth(0)->fx && fresh(now(), nth(0)));
+}
+
+static void text(u32 id, const char *s, int x, int y, double size)
+{
+    Origin o = { .kind = ORIGIN_TEXT, .m = { 1, 0, x, 0, 1, y }, .size = size, .color = 0xFF000000, .family = "Arial", .style = "Regular" };
+    Edit e = { .kind = EDIT_LAYER_ORIGIN, .layer = id, .origin = origin_new(&o, s) };
+    str_copy(e.path, sizeof e.path, "C:\\Windows\\Fonts\\arial.ttf");
+    edit_do(e);
+}
+
+static const Layer *by_id(u32 id) { const Canvas *c = now(); int i = canvas_find_layer(c, id); return i < 0 ? NULL : &c->layer.v[i]; }
+
+static void written(void)
+{
+    open_new(900, 700);
+    u32 a = doc_new_id(), b = doc_new_id();
+    int box[4], was[4];
+    text(a, "Hola", 100, 200, 90);
+    CHECK(by_id(a) && by_id(a)->origin);
+    if (!store_bounds(by_id(a)->store, was)) { printf("fx       no Arial here: texts are not looked at\n"); return; }
+    /* blurred, and still a text */
+    put_effects(a, some(2));
+    CHECK(by_id(a)->origin && fresh(now(), by_id(a)));
+    text(a, "Hola a todos", 100, 200, 90);
+    CHECK(by_id(a)->fx && by_id(a)->shown && fresh(now(), by_id(a)) && store_bounds(by_id(a)->store, box) && box[2] > was[2] + 100);
+
+    /* one says what the other says, but goes its own way */
+    text(b, "Otro", 100, 500, 40);
+    edit_do((Edit){ .kind = EDIT_LAYER_TWIN, .layer = b, .a = (int)a });
+    CHECK(by_id(b)->twins && by_id(a)->twins == by_id(b)->twins && !strcmp(by_id(b)->origin->text, "Hola a todos") && by_id(b)->origin->size == 40);
+    text(b, "Adi\xC3\xB3s", 100, 500, 40);
+    CHECK(!strcmp(by_id(a)->origin->text, "Adi\xC3\xB3s") && by_id(a)->origin->size == 90 && !strcmp(by_id(a)->name, "Adi\xC3\xB3s") && fresh(now(), by_id(a)));
+    paint_undo();
+    CHECK(!strcmp(by_id(a)->origin->text, "Hola a todos") && !strcmp(by_id(b)->origin->text, "Hola a todos"));
+    edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = a, .a = 10, .b = 0 });
+    CHECK(by_id(a)->origin->m[2] == 110 && by_id(b)->origin->m[2] == 100);
+
+    /* one goes with the other, and not by itself */
+    edit_do((Edit){ .kind = EDIT_LAYER_FOLLOW, .layer = b, .a = (int)a });
+    CHECK(by_id(b)->follow == a);
+    why_not = NULL;
+    edit_do((Edit){ .kind = EDIT_LAYER_FOLLOW, .layer = a, .a = (int)b });
+    CHECK(!by_id(a)->follow && why_not && !strcmp(why_not, "layer.follow.circle"));
+    why_not = NULL;
+    edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = b, .a = 5, .b = 5 });
+    CHECK(by_id(b)->origin->m[2] == 100 && why_not && !strcmp(why_not, "layer.follows"));
+    for (int i = 1; i <= 5; i++) edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = a, .a = i * 8, .b = i * 4, .gesture = 77 });
+    CHECK(by_id(a)->origin->m[2] == 150 && by_id(b)->origin->m[2] == 140 && by_id(b)->origin->m[5] == 520 && fresh(now(), by_id(a)));
+    edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .layer = a, .m = { 90, 1, 1 }, .b = 1 });
+    CHECK(fabs(by_id(b)->origin->m[0]) < 1e-9 && fabs(by_id(b)->origin->m[3] - 1) < 1e-9 && fabs(by_id(a)->origin->m[3] - 1) < 1e-9);
+    paint_undo();
+    CHECK(by_id(b)->origin->m[2] == 140 && by_id(b)->origin->m[0] == 1);
+
+    /* and all of it comes back from the disk */
+    char path[MAX_PATH + 40];
+    const char *why;
+    GetTempPathA(MAX_PATH, path);
+    snprintf(path + strlen(path), 40, "iro_fx_%lu.iro", GetCurrentProcessId());
+    int missing;
+    CHECK(project_save(project_current(), path, &missing));
+    Project *p = project_load(path, &why);
+    CHECK(p != NULL);
+    if (p) {
+        const Canvas *c = p->canvas.v[0], *old = now();
+        const Layer *l = &c->layer.v[1], *m = &c->layer.v[2];
+        CHECK(c->layer.n == 3 && effects_same(l->fx, old->layer.v[1].fx) && l->twins && l->twins == m->twins && !l->follow && m->follow == l->id && !m->fx);
+        CHECK(l->shown && apart(l->shown, old->layer.v[1].shown, c->w, c->h) <= 1);
+        project_free(p);
+    }
+    fs_remove(path);
+    /* without it, the other is free */
+    edit_do((Edit){ .kind = EDIT_LAYER_DELETE, .layer = a });
+    CHECK(!by_id(b)->follow);
+}
+
+static void white(void)
+{
+    open_new(600, 600);
+    stroke(100, 100, 500, 100, 0xFFE8D2B0);
+    edit_do((Edit){ .kind = EDIT_LAYER_WHITE, .a = 300, .b = 100, .c = 2 });
+    u32 v = 0;
+    for (int way = 0; way < 2; way++) {
+        CHECK(nth(0)->fx && nth(0)->fx->n == 1 && nth(0)->fx->v[0].kind == FX_COLOR && nth(0)->fx->v[0].v[COLOR_WARMTH] < -5);
+        v = pixel(layer_seen(nth(0)), 300, 100);
+        CHECK(abs((int)(v >> 16 & 255) - (int)(v & 255)) <= 2 && abs((int)(v >> 16 & 255) - (int)(v >> 8 & 255)) <= 2);
+        put_effects(0, NULL);
+        edit_do((Edit){ .kind = EDIT_LAYER_WHITE });
+    }
+}
+
+static void speed(void)
+{
+    Store *s = store_new(0, 0, 16, 12);
+    for (int i = 0; i < 16 * 12; i++) { s->at[i] = block_new(); for (int k = 0; k < TILE * TILE; k++) s->at[i]->px[k] = 0xFF000000u | (u32)(k * 77 + i); }
+    static const char *const names[] = { "blur 20", "shadow", "glow", "outline", "colour" };
+    static const FxKind kind[] = { FX_BLUR, FX_SHADOW, FX_GLOW, FX_OUTLINE, FX_COLOR };
+    printf("fx       12.6 Mpx:");
+    for (int i = 0; i < COUNT(kind); i++) {
+        Effects *e = effects_new(NULL);
+        e->n = 1;
+        e->v[0] = fx_usual(kind[i]);
+        if (!i) e->v[0].v[0] = 20;
+        if (kind[i] == FX_COLOR) e->v[0].v[COLOR_WARMTH] = 20;
+        double t = clock_now();
+        store_free(fx_render(s, e, 16, 12));
+        printf(" %s %.0f ms%s", names[i], (clock_now() - t) * 1000, i + 1 < COUNT(kind) ? "," : "\n");
+        effects_free(e);
+    }
+    store_free(s);
+}
+
+int main(void)
+{
+    jobs_start(nothing);
+    paint_start(&(PaintEvents){ changed, refused });
+    blurs();
+    kinds();
+    painted();
+    written();
+    white();
+    speed();
+    paint_stop();
+    project_set_current(NULL);
+    fonts_stop();
+    jobs_stop();
+    return REPORT("fx");
+}

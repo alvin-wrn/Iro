@@ -53,5 +53,6 @@ void tools_register(void)
     tool_brushes_register();
     tool_text_register();
     tool_guide_register();
+    tool_white_register();
     tool_view_register();
 }

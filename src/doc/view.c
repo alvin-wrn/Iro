@@ -15,15 +15,20 @@ void view_mark(Canvas *c, Store *s, int tx, int ty)
     InterlockedIncrement(&s->thumb.rev);
 }
 
+void view_area(const Canvas *c, const int b[4])
+{
+    for (int y = imax(0, b[1]) / TILE; y < c->th && y * TILE < b[3]; y++) for (int x = imax(0, b[0]) / TILE; x < c->tw && x * TILE < b[2]; x++) mark_tile(c, x, y);
+}
+
 static void mark_layer(const Canvas *c, const Layer *l)
 {
     if (l->hidden || !l->opacity) return;
-    for (int y = 0; y < c->th; y++) for (int x = 0; x < c->tw; x++) if (store_get(l->store, x, y)) mark_tile(c, x, y);
+    for (int y = 0; y < c->th; y++) for (int x = 0; x < c->tw; x++) if (store_get(layer_seen(l), x, y)) mark_tile(c, x, y);
 }
 
 static bool looks_same(const Layer *a, const Layer *b)
 {
-    return a->store == b->store && a->opacity == b->opacity && a->blend == b->blend && a->hidden == b->hidden;
+    return a->store == b->store && a->shown == b->shown && a->opacity == b->opacity && a->blend == b->blend && a->hidden == b->hidden;
 }
 
 void view_mark_changes(const Project *old, const Project *now)

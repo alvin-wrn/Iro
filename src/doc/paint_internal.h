@@ -12,6 +12,7 @@ void work_changed(void);                    /* one more thing to save */
 
 /* view.c: keeping what is on the screen up to date */
 void view_mark(Canvas *c, Store *s, int tx, int ty);            /* a block changed */
+void view_area(const Canvas *c, const int box[4]);               /* those tiles changed */
 void view_mark_changes(const Project *old, const Project *now);
 /* That box of a tile changed; made at once if it is being shown. */
 void view_box(const Canvas *c, int tx, int ty, const int box[4]);

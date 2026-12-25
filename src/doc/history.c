@@ -73,7 +73,7 @@ void history_push_blocks(u32 canvas, Store *store, SavedVec *v)
 static bool holds(const Project *p, const Store *s)
 {
     for (int i = 0; i < p->canvas.n; i++)
-        for (int k = 0; k < p->canvas.v[i]->layer.n; k++) if (p->canvas.v[i]->layer.v[k].store == s) return true;
+        for (int k = 0; k < p->canvas.v[i]->layer.n; k++) if (p->canvas.v[i]->layer.v[k].store == s || p->canvas.v[i]->layer.v[k].shown == s) return true;
     return false;
 }
 
@@ -83,7 +83,11 @@ void history_push_project(Project *before, const Project *now, u32 gesture)
     for (int i = 0; i < before->canvas.n; i++) {
         const Canvas *c = before->canvas.v[i];
         if (project_find(now, c->id) >= 0 && now->canvas.v[project_find(now, c->id)] == c) continue;
-        for (int k = 0; k < c->layer.n; k++) if (!holds(now, c->layer.v[k].store)) s.bytes += store_bytes(c->layer.v[k].store);
+        for (int k = 0; k < c->layer.n; k++) {
+            const Layer *l = &c->layer.v[k];
+            if (!holds(now, l->store)) s.bytes += store_bytes(l->store);
+            if (l->shown && !holds(now, l->shown)) s.bytes += store_bytes(l->shown);
+        }
     }
     push(s);
 }

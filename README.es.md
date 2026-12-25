@@ -15,20 +15,23 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Tres formas de guardar los archivos de un proyecto**: enlazados donde están, copiados en la carpeta del proyecto, o todo dentro de un solo `.irop`, que es un ZIP.
 - **Abre y coloca imágenes**: PNG, JPEG, TIFF, BMP, GIF, WebP y JPEG XL, abriéndolas, soltándolas o pegándolas, y teniendo en cuenta su perfil de color. Una imagen colocada sigue apuntando a su archivo: puedes escalarla y girarla otra vez sin perder nada.
 - **Texto** escrito directamente en el lienzo, que siempre se puede volver a escribir: cualquier fuente del equipo, o un archivo tuyo en TTF, OTF, WOFF o WOFF2, con kerning, interlineado, espaciado, alineación y cajas.
+- **Efectos que siempre se pueden cambiar**: desenfoque, sombra, contorno, un resplandor que puede ir de un lado a otro en fuerza y en color, y ajustes de color. Son de la capa y no de sus píxeles: un texto desenfocado sigue siendo un texto en el que puedes escribir.
+- **Balance de blancos** señalando algo que deba ser blanco, o automático.
+- **Capas vinculadas**: una que siempre se mueve con otra y no responde al ratón, o textos que dicen lo mismo, cada uno en su sitio y con su estilo.
 - **Transformar** una capa o un lienzo: reflejar, girar cualquier ángulo y escalar.
 - **Modos de color**: RGB, HSB, CMYK, escala de grises y mapa de bits. La pantalla muestra lo que cada uno puede dar.
 - **Capas** con modos de fusión, opacidad, bloqueo de la capa o de su transparencia, combinar y acoplar.
 - **Reglas, guías e imán**, con alcance y fuerza configurables. Las guías también pueden ser **inclinadas**, con cualquier ángulo, o **arcos y círculos** de un radio dado. Y una **rejilla** con los tercios, la sección y la espiral áureas, diagonales y zonas seguras encima.
 - **Guarda** su propio [archivo de proyecto](docs/project-format.md) y **exporta** PNG, JPEG, TIFF y BMP con el perfil de color incrustado: sRGB, Display P3, compatible con Adobe RGB, CMYK, grises o mapa de bits.
 - **Un espacio de trabajo tuyo.** Los paneles se acoplan a cualquier lado, se agrupan en pestañas o se dejan flotando.
-- **Herramientas**: mover, pincel, borrador, texto, guías, cuentagotas, mano y zoom, y deshacer para todo.
+- **Herramientas**: mover, pincel, borrador, texto, guías, balance de blancos, cuentagotas, mano y zoom, y deshacer para todo.
 - **Color** por rueda, HSB, RGB, HSL, CMYK, grises o hexadecimal.
 - **Propiedades** de la herramienta en uso.
 - **Monitor de recursos**: cada núcleo e hilo, la memoria y las tarjetas gráficas, con la parte que es de Iro.
 - **Dibuja con lo que más conviene**: GPU dedicada, GPU integrada o procesador. En modo automático mira el hardware y la alimentación; puedes elegir a mano cuando quieras, sin reiniciar.
 - **Complementos**: idiomas, temas y extensiones, que se instalan desde el propio programa.
 
-Lo que todavía no hace: selecciones, máscaras, efectos, presión del lápiz.
+Lo que todavía no hace: selecciones, máscaras, presión del lápiz.
 
 De los formatos que abre: las animaciones (GIF, WebP, JPEG XL) muestran su primer cuadro; no se leen los JPEG de 12 bits, sin pérdida o con codificación aritmética, los TIFF con compresión de fax ni los JPEG XL con «splines», y no se añade el grano que un JPEG XL puede pedir. AVIF y HEIC todavía no están. El texto no tiene ligaduras ni escrituras que unen sus letras o van de derecha a izquierda, y las fuentes variables se usan tal como vienen por defecto.
 

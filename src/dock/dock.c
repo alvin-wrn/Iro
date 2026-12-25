@@ -194,6 +194,7 @@ static void apply(const DockOp *o)
             tree_add_tab(n, "guides", -1);
             n->active = 0;
         }
+        if ((n = tree_find(&dock_tree, "tool-options", NULL)) != NULL) { tree_add_tab(n, "effects", -1); n->active = 0; }
         break;
     }
     case OP_FORGET: forget_unknown(); break;
