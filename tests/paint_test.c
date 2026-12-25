@@ -203,7 +203,7 @@ static void canvases(void)
     CHECK(project_canvas()->w == 300 && at(55, 50) == 0);
     edit_now((Edit){ .kind = EDIT_GUIDE_ADD, .b = 1, .v = 20 });
     edit_now((Edit){ .kind = EDIT_GUIDE_MOVE, .a = 0, .v = 33.5 });
-    CHECK(project_canvas()->guide.n == 1 && project_canvas()->guide.v[0].at == 33.5 && project_canvas()->guide.v[0].vertical);
+    CHECK(project_canvas()->guide.n == 1 && project_canvas()->guide.v[0].x == 33.5 && project_canvas()->guide.v[0].angle == 90);
     edit_now((Edit){ .kind = EDIT_CANVAS_DELETE });
     CHECK(project_current()->canvas.n == 1 && project_canvas()->w == 4000);
     edit_now((Edit){ .kind = EDIT_CANVAS_DELETE });

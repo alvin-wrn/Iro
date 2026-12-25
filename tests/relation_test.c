@@ -32,8 +32,8 @@ static void open_new(int w, int h)
 }
 
 static void guide(Guide g) { edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = g }); now(); }
-static void vertical(double at) { guide((Guide){ .vertical = true, .at = at }); }
-static void line(double x, double y, double angle) { guide((Guide){ .shape = GUIDE_ANGLED, .x = x, .y = y, .angle = angle }); }
+static void vertical(double at) { guide(guide_line(at, 300, 90)); }
+static void line(double x, double y, double angle) { guide((Guide){ .shape = GUIDE_LINE, .x = x, .y = y, .angle = angle }); }
 static void circle(double x, double y, double r) { guide((Guide){ .shape = GUIDE_ARC, .x = x, .y = y, .radius = r, .sweep = 360 }); }
 static End gu(int i) { return (End){ .kind = END_GUIDE, .id = g_(i)->id }; }
 static End la(int i) { return (End){ .kind = END_LAYER, .id = l_(i)->id }; }
@@ -78,31 +78,31 @@ static void distances(void)
     CHECK(now()->relation.n == 1 && r_(0)->value == 150);
     /* the first stays, the second goes */
     value(0, 200);
-    CHECK(g_(0)->at == 100 && g_(1)->at == 300 && r_(0)->value == 200);
+    CHECK(g_(0)->x == 100 && g_(1)->x == 300 && r_(0)->value == 200);
     /* either one takes the other with it, and in a gesture nothing is added twice */
     for (int i = 1; i <= 5; i++) to(0, 100 + i * 10, 9);
-    CHECK(g_(0)->at == 150 && g_(1)->at == 350);
+    CHECK(g_(0)->x == 150 && g_(1)->x == 350);
     to(1, 220, 0);
-    CHECK(g_(0)->at == 20 && g_(1)->at == 220 && g_(2)->at == 400);
+    CHECK(g_(0)->x == 20 && g_(1)->x == 220 && g_(2)->x == 400);
     paint_undo(); paint_undo();
-    CHECK(g_(0)->at == 100 && g_(1)->at == 300);
+    CHECK(g_(0)->x == 100 && g_(1)->x == 300);
     /* to the other side */
     value(0, -50);
-    CHECK(g_(1)->at == 50 && r_(0)->value == 50);
+    CHECK(g_(1)->x == 50 && r_(0)->value == 50);
     value(0, 60);
-    CHECK(g_(1)->at == 40);
+    CHECK(g_(1)->x == 40);
     /* the origin does not move, and a chain hangs from it */
     tie(REL_DISTANCE, origin, gu(0), NAN, 0);
     CHECK(r_(1)->value == 100);
     to(0, 500, 0);
-    CHECK(g_(0)->at == 100 && g_(1)->at == 40);
+    CHECK(g_(0)->x == 100 && g_(1)->x == 40);
     to(1, 300, 0);
-    CHECK(g_(0)->at == 100 && g_(1)->at == 40);
+    CHECK(g_(0)->x == 100 && g_(1)->x == 40);
     value(1, 120);
-    CHECK(g_(0)->at == 120 && g_(1)->at == 60 && all_true());
+    CHECK(g_(0)->x == 120 && g_(1)->x == 60 && all_true());
     /* one that says another thing is refused, and which one is in the way is known */
     tie(REL_DISTANCE, origin, gu(1), 90, 0);
-    CHECK(said("relation.against") && now()->relation.n == 2 && g_(1)->at == 60);
+    CHECK(said("relation.against") && now()->relation.n == 2 && g_(1)->x == 60);
     u32 id[BLAMED_MOST], when;
     CHECK(edit_blamed(id, &when) == 2 && when > 0);
     tie(REL_DISTANCE, origin, gu(1), NAN, 0);           /* one that says the same is not */
@@ -115,11 +115,11 @@ static void distances(void)
     CHECK(now()->relation.n == 1 && now()->guide.n == 2);
     /* the canvas around changes what is measured from the origin */
     edit_do((Edit){ .kind = EDIT_CANVAS_SIZE, .a = 900, .b = 600, .c = 30, .d = 0 });
-    CHECK(g_(0)->at == 150 && r_(0)->value == 150 && all_true());
+    CHECK(g_(0)->x == 150 && r_(0)->value == 150 && all_true());
     edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_RIGHT });
-    CHECK(!g_(0)->vertical && g_(0)->at == 150 && all_true());
+    CHECK(!g_(0)->angle && g_(0)->y == 150 && all_true());
     edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_FLIP_V });
-    CHECK(g_(0)->at == 750 && r_(0)->value == 750);
+    CHECK(g_(0)->y == 750 && r_(0)->value == 750);
 }
 
 static void angles(void)
@@ -185,6 +185,38 @@ static void circles(void)
     tie(REL_SQUARE, gu(4), gu(3), 0, 0);
     double x, y;
     CHECK(guide_closest(g_(3), 1, g_(4)->x, g_(4)->y, &x, &y) < 1e-4 && all_true());
+}
+
+/* A curve goes as it is, and is touched by lines and circles. */
+static void curves(void)
+{
+    for (int k = 0; k < CURVE_KINDS; k++) {
+        double pt[7][2] = { { 100, 300 }, { 160, 180 }, { 240, 210 }, { 300, 320 }, { 360, 430 }, { 430, 400 }, { 500, 300 } }, x, y;
+        open_new(800, 600);
+        guide((Guide){ .shape = GUIDE_CURVE, .curve = curve_new((CurveKind)k, false, pt, 7) });
+        line(300, 40, 5);
+        circle(600, 100, 40);
+        tie(REL_TANGENT, gu(0), gu(1), 0, 0);
+        tie(REL_TANGENT, gu(2), gu(0), 0, 0);
+        CHECK(!why_not && now()->relation.n == 2);
+        for (int turn = 0; turn < 3; turn++) {
+            /* no point of the curve is at the other side of the line, and the nearest is on it */
+            double least = 1e9;
+            const Guide *l = g_(1), *c = g_(0);
+            for (int i = 0; i <= 2000; i++) { guide_point(c, 1, c->curve->pieces * i / 2000., &x, &y); least = fmin(least, guide_closest(l, 1, x, y, &x, &y)); }
+            CHECK(least < 1e-2);
+            CHECK(near_(guide_closest(c, 1, g_(2)->x, g_(2)->y, &x, &y), 40, 1e-4));
+            /* it has not changed its shape */
+            CHECK(near_(hypot(c->curve->pt[6][0] - c->curve->pt[0][0], c->curve->pt[6][1] - c->curve->pt[0][1]), 400, 1e-4));
+            Guide g = *g_(turn);
+            guide_hold(&g);
+            guide_move(&g, (const double[6]){ 1, 0, 60, 0, 1, 35 }, 1);
+            put(turn, g, 0);
+            CHECK(!why_not);
+        }
+        tie(REL_PARALLEL, gu(0), gu(1), 0, 0);
+        CHECK(said("relation.senseless"));
+    }
 }
 
 static void many(void)
@@ -390,6 +422,7 @@ int main(void)
     distances();
     angles();
     circles();
+    curves();
     many();
     layers();
     lives();

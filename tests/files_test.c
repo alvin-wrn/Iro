@@ -163,13 +163,27 @@ static void managed(const Project *p, OutColor c, Print print)
     fs_remove(file("m.tif"));
 }
 
+static bool same_guide(Guide a, Guide b) { a.layer = b.layer; return guide_same(&a, &b); }
+static int place(const Canvas *c, int k)
+{
+    u32 id = c->tree.v[k].id;
+    return c->tree.v[k].kind == NEST_LAYER ? canvas_find_layer(c, id) : c->tree.v[k].kind == NEST_GUIDE ? canvas_find_guide(c, id) : 0;
+}
+
 static bool same_project(const Project *a, const Project *b)
 {
     bool ok = !strcmp(a->name, b->name) && a->mode == b->mode && a->print == b->print && a->dpi == b->dpi && a->unit == b->unit && a->canvas.n == b->canvas.n && a->active == b->active;
     for (int i = 0; i < a->canvas.n && ok; i++) {
         const Canvas *x = a->canvas.v[i], *y = b->canvas.v[i];
         ok = !strcmp(x->name, y->name) && x->w == y->w && x->h == y->h && x->paper == y->paper && x->layer.n == y->layer.n && x->active == y->active && x->guide.n == y->guide.n;
-        for (int g = 0; g < x->guide.n && ok; g++) ok = guide_same(&x->guide.v[g], &y->guide.v[g]);
+        for (int g = 0; g < x->guide.n && ok; g++) ok = canvas_find_layer(x, x->guide.v[g].layer) == canvas_find_layer(y, y->guide.v[g].layer) && same_guide(x->guide.v[g], y->guide.v[g]);
+        ok = ok && x->tree.n == y->tree.n && x->group.n == y->group.n;
+        for (int k = 0; k < x->tree.n && ok; k++) ok = x->tree.v[k].kind == y->tree.v[k].kind && x->tree.v[k].depth == y->tree.v[k].depth && place(x, k) == place(y, k);
+        for (int k = 0; k < x->tree.n && ok; k++) {
+            if (x->tree.v[k].kind != NEST_GROUP) continue;
+            const Group *m = &x->group.v[canvas_find_group(x, x->tree.v[k].id)], *n = &y->group.v[canvas_find_group(y, y->tree.v[k].id)];
+            ok = !strcmp(m->name, n->name) && m->hidden == n->hidden && m->locked == n->locked && m->folded == n->folded;
+        }
         for (int k = 0; k < x->layer.n && ok; k++) {
             const Layer *l = &x->layer.v[k], *m = &y->layer.v[k];
             ok = !strcmp(l->name, m->name) && l->blend == m->blend && l->opacity == m->opacity && l->hidden == m->hidden && l->locked == m->locked && l->keep_alpha == m->keep_alpha;
@@ -360,8 +374,33 @@ int main(void)
     edit_do((Edit){ .kind = EDIT_LAYER_COPY, .layer = 0, .text = " copia" });
     edit_do((Edit){ .kind = EDIT_GUIDE_ADD, .b = 1, .v = 123.25 });
     edit_do((Edit){ .kind = EDIT_GUIDE_ADD, .b = 0, .v = 40 });
-    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = { .shape = GUIDE_ANGLED, .x = 100.5, .y = 20, .angle = 33.3 } });
+    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = { .shape = GUIDE_LINE, .x = 100.5, .y = 20, .angle = 33.3 } });
     edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = { .shape = GUIDE_ARC, .x = 300, .y = 200, .angle = 10, .radius = 77.7, .sweep = 123.4 } });
+    for (int i = 0; i < CURVE_KINDS; i++) {
+        double pt[200][2];
+        for (int k = 0; k < 200; k++) { pt[k][0] = k * 5.125; pt[k][1] = k * k % 97; }
+        edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = { .shape = GUIDE_CURVE, .curve = curve_new((CurveKind)i, i == 1, pt, 200), .color = 0xFF112233, .name = "Curva" } });
+    }
+    paint_wait();
+    jobs_drain_ui();
+    {
+        /* a group in another, with layers and guides, and a guide that goes with a layer */
+        const Canvas *c = project_canvas();
+        u32 *ids = mem_alloc(4 * sizeof *ids), l = c->layer.v[1].id, last = c->guide.v[c->guide.n - 1].id;
+        ids[0] = l; ids[1] = c->layer.v[2].id; ids[2] = c->guide.v[0].id;
+        edit_do((Edit){ .kind = EDIT_GROUP_ADD, .text = "Dentro", .ids = ids, .nids = 3 });
+        paint_wait();
+        jobs_drain_ui();
+        u32 in = project_canvas()->group.v[0].id;
+        edit_do((Edit){ .kind = EDIT_GROUP_ADD, .text = "Fuera", .node = in });
+        edit_do((Edit){ .kind = EDIT_NODE_HIDDEN, .node = in, .a = 1 });
+        edit_do((Edit){ .kind = EDIT_GROUP_FOLD, .node = in, .a = 1 });
+        edit_do((Edit){ .kind = EDIT_NODE_MOVE, .node = last, .up = l });
+        paint_wait();
+        jobs_drain_ui();
+        c = project_canvas();
+        CHECK(c->group.n == 2 && c->guide.v[canvas_find_guide(c, last)].layer == l && layer_unseen(&c->layer.v[canvas_find_layer(c, l)]) && c->tree.v[nest_find(c, last)].depth == 3);
+    }
     paint_freeze(keep, NULL);
     paint_wait();
     while (!frozen) Sleep(1);

@@ -11,7 +11,7 @@ static void down(const ToolEvent *e, void *user)
 {
     (void)user;
     const Canvas *c = project_canvas();
-    if (!c || canvas_layer(c)->locked) return;
+    if (!c || layer_still(canvas_layer(c))) return;
     edit_do((Edit){ .kind = EDIT_LAYER_WHITE, .a = (int)floorf(e->x), .b = (int)floorf(e->y), .c = (int)around, .gesture = ui_gesture() });
 }
 

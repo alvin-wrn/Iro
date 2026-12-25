@@ -58,14 +58,22 @@ typedef enum {
     EDIT_LAYER_ON_MASK,     /* a: yes or no; choosing, not a change */
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
-    EDIT_GUIDE_MOVE,        /* v: where */
-    EDIT_GUIDE_PUT,         /* guide: how it is now; a: -1, a new one */
+    EDIT_GUIDE_MOVE,        /* v: where; only of a vertical or a horizontal one */
+    EDIT_GUIDE_PUT,         /* guide: how it is now; a: -1, a new one, with its id if it has it already */
     EDIT_GUIDE_DELETE, EDIT_GUIDE_CLEAR,
     EDIT_GUIDE_LAYER,       /* b: the id of the layer it goes with, or 0 */
     /* what ties guides, layers and the origin; those that cannot be true with the others are refused */
     EDIT_RELATION_ADD,      /* relation; b, c: for the ends that are layers, which point of what they have: 0 to 8 by rows, 4 the middle */
     EDIT_RELATION_VALUE,    /* a: its id; v: how much from now on; less than 0, on the other side */
-    EDIT_RELATION_DELETE    /* a: its id, or 0 for all */
+    EDIT_RELATION_DELETE,   /* a: its id, or 0 for all */
+    /* how layers, guides and groups are arranged; node: the id of which one, or ids: of several */
+    EDIT_NODE_MOVE,         /* up: the group it goes in, the layer a guide goes with, or 0; before: which one it goes over, or 0, under all */
+    EDIT_NODE_NAME,         /* text */
+    EDIT_NODE_HIDDEN, EDIT_NODE_LOCKED,     /* a: yes or no */
+    EDIT_NODE_DELETE,       /* a group, with all that is in it */
+    EDIT_GROUP_ADD,         /* text: name; what goes in it, or nothing */
+    EDIT_GROUP_BREAK,       /* what was in it stays */
+    EDIT_GROUP_FOLD         /* a: yes or no; only how the list is seen */
 } EditKind;
 
 typedef struct {
@@ -74,14 +82,16 @@ typedef struct {
     int a, b, c, d;
     double v, m[6];
     char text[96], path[520];
-    Canvas *made;           /* these five are taken */
+    Canvas *made;           /* these five are taken, and so are the curve of guide and ids */
     Selection *select;
     Origin *origin;
     Store *store;
     Effects *fx;
-    Guide guide;
+    Guide guide;            /* what is given holds its curve: guide_hold */
     Relation relation;
     Live live;
+    u32 node, up, before, *ids;
+    int nids;
     u32 gesture;            /* those with the same one, not 0, are undone together */
 } Edit;
 

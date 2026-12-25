@@ -10,5 +10,8 @@ extern const char *const unit_names[UNIT_COUNT];        /* "px", "mm"... the sam
 double unit_px(Unit u, double dpi);                     /* pixels in one of them */
 int unit_decimals(Unit u);
 Unit unit_find(const char *name);
+/* What was written, to pixels: a number of own, or with its unit, "2 in"; with % it is of whole
+   pixels, and so is a number alone when percent. False when it is not one. */
+bool unit_read(const char *s, Unit own, double dpi, double whole, bool percent, double *px);
 
 #endif

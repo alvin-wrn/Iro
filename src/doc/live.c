@@ -59,10 +59,12 @@ Affine live_back(const Live *v)
 
 static bool reflect(const Guide *g, double aspect, double m[6])
 {
-    if (g->shape == GUIDE_ARC) return false;
-    if (g->shape == GUIDE_STRAIGHT) {
-        const double over[2][6] = { { 1, 0, 0, 0, -1, 2 * g->at }, { -1, 0, 2 * g->at, 0, 1, 0 } };
-        memcpy(m, over[g->vertical], sizeof over[0]);
+    double at = 0;
+    char axis = guide_axis(g, &at);
+    if (g->shape != GUIDE_LINE) return false;
+    if (axis) {
+        const double over[2][6] = { { 1, 0, 0, 0, -1, 2 * at }, { -1, 0, 2 * at, 0, 1, 0 } };
+        memcpy(m, over[axis == 'x'], sizeof over[0]);
     } else {
         double a = g->angle * 3.14159265358979323846 / 90, c = cos(a), s = sin(a);
         m[0] = c; m[1] = -s / aspect; m[3] = -s * aspect; m[4] = -c;

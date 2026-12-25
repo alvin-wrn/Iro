@@ -4,6 +4,7 @@
 #include "app/commands.h"
 #include "app/files.h"
 #include "canvas/assist.h"
+#include "canvas/guides.h"
 #include "canvas/ties.h"
 #include "canvas/view.h"
 #include "core/str.h"
@@ -13,6 +14,7 @@
 #include "dock/dock.h"
 #include "i18n/lang.h"
 #include "panels/panel.h"
+#include "panels/picks.h"
 #include "platform/win.h"
 #include "tools/color.h"
 #include "window/window.h"
@@ -83,7 +85,7 @@ static void live(void *mirror)
     Edit e = { .kind = EDIT_LAYER_LIVE, .b = 1, .live = { .flip = mirror != NULL, .size = 1 } };
     const Canvas *c = project_canvas();
     int g = mirror && ties.n == 1 && ties.pick[0].kind == END_GUIDE ? canvas_find_guide(c, ties.pick[0].id) : -1;
-    if (g >= 0 && c->guide.v[g].shape != GUIDE_ARC) e.live.axis = c->guide.v[g].id;
+    if (g >= 0 && c->guide.v[g].shape == GUIDE_LINE) e.live.axis = c->guide.v[g].id;
     str_copy(e.text, sizeof e.text, tr(mirror ? "live.mirror.suffix" : "live.copy.suffix"));
     edit_do(e);
 }
@@ -101,6 +103,26 @@ static void guide_layer(void *u)
 {
     bool was = with_layer(u);
     for (int k = 0; k < 2; k++) if (picked_guide(k) >= 0) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = picked_guide(k), .b = was ? 0 : (int)layer()->id });
+}
+
+ACT(group_add, picks_group(); dock_open("layers"))
+ACT(group_break, picks_ungroup())
+static bool is_group(void *u) { (void)u; return picks_group_id(project_canvas()) != 0; }
+ACT(nest_delete, picks_delete())
+static const Guide *the_guide(void) { int g = guides_chosen(project_canvas()); return g < 0 ? NULL : &project_canvas()->guide.v[g]; }
+static const Group *the_group(void) { int g = project_canvas() ? canvas_find_group(project_canvas(), picks_group_id(project_canvas())) : -1; return g < 0 ? NULL : &project_canvas()->group.v[g]; }
+/* of the guide or the group that is chosen */
+static bool nest_shown(void *u) { (void)u; return the_group() ? !the_group()->hidden : the_guide() && !the_guide()->hidden; }
+static bool nest_locked(void *u) { (void)u; return the_group() ? the_group()->locked : the_guide() && the_guide()->locked; }
+ACT(nest_show, picks_turn(false, nest_shown(NULL)))
+ACT(nest_lock, picks_turn(true, !nest_locked(NULL)))
+ACT(guide_props_, dock_open("tool-options"))
+/* what is chosen on the canvas goes first */
+static void delete_key(void *u)
+{
+    (void)u;
+    if (the_guide()) edit_do((Edit){ .kind = EDIT_NODE_DELETE, .node = the_guide()->id });
+    else command_run("layer.clear");
 }
 
 ACT(zoom_in, view_zoom_center(1.5f))
@@ -195,7 +217,16 @@ void commands_register(void)
         { .id = "layer.raster", .label = "layer.raster", .icon = "pixel", .menu = "layer", .group = 2, .run = raster, .enabled = has_origin },
         { .id = "layer.bake", .label = "layer.bake", .icon = "effects", .menu = "layer", .group = 2, .run = layer_bake, .enabled = has_effects },
         { .id = "layer.untouch", .label = "layer.untouch", .icon = "text", .menu = "layer", .group = 2, .run = layer_untouch, .enabled = has_touches },
-        { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .key = VK_DELETE, .run = layer_clear, .enabled = has },
+        { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .run = layer_clear, .enabled = has },
+        { .id = "edit.delete", .label = "edit.delete", .icon = "trash", .menu = "edit", .group = 1, .key = VK_DELETE, .run = delete_key, .enabled = has },
+
+        { .id = "group.add", .label = "group.add", .icon = "group-new", .menu = "layer guide group", .group = 1, .key = 'G', .ctrl = true, .run = group_add, .enabled = has },
+        { .id = "group.break", .label = "group.break", .icon = "ungroup", .menu = "group", .group = 1, .key = 'G', .ctrl = true, .shift = true, .run = group_break, .enabled = is_group },
+        { .id = "nest.show", .label = "layer.show", .icon = "eye", .menu = "guide group", .group = 0, .run = nest_show, .enabled = has, .checked = nest_shown },
+        { .id = "nest.lock", .label = "layer.lock", .icon = "lock", .menu = "guide group", .group = 0, .run = nest_lock, .enabled = has, .checked = nest_locked },
+        { .id = "guide.props", .label = "panel.options", .icon = "sliders", .menu = "guide", .group = 2, .run = guide_props_, .enabled = has },
+        { .id = "guide.relations", .label = "relation.new", .icon = "relations", .menu = "guide", .group = 2, .sub = "relation.new", .enabled = has },
+        { .id = "nest.delete", .label = "nest.delete", .icon = "trash", .menu = "guide group", .group = 3, .run = nest_delete, .enabled = has },
         { .id = "layer.delete", .label = "layer.delete", .icon = "trash", .menu = "layer", .group = 3, .run = layer_delete, .enabled = many },
 
         { .id = "layer.mask", .label = "layer.mask", .icon = "mask", .menu = "layer", .group = 1, .sub = "mask", .enabled = has },
@@ -215,7 +246,7 @@ void commands_register(void)
         { .id = "relation.parallel", .label = "relation.parallel", .icon = "parallel", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_PARALLEL },
         { .id = "relation.square", .label = "relation.perpendicular", .icon = "perpendicular", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_SQUARE },
         { .id = "relation.tangent", .label = "relation.tangent", .icon = "tangent", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_TANGENT },
-        { .id = "guide.layer", .label = "guide.with.layer", .icon = "anchor", .menu = "relation.new", .group = 1, .run = guide_layer, .enabled = a_guide, .checked = with_layer },
+        { .id = "guide.layer", .label = "guide.with.layer", .icon = "anchor", .menu = "relation.new guide", .group = 1, .run = guide_layer, .enabled = a_guide, .checked = with_layer },
         { .id = "relation.open", .label = "panel.relations", .icon = "relations", .menu = "relation.new relation", .group = 2, .run = relations, .enabled = has },
         { .id = "relation.edit", .label = "relation.edit", .icon = "edit", .menu = "relation", .group = 0, .run = tie_edit, .enabled = has_number },
         { .id = "relation.delete", .label = "relation.delete", .icon = "trash", .menu = "relation", .group = 0, .run = tie_delete, .enabled = has_number },

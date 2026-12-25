@@ -18,6 +18,7 @@
 #include "doc/guide.h"
 #include "doc/origin.h"
 #include "doc/relation.h"
+#include "doc/nest.h"
 #include "doc/units.h"
 #include "platform/win.h"
 
@@ -77,6 +78,10 @@ typedef struct {
     SRWLOCK lock;
     u32 *px;                            /* with its levels; NULL: only paper */
     volatile LONG rev, made, want;      /* up to date when rev == made */
+    /* The first layers already together, so that changing one does not mean doing again the
+       hundreds that are under it. Only the paint thread has to do with it. */
+    u32 *under;
+    int under_n;                        /* how many; 0: none, and `under` says nothing */
 } Tile;
 typedef struct { volatile LONG refs; int n; Tile *tiles; Thumb thumb; } Surface;
 Surface *surface_new(int n);
@@ -104,6 +109,7 @@ typedef struct {
     Store *store;
     Blend blend;
     int opacity;                        /* 0 to 100 */
+    bool veiled, barred;                /* hidden, or locked, because of a group it is in */
     bool hidden, locked, keep_alpha;    /* keep_alpha: painting does not change what is transparent */
     Origin *origin;                     /* NULL: it is painted. With one, it cannot be painted on */
     Effects *fx;                        /* NULL: none */
@@ -126,6 +132,8 @@ typedef struct Canvas {
     VEC(Layer) layer;                   /* from the bottom up; never empty */
     int active;
     VEC(Guide) guide;
+    VEC(Group) group;
+    VEC(Nested) tree;                     /* nest_arrange keeps it right */
     VEC(Relation) relation;             /* always true, all of them */
     Cover *selected;                    /* what can be touched; NULL: everything */
     Surface *surface;
@@ -179,6 +187,8 @@ int canvas_find_guide(const Canvas *c, u32 guide);
 void canvas_remove_guide(Canvas *c, int i);             /* and what tied it to others */
 static inline Layer *canvas_layer(const Canvas *c) { return &c->layer.v[c->active]; }
 static inline Store *layer_seen(const Layer *l) { return l->shown ? l->shown : l->store; }
+static inline bool layer_unseen(const Layer *l) { return l->hidden || l->veiled; }
+static inline bool layer_still(const Layer *l) { return l->locked || l->barred; }
 static inline const Cover *layer_mask(const Layer *l) { return l->mask_off ? NULL : l->mask; }
 /* Layers share what they hold: one more that holds it, and one less. */
 void layer_hold(const Layer *l);

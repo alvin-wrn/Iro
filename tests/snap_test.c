@@ -21,7 +21,7 @@ int main(void)
     CHECK(snap_pull(9.9, 10, 1) == 0 && fabs(snap_pull(3, 10, 0) - 3) < 1e-9);
 
     Canvas *c = canvas_make("c", 1000, 600, 0, "l");
-    Guide g[] = { { .vertical = true, .at = 200 }, { .at = 90 }, { .vertical = true, .at = 208 } };
+    Guide g[] = { guide_line(200, 0, 90), guide_line(0, 90, 0), guide_line(208, 0, 90) };
     for (int i = 0; i < 3; i++) vec_push(&c->guide, g[i]);
     assist = (Assist){ .guides = true, .snap = true, .to_guides = true, .to_edges = true, .to_middle = true, .force = 100 };
     double v = 205, line = 0;

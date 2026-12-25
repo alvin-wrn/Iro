@@ -27,9 +27,11 @@ static bool nearest(const Canvas *c, bool vertical, double reach, int skip, doub
     if (assist.guides && assist.to_guides)
         for (int i = 0; i < c->guide.n; i++) {
             const Guide *g = &c->guide.v[i];
-            if (i == skip || i == ignored || g->shape == GUIDE_ANGLED) continue;
+            double at;
+            char axis = guide_axis(g, &at);
+            if (i == skip || i == ignored || guide_unseen(g)) continue;
             if (g->shape == GUIDE_ARC) TRY(vertical ? g->x : g->y);         /* its middle */
-            else if (g->vertical == vertical) TRY(g->at);
+            else if (axis == (vertical ? 'x' : 'y')) TRY(at);
         }
     if (assist.grid && assist.to_grid) { double part = assist.grid_step / assist.grid_parts; TRY(floor(v / part + .5) * part); }
     if (assist.to_edges) { TRY(fixed[0]); TRY(fixed[1]); }
@@ -56,7 +58,7 @@ static int nearest_free(const Canvas *c, double reach, double x, double y, doubl
     if (!assist.snap || !assist.guides || !assist.to_guides) return -1;
     for (int i = 0; i < c->guide.n; i++) {
         double qx, qy, d;
-        if (i == ignored || c->guide.v[i].shape == GUIDE_STRAIGHT || (d = guide_closest(&c->guide.v[i], aspect(), x, y, &qx, &qy)) >= reach) continue;
+        if (i == ignored || guide_unseen(&c->guide.v[i]) || guide_axis(&c->guide.v[i], &d) || (d = guide_closest(&c->guide.v[i], aspect(), x, y, &qx, &qy)) >= reach) continue;
         reach = d;
         found = i;
         *px = qx;
@@ -71,13 +73,13 @@ static bool crossing(const Canvas *c, int which, double reach, double x, double 
 {
     double best = reach * 1.5;
     bool found = false;
-    Guide with[2] = { { .vertical = true, .at = hold.at[0] }, { .at = hold.at[1] } };
+    Guide with[2] = { guide_line(hold.at[0], 0, 90), guide_line(0, hold.at[1], 0) };
     bool lines[2] = { hold.on[0], hold.on[1] };
     hold.on[0] = hold.on[1] = false;
     for (int i = -2; i < c->guide.n; i++) {
         const Guide *g = i < 0 ? &with[i + 2] : &c->guide.v[i];
         double qx, qy;
-        if (i < 0 ? !lines[i + 2] : i == which || i == ignored || g->shape == GUIDE_STRAIGHT) continue;
+        if (i < 0 ? !lines[i + 2] : i == which || i == ignored || guide_unseen(g) || guide_axis(g, &qx)) continue;
         if (guide_closest(g, aspect(), x, y, &qx, &qy) >= reach || !guide_cross(&c->guide.v[which], g, aspect(), *px, *py, &qx, &qy)) continue;
         double d = hypot((qx - x) * aspect(), qy - y);
         if (d >= best) continue;
@@ -142,7 +144,7 @@ static void box_to_free(const Canvas *c, double reach, const int box[4], double 
         double x = (i == 4 ? (box[0] + box[2]) / 2.0 : box[i & 1 ? 2 : 0]) + *dx, y = (i == 4 ? (box[1] + box[3]) / 2.0 : box[i & 2 ? 3 : 1]) + *dy, px, py;
         int f = nearest_free(c, best, x, y, &px, &py);
         if (f < 0) continue;
-        Guide line = { .vertical = hold.on[0], .at = hold.on[0] ? x : y };
+        Guide line = guide_line(x, y, hold.on[0] ? 90 : 0);
         if (along && !guide_cross(&line, &c->guide.v[f], aspect(), x, y, &px, &py)) continue;
         double d = hypot((px - x) * aspect(), py - y);
         if (d >= best) continue;

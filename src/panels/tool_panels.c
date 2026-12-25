@@ -1,5 +1,7 @@
 /* The list of tools, and the properties of the one in use. */
+#include "canvas/guides.h"
 #include "i18n/lang.h"
+#include "panels/guide_props.h"
 #include "panels/panel.h"
 #include "tools/tool.h"
 #include "ui/widgets.h"
@@ -13,6 +15,8 @@ static void draw_options(Rect r, void *user)
     r = rect_inset(r, dp(8));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &options_scroll);
     float top = c.y0;
+    int guide = guides_chosen(project_canvas());
+    if (guide >= 0) { cut_top(&c, guide_props(c, project_current(), project_canvas(), guide)); cut_top(&c, dp(14)); }
     Rect head = cut_top(&c, dp(20));
     draw_icon(cut_left(&head, dp(20)), t->icon, 14, theme.accent);
     draw_text(head, ALIGN_LEFT, FONT_STRONG, TEXT_SMALL, theme.text, tr(t->name));

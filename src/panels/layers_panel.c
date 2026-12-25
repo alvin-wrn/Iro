@@ -1,9 +1,12 @@
-/* The layers of the active canvas, the top one first. */
+/* The layers of the active canvas with its guides, in their groups, the top one first. */
 #include "app/commands.h"
+#include "canvas/guides.h"
+#include "canvas/ties.h"
 #include "core/str.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
 #include "panels/panel.h"
+#include "panels/picks.h"
 #include "panels/thumbs.h"
 #include "tools/color.h"
 #include "ui/list.h"
@@ -11,6 +14,8 @@
 #include "ui/widgets.h"
 
 #define ROW 34.f
+#define LOW 24.f                /* that of a guide or of a group */
+#define STEP 12.f               /* how much further in is what is in a group */
 
 static Scroll scroll;
 static List list;
@@ -48,15 +53,82 @@ static void mixing(Rect *c, const Layer *l)
     cut_top(c, dp(ROW_GAP + 2));
 }
 
-static void row(const Canvas *c, int i, Rect r)
+/* The eye at the left, and what is left of the row for the rest. */
+static Rect begin(const Nested *n, Rect r, bool hidden, bool veiled, Act *a)
 {
-    const Layer *l = &c->layer.v[i];
-    bool on = i == c->active;
     Rect hit = r, eye = cut_left(&hit, dp(24));
-    Act a = list_row(&list, l->id, r, hit, on);
-    if (small_button(ui_id("eye", (int)l->id), eye, l->hidden ? "eye-off" : "eye", tr("layer.show"), true))
-        edit_do((Edit){ .kind = EDIT_LAYER_HIDDEN, .layer = l->id, .a = !l->hidden });
-    Rect t = hit, pic = rect_inset(cut_left(&t, dp(ROW + 10)), dp(3));
+    *a = list_row(&list, n->id, r, hit, picks_has(n->id));
+    if (small_button(ui_id("eye", (int)n->id), eye, hidden || veiled ? "eye-off" : "eye", tr("layer.show"), !veiled || hidden))
+        edit_do((Edit){ .kind = EDIT_NODE_HIDDEN, .node = n->id, .a = !hidden });
+    cut_left(&hit, dp(STEP) * (float)imin(n->depth, 8));
+    return hit;
+}
+
+/* What a click does to what is chosen. With several, a drag takes them all, and only a click leaves one. */
+static void choose(const Canvas *c, u32 id, Act a)
+{
+    PickHow how = in.shift ? PICK_RANGE : in.ctrl ? PICK_MORE : PICK_ONE;
+    bool several = picks_count() > 1 && picks_has(id);
+    if (a.menu && !picks_has(id)) picks_choose(c, id, PICK_ONE);
+    if (a.pressed && (how != PICK_ONE || !several)) picks_choose(c, id, how);
+    if (a.clicked && how == PICK_ONE && several && !list.dragging) picks_choose(c, id, PICK_ONE);
+}
+
+static void name_of(u32 id, Rect t, const char *name, const char *now, u32 color, bool on)
+{
+    char s[96];
+    str_copy(s, sizeof s, list.renaming == id ? name : now);
+    if (!list_name(&list, id, t, s, 64, color, on)) return;
+    Edit e = { .kind = EDIT_NODE_NAME, .node = id };
+    str_copy(e.text, sizeof e.text, s);
+    edit_do(e);
+}
+
+static void guide_row(const Canvas *c, const Nested *n, Rect r)
+{
+    static const char *const icons[GUIDE_SHAPES] = { "guide-angle", "guide-arc", "guide-curve" };
+    const Guide *g = &c->guide.v[canvas_find_guide(c, n->id)];
+    Act a;
+    char name[80];
+    Rect t = begin(n, r, g->hidden, g->veiled, &a);
+    cut_left(&t, dp(3));
+    draw_icon(cut_left(&t, dp(18)), icons[g->shape], 14, guide_unseen(g) ? color_alpha(guides_color(g), .4f) : guides_color(g));
+    cut_left(&t, dp(6));
+    cut_right(&t, dp(4));
+    if (guide_still(g)) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
+    if (g->layer) draw_icon(cut_right(&t, dp(16)), "anchor", 12, theme.muted);
+    ties_name(c, &(End){ .kind = END_GUIDE, .id = g->id }, name, sizeof name);
+    name_of(g->id, t, name, name, guide_unseen(g) ? theme.muted : theme.text, picks_has(g->id));
+    if (a.pressed && a.twice) list_rename(&list, g->id, name); else choose(c, g->id, a);
+    if (a.menu) command_menu("guide", (Rect){ in.x, in.y, in.x, in.y });
+}
+
+static void group_row(const Canvas *c, const Nested *n, Rect r)
+{
+    const Group *g = &c->group.v[canvas_find_group(c, n->id)];
+    Act a;
+    bool veiled = false, folds = false;
+    for (int i = nest_find(c, n->up); i >= 0; i = nest_find(c, c->tree.v[i].up)) { int k = canvas_find_group(c, c->tree.v[i].id); veiled |= k >= 0 && c->group.v[k].hidden; }
+    Rect t = begin(n, r, g->hidden, veiled, &a), open = cut_left(&t, dp(16));
+    folds = a.pressed && ui_over(open);
+    draw_icon(open, g->folded ? "chevron-right" : "chevron", 11, theme.muted);
+    draw_icon(cut_left(&t, dp(18)), "folder", 14, g->hidden || veiled ? theme.muted : theme.accent);
+    cut_left(&t, dp(6));
+    cut_right(&t, dp(4));
+    if (g->locked) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
+    name_of(g->id, t, g->name, g->name, g->hidden || veiled ? theme.muted : theme.text, picks_has(g->id));
+    if (folds) { edit_do((Edit){ .kind = EDIT_GROUP_FOLD, .node = g->id, .a = !g->folded }); list.held = 0; }
+    else if (a.pressed && a.twice) list_rename(&list, g->id, g->name);
+    else choose(c, g->id, a);
+    if (a.menu) command_menu("group", (Rect){ in.x, in.y, in.x, in.y });
+}
+
+static void layer_row(const Canvas *c, const Nested *n, Rect r)
+{
+    const Layer *l = &c->layer.v[canvas_find_layer(c, n->id)];
+    bool on = l == canvas_layer(c);
+    Act a;
+    Rect t = begin(n, r, l->hidden, l->veiled, &a), pic = rect_inset(cut_left(&t, dp(ROW + 10)), dp(3));
     thumb_draw(pic, l->id, &l->store->thumb, c->w, c->h, 0);
     Rect mask = { 0 };
     if (l->mask) {
@@ -70,15 +142,14 @@ static void row(const Canvas *c, int i, Rect r)
     }
     cut_left(&t, dp(8));
     cut_right(&t, dp(4));
-    if (l->locked) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
+    if (layer_still(l)) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
     if (l->fx) draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
     if (l->follow || l->twins) draw_icon(cut_right(&t, dp(16)), "link", 12, theme.muted);
     if (l->live.of) draw_icon(cut_right(&t, dp(16)), "live", 12, theme.muted);
     if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : "picture", 12, theme.muted);
     if (l->keep_alpha) draw_icon(cut_right(&t, dp(16)), "keep-alpha", 12, theme.muted);
-    char name[64], detail[96], key[40];
-    str_copy(name, sizeof name, l->name);
-    u32 color = l->hidden ? theme.muted : theme.text;
+    char detail[96], key[40];
+    u32 color = layer_unseen(l) ? theme.muted : theme.text;
     bool plain = l->blend == BLEND_NORMAL && l->opacity == 100;
     Rect top = t;
     if (!plain && list.renaming != l->id) {
@@ -88,19 +159,16 @@ static void row(const Canvas *c, int i, Rect r)
         snprintf(detail, sizeof detail, "%s  \xC2\xB7  %d %%", tr(key), l->opacity);
         draw_text((Rect){ t.x0, cy, t.x1, cy + dp(14) }, ALIGN_LEFT, FONT_REGULAR, 10, theme.muted, detail);
     }
-    if (list_name(&list, l->id, top, name, sizeof name, color, on)) {
-        Edit e = { .kind = EDIT_LAYER_NAME, .layer = l->id };
-        str_copy(e.text, sizeof e.text, name);
-        edit_do(e);
-    }
+    name_of(l->id, top, l->name, l->name, color, on);
     bool on_mask = l->mask && ui_over(mask);
     if (l->mask && a.pressed && (on_mask || ui_over(pic))) {
         if (!on) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
         if (on_mask && in.shift) edit_do((Edit){ .kind = EDIT_LAYER_MASK_OFF, .layer = l->id, .a = !l->mask_off });
         else edit_do((Edit){ .kind = EDIT_LAYER_ON_MASK, .layer = l->id, .a = on_mask });
+        choose(c, l->id, a);
     }
     else if (a.pressed && a.twice) list_rename(&list, l->id, l->name);
-    else if ((a.pressed || a.menu) && !on) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
+    else choose(c, l->id, a);
     if (a.menu) command_menu("layer", (Rect){ in.x, in.y, in.x, in.y });
 }
 
@@ -134,12 +202,95 @@ static void paper_row(const Canvas *c, Rect r)
 static void foot(Rect r, const Canvas *c)
 {
     static const struct { const char *icon, *command; } b[] = {
-        { "plus", "layer.add" }, { "copy", "layer.copy" }, { "mask", "mask.show" }, { "merge", "layer.merge" }, { "clear", "layer.clear" },
+        { "plus", "layer.add" }, { "copy", "layer.copy" }, { "mask", "mask.show" }, { "merge", "layer.merge" }, { "clear", "layer.clear" }, { "group-new", "group.add" },
     };
     for (int i = 0; i < COUNT(b); i++) {
         if (small_button(ui_id("do", i), cut_left(&r, dp(26)), b[i].icon, tr(i == 2 ? "layer.mask" : b[i].command), i == 2 ? !canvas_layer(c)->mask : i != 3 || c->active > 0)) command_run(b[i].command);
     }
-    if (small_button(ui_id("delete", 0), cut_right(&r, dp(26)), "trash", tr("layer.delete"), c->layer.n > 1)) command_run("layer.delete");
+    if (small_button(ui_id("delete", 0), cut_right(&r, dp(26)), "trash", tr("nest.delete"), c->layer.n > 1 || picks_count() > 1 || !picks_has(canvas_layer(c)->id))) picks_delete();
+}
+
+/* ---- the list ---- */
+
+typedef struct { int at; float y, h; } Row;            /* which one of the tree, and where it is from the top of the list */
+static VEC(Row) rows;
+
+/* Those that are not in a closed group. */
+static float lay_out(const Canvas *c)
+{
+    float y = 0;
+    rows.n = 0;
+    for (int i = 0; i < c->tree.n; i++) {
+        const Nested *n = &c->tree.v[i];
+        float h = dp(n->kind == NEST_LAYER ? ROW : LOW);
+        int g = n->kind == NEST_GROUP ? canvas_find_group(c, n->id) : -1;
+        vec_push(&rows, ((Row){ i, y, h }));
+        y += h + dp(1);
+        if (g >= 0 && c->group.v[g].folded) i = nest_end(c, i) - 1;
+    }
+    return y;
+}
+
+/* The one that is `depth` deep and has that one in it. */
+static int holder(const Canvas *c, int i, int depth)
+{
+    while (i >= 0 && c->tree.v[i].depth > depth) i = nest_find(c, c->tree.v[i].up);
+    return i;
+}
+
+static bool only_guides(const Canvas *c)
+{
+    for (int i = 0; i < c->guide.n; i++) if (list.held == c->guide.v[i].id) return true;
+    return false;
+}
+
+/* Where what is dragged would go: into the group or the layer that is under the pointer, or between two
+   rows; between the end of a group and what follows, as far in as the pointer is. */
+static void drop(const Canvas *c, Rect all, Rect view)
+{
+    bool guides = only_guides(c), into = false;
+    float y = in.y - all.y0;
+    int gap = 0, up = -1;
+    u32 before = 0;
+    while (gap < rows.n && y > rows.v[gap].y + rows.v[gap].h / 2) gap++;
+    for (int i = 0; i < rows.n && !into; i++) {
+        const Row *w = &rows.v[i];
+        const Nested *n = &c->tree.v[w->at];
+        if (n->kind == NEST_GUIDE || (n->kind == NEST_LAYER && !guides) || y < w->y + w->h * .28f || y > w->y + w->h * .72f) continue;
+        into = true;
+        up = w->at;
+        draw_rect((Rect){ all.x0, all.y0 + w->y, all.x1, all.y0 + w->y + w->h }, dp(3), color_alpha(theme.accent, .25f));
+    }
+    if (!into) {
+        const Nested *next = gap < rows.n ? &c->tree.v[rows.v[gap].at] : NULL, *over = gap ? &c->tree.v[rows.v[gap - 1].at] : NULL;
+        int least = next ? next->depth : 0, most = over ? over->depth : 0, wanted = (int)((in.x - all.x0 - dp(24)) / dp(STEP));
+        int g = over && over->kind == NEST_GROUP ? canvas_find_group(c, over->id) : -1;
+        if (g >= 0 && !c->group.v[g].folded) most++;
+        int depth = iclamp(wanted, least, imax(least, most));
+        for (;; depth--) {
+            up = depth == least && next ? nest_find(c, next->up) : gap ? holder(c, rows.v[gap - 1].at, depth - 1) : -1;
+            if (up < 0 || c->tree.v[up].kind == NEST_GROUP || guides) break;
+            if (depth <= least) {       /* not among the guides of a layer: after them */
+                int e = nest_end(c, up);
+                next = e < c->tree.n && c->tree.v[e].up == c->tree.v[up].up ? &c->tree.v[e] : NULL;
+                up = nest_find(c, c->tree.v[up].up);
+                least = depth = next ? next->depth : depth - 1;
+                break;
+            }
+        }
+        if (depth == least && next) before = next->id;
+        float at = floorf(all.y0 + (gap < rows.n ? rows.v[gap].y : rows.n ? rows.v[rows.n - 1].y + rows.v[rows.n - 1].h + dp(1) : 0) - dp(1.5f));
+        draw_rect((Rect){ all.x0 + dp(24) + dp(STEP) * (float)imax(0, depth), at, all.x1, at + dp(2) }, 0, theme.accent);
+    }
+    ui_set_cursor(CURSOR_MOVE);
+    /* near an end of what is seen, the list goes on */
+    float past = in.y < view.y0 + dp(20) ? in.y - view.y0 - dp(20) : in.y > view.y1 - dp(20) ? in.y - view.y1 + dp(20) : 0;
+    if (past != 0 && in.down[MOUSE_LEFT]) { scroll.y += past * .4f; ui_wake_after(.015); }
+    if (in.down[MOUSE_LEFT]) return;
+    list.dragging = false;
+    if (!picks_has(list.held)) picks_choose(c, list.held, PICK_ONE);
+    if (rect_has((Rect){ view.x0, view.y0 - dp(40), view.x1, view.y1 + dp(40) }, in.x, in.y)) picks_move(up >= 0 ? c->tree.v[up].id : 0, before);
+    ui_dirty_all();
 }
 
 static void draw(Rect r, void *user)
@@ -147,26 +298,24 @@ static void draw(Rect r, void *user)
     (void)user;
     const Canvas *c = project_canvas();
     if (!c) { draw_text(r, ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.muted, tr("project.none")); return; }
+    picks_tidy(c);
     r = rect_inset(r, dp(6));
     mixing(&r, canvas_layer(c));
     foot(cut_bottom(&r, dp(24)), c);
     cut_bottom(&r, dp(4));
-    Rect view = r, b = scroll_begin(ui_id("scroll", 0), view, &scroll), first = b;
-    float top = b.y0, step = dp(ROW + 1);
-    int n = c->layer.n;
-    for (int d = 0; d < n; d++) {
-        Rect s = cut_top(&b, dp(ROW));
-        cut_top(&b, dp(1));
-        /* those out of view are not even laid out */
-        if (!rect_empty(rect_and(s, view))) row(c, n - 1 - d, s);
+    Rect view = r, b = scroll_begin(ui_id("scroll", 0), view, &scroll);
+    float high = lay_out(c), top = b.y0;
+    for (int i = 0; i < rows.n; i++) {
+        Rect s = { b.x0, top + rows.v[i].y, b.x1, top + rows.v[i].y + rows.v[i].h };
+        const Nested *n = &c->tree.v[rows.v[i].at];
+        if (s.y0 > view.y1) break;
+        if (s.y1 < view.y0) continue;           /* those out of view are not even laid out */
+        if (n->kind == NEST_LAYER) layer_row(c, n, s);
+        else if (n->kind == NEST_GUIDE) guide_row(c, n, s);
+        else group_row(c, n, s);
     }
-    u32 item;
-    int slot;
-    if (list_moved(&list, first, step, n, &item, &slot)) {
-        int from = n - 1 - canvas_find_layer(c, item);
-        if (slot > from) slot--;
-        edit_do((Edit){ .kind = EDIT_LAYER_ORDER, .layer = item, .a = n - 1 - slot });
-    }
+    if (list.dragging) drop(c, (Rect){ b.x0, top, b.x1, top + high }, view);
+    b.y0 += high;
     paper_row(c, cut_top(&b, dp(ROW)));
     scroll_end(ui_id("scroll", 0), view, &scroll, b.y0 - top);
 }

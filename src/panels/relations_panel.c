@@ -157,7 +157,7 @@ static void showing(Rect *c, const Project *p, const Canvas *cv, const Layer *l)
     vec_push(&ids, 0);
     for (int i = 0; i < cv->guide.n; i++) {
         End e = { .kind = END_GUIDE, .id = cv->guide.v[i].id };
-        if (cv->guide.v[i].shape == GUIDE_ARC) continue;
+        if (cv->guide.v[i].shape != GUIDE_LINE) continue;
         if (e.id == v.axis) at = names.n;
         vec_push(&names, ties_name(cv, &e, text[i], sizeof text[i]));
         vec_push(&ids, e.id);

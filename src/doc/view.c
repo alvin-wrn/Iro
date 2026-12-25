@@ -3,32 +3,38 @@
 #include "doc/paint_internal.h"
 #include "jobs/jobs.h"
 
-static void mark_tile(const Canvas *c, int tx, int ty)
+/* What changed is in the layer in that place, or over it. */
+static void mark_tile(const Canvas *c, int layer, int tx, int ty)
 {
-    if (tx >= 0 && ty >= 0 && tx < c->tw && ty < c->th) InterlockedIncrement(&c->surface->tiles[ty * c->tw + tx].rev);
+    if (tx < 0 || ty < 0 || tx >= c->tw || ty >= c->th) return;
+    Tile *t = &c->surface->tiles[ty * c->tw + tx];
+    if (layer < t->under_n) t->under_n = 0;
+    InterlockedIncrement(&t->rev);
 }
 
 void view_mark(Canvas *c, Store *s, int tx, int ty)
 {
-    mark_tile(c, tx, ty);
+    int k = 0;
+    while (k < c->layer.n && c->layer.v[k].store != s) k++;
+    mark_tile(c, k < c->layer.n ? k : 0, tx, ty);
     InterlockedIncrement(&c->surface->thumb.rev);
     InterlockedIncrement(&s->thumb.rev);
 }
 
-void view_area(const Canvas *c, const int b[4])
+void view_area(const Canvas *c, int layer, const int b[4])
 {
-    for (int y = imax(0, b[1]) / TILE; y < c->th && y * TILE < b[3]; y++) for (int x = imax(0, b[0]) / TILE; x < c->tw && x * TILE < b[2]; x++) mark_tile(c, x, y);
+    for (int y = imax(0, b[1]) / TILE; y < c->th && y * TILE < b[3]; y++) for (int x = imax(0, b[0]) / TILE; x < c->tw && x * TILE < b[2]; x++) mark_tile(c, layer, x, y);
 }
 
-static void mark_layer(const Canvas *c, const Layer *l)
+static void mark_layer(const Canvas *c, int at, const Layer *l)
 {
-    if (l->hidden || !l->opacity) return;
-    for (int y = 0; y < c->th; y++) for (int x = 0; x < c->tw; x++) for (const Store *s = layer_seen(l); s; s = s->under) if (store_get(s, x, y)) { mark_tile(c, x, y); break; }
+    if (layer_unseen(l) || !l->opacity) return;
+    for (int y = 0; y < c->th; y++) for (int x = 0; x < c->tw; x++) for (const Store *s = layer_seen(l); s; s = s->under) if (store_get(s, x, y)) { mark_tile(c, at, x, y); break; }
 }
 
 static bool looks_same(const Layer *a, const Layer *b)
 {
-    return a->store == b->store && a->shown == b->shown && a->opacity == b->opacity && a->blend == b->blend && a->hidden == b->hidden && layer_mask(a) == layer_mask(b);
+    return a->store == b->store && a->shown == b->shown && a->opacity == b->opacity && a->blend == b->blend && layer_unseen(a) == layer_unseen(b) && layer_mask(a) == layer_mask(b);
 }
 
 void view_mark_changes(const Project *old, const Project *now)
@@ -40,7 +46,7 @@ void view_mark_changes(const Project *old, const Project *now)
         const Canvas *o = k < 0 ? NULL : old->canvas.v[k];
         if (!all && (!o || o == c || o->surface != c->surface)) continue;
         if (all || o->paper != c->paper) {
-            for (int t = 0; t < c->surface->n; t++) InterlockedIncrement(&c->surface->tiles[t].rev);
+            for (int t = 0; t < c->surface->n; t++) { InterlockedIncrement(&c->surface->tiles[t].rev); c->surface->tiles[t].under_n = 0; }
             InterlockedIncrement(&c->surface->thumb.rev);
             continue;
         }
@@ -48,22 +54,58 @@ void view_mark_changes(const Project *old, const Project *now)
         while (head < least && looks_same(&o->layer.v[head], &c->layer.v[head])) head++;
         while (tail < least - head && looks_same(&o->layer.v[o->layer.n - 1 - tail], &c->layer.v[c->layer.n - 1 - tail])) tail++;
         if (head == o->layer.n && head == c->layer.n) continue;
-        for (int t = head; t < o->layer.n - tail; t++) mark_layer(c, &o->layer.v[t]);
-        for (int t = head; t < c->layer.n - tail; t++) mark_layer(c, &c->layer.v[t]);
+        /* from there on they may not even be in the same places */
+        for (int t = 0; t < c->surface->n; t++) if (c->surface->tiles[t].under_n > head) c->surface->tiles[t].under_n = 0;
+        for (int t = head; t < o->layer.n - tail; t++) mark_layer(c, head, &o->layer.v[t]);
+        for (int t = head; t < c->layer.n - tail; t++) mark_layer(c, head, &c->layer.v[t]);
         InterlockedIncrement(&c->surface->thumb.rev);
     }
+}
+
+static void copy_box(u32 *to, const u32 *from, const int b[4])
+{
+    for (int y = b[1]; y < b[3]; y++) memcpy(to + y * TILE + b[0], from + y * TILE + b[0], (size_t)(b[2] - b[0]) * sizeof *to);
+}
+
+#define ENOUGH 8                /* with fewer layers under it, it is not worth the memory */
+
+/* What is under the active layer, ready, when there is a lot of it. Returns how many layers are in it. */
+static int prepare(const Canvas *c, Tile *t, int tx, int ty)
+{
+    static const int whole[4] = { 0, 0, TILE, TILE };
+    int to = c->active, from = t->under_n <= to ? t->under_n : 0, some = 0;
+    for (int i = from; i < to && some < ENOUGH; i++) some += !layer_unseen(&c->layer.v[i]) && c->layer.v[i].opacity && store_get(layer_seen(&c->layer.v[i]), tx, ty);
+    if (some < ENOUGH) return from;
+    if (!t->under && !(t->under = malloc(TILE * TILE * sizeof *t->under))) return t->under_n = 0;
+    for (int i = 0; !from && i < TILE * TILE; i++) t->under[i] = c->paper;
+    compose_some(c, from, to, tx, ty, whole, t->under);
+    return t->under_n = to;
 }
 
 /* With the lock of the tile. */
 static void make(const Canvas *c, Tile *t, int tx, int ty, const int box[4])
 {
-    compose_box(c, tx, ty, box, t->px, true, work->mode, work->print);
+    int from = prepare(c, t, tx, ty);
+    if (from) {
+        copy_box(t->px, t->under, box);
+        compose_some(c, from, c->layer.n, tx, ty, box, t->px);
+        for (int y = box[1]; y < box[3]; y++) color_mode_row(t->px + y * TILE + box[0], box[2] - box[0], work->mode, work->print);
+    } else compose_box(c, tx, ty, box, t->px, true, work->mode, work->print);
     tile_make_levels(t->px, box);
 }
 
-void view_box(const Canvas *c, int tx, int ty, const int box[4])
+static void drop(Tile *t)
+{
+    free(t->px);
+    free(t->under);
+    t->px = t->under = NULL;
+    t->under_n = 0;
+}
+
+void view_box(const Canvas *c, int layer, int tx, int ty, const int box[4])
 {
     Tile *t = &c->surface->tiles[ty * c->tw + tx];
+    if (layer < t->under_n) t->under_n = 0;
     if (!t->want || !t->px || t->rev != t->made) { InterlockedIncrement(&t->rev); return; }
     AcquireSRWLockExclusive(&t->lock);
     make(c, t, tx, ty, box);
@@ -83,8 +125,7 @@ static void refresh_tile(int i, void *ctx)
     LONG rev = t->rev;
     AcquireSRWLockExclusive(&t->lock);
     if (compose_empty(r->c, tx, ty)) {
-        free(t->px);
-        t->px = NULL;
+        drop(t);
         t->made = rev;
     } else {
         if (!t->px) t->px = malloc(TILE_PIXELS * sizeof(u32));
@@ -119,8 +160,7 @@ void view_refresh(bool thumbs)
             if (i == work->active && t->want) { if (t->rev != t->made) vec_push(&r.todo, k); continue; }
             if (!t->px) continue;
             AcquireSRWLockExclusive(&t->lock);          /* out of view: not kept */
-            free(t->px);
-            t->px = NULL;
+            drop(t);
             t->made = t->rev - 1;
             ReleaseSRWLockExclusive(&t->lock);
         }

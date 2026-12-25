@@ -1,6 +1,7 @@
 #include "canvas/ties.h"
 #include "app/commands.h"
 #include "canvas/assist.h"
+#include "canvas/guides.h"
 #include "core/str.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
@@ -67,7 +68,7 @@ bool ties_pair(const Canvas *c, End *a, End *b)
     return a->kind != b->kind || a->id != b->id;
 }
 
-static bool is_point(const Canvas *c, const End *e) { const Guide *g = guide_of(c, e); return !g || g->shape == GUIDE_ARC; }
+static bool is_point(const Canvas *c, const End *e) { const Guide *g = guide_of(c, e); return !g || g->shape != GUIDE_LINE; }
 
 bool ties_can(const Project *p, const Canvas *c, RelationKind kind)
 {
@@ -116,10 +117,8 @@ const char *ties_name(const Canvas *c, const End *e, char *out, size_t cap)
         int i = canvas_find_layer(c, e->id);
         str_copy(out, cap, i < 0 ? "" : c->layer.v[i].name);
     } else if (!g) str_copy(out, cap, tr("relation.origin"));
-    else {
-        const char *key = g->shape == GUIDE_STRAIGHT ? g->vertical ? "guides.vertical" : "guides.horizontal" : g->shape == GUIDE_ANGLED ? "guide.line" : g->sweep >= 360 ? "guide.circle" : "guide.arc";
-        snprintf(out, cap, "%s %d", tr(key), canvas_find_guide(c, e->id) + 1);
-    }
+    else if (g->name[0]) str_copy(out, cap, g->name);
+    else snprintf(out, cap, "%s %d", tr(guides_kind(g)), canvas_find_guide(c, e->id) + 1);
     return out;
 }
 
@@ -150,22 +149,30 @@ void ties_text(const Project *p, const Relation *r, char *out, size_t cap)
     snprintf(out, cap, "%s %s", s, unit_names[p->unit]);
 }
 
+/* What 100% of it is: how wide or how high the canvas is. */
+static double whole(const Canvas *c, const Relation *r)
+{
+    const Guide *a = guide_of(c, &r->a), *b = guide_of(c, &r->b), *g = a && a->shape == GUIDE_LINE ? a : b;
+    double at;
+    bool down = r->along == ALONG_Y || (g && guide_axis(g, &at) == 'y');
+    return down ? c->h : c->w;
+}
+
 bool ties_read(const Project *p, const Relation *r, const char *text, double *value)
 {
     char s[64], *end;
+    if (r->kind != REL_ANGLE) return unit_read(text, p->unit, p->dpi, project_canvas() ? whole(project_canvas(), r) : 0, false, value);
     str_copy(s, sizeof s, text);
     for (char *q = s; *q; q++) { if (*q == ',') *q = '.'; if (*q >= 'A' && *q <= 'Z') *q = (char)(*q + 32); }
-    double v = strtod(s, &end), k = r->kind == REL_ANGLE ? angle_in((AngleUnit)assist.angle_unit) : unit_px(p->unit, p->dpi);
+    double v = strtod(s, &end), k = angle_in((AngleUnit)assist.angle_unit);
     if (end == s || !isfinite(v)) return false;
     while (*end == ' ') end++;
     size_t n = strlen(end);
     while (n && end[n - 1] == ' ') end[--n] = 0;
-    if (r->kind == REL_ANGLE) {
-        for (int i = 0; i < ANGLE_UNITS; i++) if (!strcmp(end, angle_units[i])) k = angle_in((AngleUnit)i);
-        if (!strcmp(end, "deg")) k = 1;
-        if (!strcmp(end, "grad")) k = angle_in(ANGLE_GRADS);
-        if (!strcmp(end, "pi") || !strcmp(end, "pi rad")) k = 180;
-    } else for (int i = 0; i < UNIT_COUNT; i++) if (!strcmp(end, unit_names[i])) k = unit_px((Unit)i, p->dpi);
+    for (int i = 0; i < ANGLE_UNITS; i++) if (!strcmp(end, angle_units[i])) k = angle_in((AngleUnit)i);
+    if (!strcmp(end, "deg")) k = 1;
+    if (!strcmp(end, "grad")) k = angle_in(ANGLE_GRADS);
+    if (!strcmp(end, "pi") || !strcmp(end, "pi rad")) k = 180;
     *value = v * k;
     return true;
 }
@@ -263,10 +270,10 @@ static void one(const Project *p, const Canvas *c, const Relation *r, int turn)
     float mx = (v.x0 + v.x1) / 2, my = (v.y0 + v.y1) / 2;
     u32 color = ties_blamed(r->id) ? theme.danger : ties.chosen == r->id ? theme.accent : 0xFF9FB8C4u;
     const Guide *a = guide_of(c, &r->a), *b = guide_of(c, &r->b);
-    bool line_a = a && a->shape != GUIDE_ARC, line_b = b && b->shape != GUIDE_ARC;
+    bool line_a = a && a->shape == GUIDE_LINE, line_b = b && b->shape == GUIDE_LINE;
     if (r->kind == REL_ANGLE) {
         const Guide *g = a ? a : b;
-        double from = a ? a->shape == GUIDE_STRAIGHT ? a->vertical ? 90 : 0 : a->angle : 0;
+        double from = a ? a->angle : 0;
         float radius = dp(34);
         if (!a && b) { x0 = view_x(at[0][0]); y0 = view_y(at[0][1]); }
         if (g && rect_has(v, x0, y0)) draw_arc(x0, y0, radius, dp(1.5f), (float)(fmod(450 + 360 - from - r->value, 360) * DEG), (float)(r->value * DEG), color);
@@ -287,7 +294,7 @@ static void one(const Project *p, const Canvas *c, const Relation *r, int turn)
     if (len > .5f) { ux = (x1 - x0) / len; uy = (y1 - y0) / len; }
     else if (line_a || line_b) {
         const Guide *g = line_a ? a : b;
-        double t = (g->shape == GUIDE_STRAIGHT ? g->vertical ? 90 : 0 : g->angle) * DEG;
+        double t = g->angle * DEG;
         ux = -(float)sin(t);
         uy = -(float)cos(t);
     } else if (r->along == ALONG_Y) { ux = 0; uy = 1; }

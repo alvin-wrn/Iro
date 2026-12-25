@@ -58,20 +58,20 @@ static bool can_paint(bool letters)
     own_within = NULL;
     if (l->follow) { work_refuse("layer.follows"); return false; }
     if (l->live.of) {
-        if (l->locked) { work_refuse("layer.is.locked"); return false; }
-        if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
+        if (layer_still(l)) { work_refuse("layer.is.locked"); return false; }
+        if (layer_unseen(l)) { work_refuse("layer.is.hidden"); return false; }
         which = canvas_find_layer(canvas, l->live.of);
         through = live_back(&l->live);
         finer = (float)sqrt(fabs(through.m[0] * through.m[4] - through.m[1] * through.m[3]));
         if (within) within = own_within = cover_move(within, through.m, true, canvas->tw, canvas->th);
         l = &canvas->layer.v[which];
     }
-    if (l->locked) { work_refuse("layer.is.locked"); return false; }
+    if (layer_still(l)) { work_refuse("layer.is.locked"); return false; }
     bool on_mask = letters && l->mask && l->on_mask, text = !on_mask && l->origin && l->origin->kind == ORIGIN_TEXT;
     mask = NULL;
     if (l->origin && !text && !on_mask) { work_refuse("layer.is.image"); return false; }
     if (text && !(letters && retouch_can(work, l->origin))) { work_refuse(letters ? "layer.text.lost" : "layer.is.text"); return false; }
-    if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
+    if (layer_unseen(l)) { work_refuse("layer.is.hidden"); return false; }
     if (text) {
         unwritten = work;
         work = project_copy(unwritten);
@@ -168,7 +168,7 @@ static void work_tile(int i, void *ctx)
             else if (!brush.erase) px[y * TILE + x] = mix_inside(base, brush.color, k);
         }
     }
-    if (mask || !layer->shown) view_box(canvas, t->tx, t->ty, box);
+    if (mask || !layer->shown) view_box(canvas, which, t->tx, t->ty, box);
 }
 
 static void touch(int tx, int ty)
@@ -216,7 +216,7 @@ void stroke_flush(void)
     jobs_for(touched.n, work_tile, NULL);
     dabs.n = 0;
     if (!mask) work_lives(canvas, layer, box);
-    if (layer->shown && !mask) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, seen); }
+    if (layer->shown && !mask) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, which, seen); }
     view_refresh(false);
     work_notify(false);
 }
@@ -379,7 +379,7 @@ void filter_run(PaintFilter fn, void *user)
     bool any = v.n > 0;
     int seen[4];
     if (any) work_lives(canvas, layer, (const int[4]){ 0, 0, canvas->w, canvas->h });
-    if (any && layer->shown) { layer_dress_again(canvas, layer, NULL, seen); view_area(canvas, seen); }
+    if (any && layer->shown) { layer_dress_again(canvas, layer, NULL, seen); view_area(canvas, which, seen); }
     history_push_blocks(canvas->id, store, &v);
     if (any) work_changed();
     work_notify(false);

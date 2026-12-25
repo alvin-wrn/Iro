@@ -85,6 +85,7 @@ static void open_project(Project *p)
     history_clear();
     project_free(work);
     work = p;
+    for (int i = 0; p && i < p->canvas.n; i++) nest_arrange(p->canvas.v[i]);           /* nobody else has it yet */
     InterlockedExchange(&changes, 0);
     counts();
     work_notify(true);
@@ -138,7 +139,7 @@ void work_lives(const Canvas *c, const Layer *l, const int box[4])
         if (here[0] >= here[2] || here[1] >= here[3]) continue;
         InterlockedIncrement(&o->store->thumb.rev);
         if (o->shown) layer_dress_again(c, o, here, seen); else memcpy(seen, here, sizeof seen);
-        view_area(c, seen);
+        view_area(c, k, seen);
     }
 }
 
@@ -151,7 +152,7 @@ static void dress_back(void)
         work_lives(c, &c->layer.v[k], back.box);
         if (!c->layer.v[k].shown) continue;
         layer_dress_again(c, &c->layer.v[k], back.box, seen);
-        view_area(c, seen);
+        view_area(c, k, seen);
     }
     back.store = NULL;
 }

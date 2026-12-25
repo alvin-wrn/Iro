@@ -71,23 +71,24 @@ static void preview(Out *o, const Project *p, JsonOut *w)
     mem_free(px);
 }
 
-typedef struct { const Block *b; Entry e; StrBuf out; } Piece;
+typedef struct { const Block *b; Entry e; StrBuf out; int layer; bool none; } Piece;      /* layer: among those of all the canvases */
+
+static bool blank(const Block *b)
+{
+    for (int i = 0; i < TILE * TILE; i++) if (b->px[i]) return false;
+    return true;
+}
 
 static void pack(int i, void *ctx)
 {
     Piece *p = (Piece *)ctx + i;
+    if ((p->none = blank(p->b))) return;
     u8 *raw = mem_alloc(TILE * TILE * 4);
     take_apart(p->b->px, raw);
     deflate_piece(&p->out, raw, TILE * TILE * 4, true);
     p->e.size = (u32)p->out.n;
     p->e.crc = crc32_add(0, p->out.s, p->out.n);
     mem_free(raw);
-}
-
-static bool blank(const Block *b)
-{
-    for (int i = 0; i < TILE * TILE; i++) if (b->px[i]) return false;
-    return true;
 }
 
 static void hex(JsonOut *w, const char *key, u32 c)
@@ -182,14 +183,37 @@ static void index_mask(Out *o, JsonOut *w, const Layer *l)
 /* In the file guides are called by their order in the canvas, from 1. */
 static int guide_name(const Canvas *c, u32 id) { return canvas_find_guide(c, id) + 1; }
 
-/* That number, when something names it, and the layer it goes with. */
+/* That number, the layer it goes with, and how it is seen. */
 static void index_guide(JsonOut *w, const Canvas *c, const Guide *g)
 {
-    bool named = false;
-    for (int i = 0; i < c->relation.n; i++) named |= relation_has(&c->relation.v[i], END_GUIDE, g->id);
-    for (int i = 0; i < c->layer.n; i++) named |= c->layer.v[i].live.of && c->layer.v[i].live.axis == g->id;
-    if (named) jw_num(w, "id", guide_name(c, g->id));
+    jw_num(w, "id", guide_name(c, g->id));
     if (g->layer) jw_num(w, "layer", canvas_find_layer(c, g->layer));
+    if (g->name[0]) jw_str(w, "name", g->name);
+    if (g->color) hex(w, "color", g->color);
+    if (g->hidden) jw_bool(w, "hidden", true);
+    if (g->locked) jw_bool(w, "locked", true);
+}
+
+/* From the top down; how deep each one is says what it is in. */
+static void index_tree(JsonOut *w, const Canvas *c)
+{
+    jw_begin(w, "tree", '[');
+    for (int i = 0; i < c->tree.n; i++) {
+        const Nested *n = &c->tree.v[i];
+        jw_begin(w, NULL, '{');
+        if (n->depth) jw_num(w, "depth", n->depth);
+        if (n->kind == NEST_LAYER) jw_num(w, "layer", canvas_find_layer(c, n->id));
+        if (n->kind == NEST_GUIDE) jw_num(w, "guide", guide_name(c, n->id));
+        if (n->kind == NEST_GROUP) {
+            const Group *g = &c->group.v[canvas_find_group(c, n->id)];
+            jw_str(w, "group", g->name);
+            if (g->hidden) jw_bool(w, "hidden", true);
+            if (g->locked) jw_bool(w, "locked", true);
+            if (g->folded) jw_bool(w, "folded", true);
+        }
+        jw_end(w, '}');
+    }
+    jw_end(w, ']');
 }
 
 static void index_end(JsonOut *w, const char *key, const Canvas *c, const End *e)
@@ -248,21 +272,27 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
     if (c->paper) hex(w, "background", c->paper);
     jw_num(w, "activeLayer", c->active);
     jw_begin(w, "guides", '[');
-    int free_ = 0;
+    int many[3] = { 0 };                /* straight up or across, other lines and arcs, and curves */
     for (int i = 0; i < c->guide.n; i++) {
-        if (c->guide.v[i].shape != GUIDE_STRAIGHT) { free_++; continue; }
+        const Guide *g = &c->guide.v[i];
+        double at;
+        char axis = guide_axis(g, &at);
+        many[axis ? 0 : g->shape == GUIDE_CURVE ? 2 : 1]++;
+        if (!axis) continue;
         jw_begin(w, NULL, '{');
-        jw_bool(w, "vertical", c->guide.v[i].vertical);
-        jw_num(w, "at", c->guide.v[i].at);
-        index_guide(w, c, &c->guide.v[i]);
+        jw_bool(w, "vertical", axis == 'x');
+        jw_num(w, "at", at);
+        jw_num(w, "along", axis == 'x' ? g->y : g->x);
+        index_guide(w, c, g);
         jw_end(w, '}');
     }
     jw_end(w, ']');
     /* apart, so that an older Iro does not take them for straight ones */
-    if (free_) jw_begin(w, "freeGuides", '[');
+    if (many[1]) jw_begin(w, "freeGuides", '[');
     for (int i = 0; i < c->guide.n; i++) {
         const Guide *g = &c->guide.v[i];
-        if (g->shape == GUIDE_STRAIGHT) continue;
+        double at;
+        if (guide_axis(g, &at) || g->shape == GUIDE_CURVE) continue;
         jw_begin(w, NULL, '{');
         jw_num(w, "x", g->x);
         jw_num(w, "y", g->y);
@@ -271,7 +301,22 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         index_guide(w, c, g);
         jw_end(w, '}');
     }
-    if (free_) jw_end(w, ']');
+    if (many[1]) jw_end(w, ']');
+    if (many[2]) jw_begin(w, "curves", '[');
+    for (int i = 0; i < c->guide.n; i++) {
+        const Guide *g = &c->guide.v[i];
+        if (g->shape != GUIDE_CURVE) continue;
+        jw_begin(w, NULL, '{');
+        jw_str(w, "kind", curve_ids[g->curve->kind]);
+        if (g->curve->closed) jw_bool(w, "closed", true);
+        jw_begin(w, "points", '[');
+        for (int k = 0; k < g->curve->n * 2; k++) jw_num(w, NULL, g->curve->pt[k / 2][k & 1]);
+        jw_end(w, ']');
+        index_guide(w, c, g);
+        jw_end(w, '}');
+    }
+    if (many[2]) jw_end(w, ']');
+    index_tree(w, c);
     index_relations(w, c);
     jw_begin(w, "layers", '[');
     for (int i = 0; i < c->layer.n; i++) {
@@ -299,35 +344,40 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
     jw_end(w, '}');
 }
 
+typedef VEC(Entry) Table;
+
+static void put_pieces(Out *f, Piece *piece, int n, Table *table, int *counts)
+{
+    jobs_for(n, pack, piece);
+    for (int k = 0; k < n; k++) {
+        if (piece[k].none) continue;
+        piece[k].e.at = at(f);
+        add(f, piece[k].out.s, piece[k].out.n);
+        vec_push(table, piece[k].e);
+        counts[piece[k].layer]++;
+        sb_free(&piece[k].out);
+    }
+}
+
 static void write(const Project *p, Out *f, char (*rel)[520])
 {
-    VEC(Entry) table = { 0 };
+    Table table = { 0 };
     VEC(int) counts = { 0 };
     int batch = jobs_workers() * 4 + 4, n = 0;
     Piece *piece = mem_alloc((size_t)batch * sizeof *piece);
     add(f, HEAD, 8);
+    /* as many at a time as fill the workers, whatever layers they are of */
     for (int ci = 0; ci < p->canvas.n; ci++)
         for (int li = 0; li < p->canvas.v[ci]->layer.n; li++) {
             const Store *s = p->canvas.v[ci]->layer.v[li].store;
-            int before = table.n;
-            for (int i = 0; i <= s->w * s->h; i++) {
-                bool end = i == s->w * s->h;
-                if (!end && s->at[i] && !blank(s->at[i])) {
-                    piece[n].b = s->at[i];
-                    piece[n++].e = (Entry){ .tx = s->x0 + i % s->w, .ty = s->y0 + i / s->w };
-                }
-                if (n < batch && !(end && n)) continue;
-                jobs_for(n, pack, piece);
-                for (int k = 0; k < n; k++) {
-                    piece[k].e.at = at(f);
-                    add(f, piece[k].out.s, piece[k].out.n);
-                    vec_push(&table, piece[k].e);
-                    sb_free(&piece[k].out);
-                }
-                n = 0;
+            vec_push(&counts, 0);
+            for (int i = 0; i < s->w * s->h; i++) {
+                if (!s->at[i]) continue;
+                piece[n++] = (Piece){ .b = s->at[i], .e = { .tx = s->x0 + i % s->w, .ty = s->y0 + i / s->w }, .layer = counts.n - 1 };
+                if (n == batch) { put_pieces(f, piece, n, &table, counts.v); n = 0; }
             }
-            vec_push(&counts, table.n - before);
         }
+    put_pieces(f, piece, n, &table, counts.v);
     JsonOut w = { 0 };
     int first = 0, k = 0;
     jw_begin(&w, NULL, '{');
@@ -550,6 +600,30 @@ static End read_end(const Json *j, const Canvas *c)
     return (End){ .kind = END_LAYER, .id = k >= 0 && k < c->layer.n ? c->layer.v[k].id : 0, .x = far_num(j, "x"), .y = far_num(j, "y") };
 }
 
+/* How they are arranged. The guides still go by their numbers. */
+static void read_tree(const Json *list, Canvas *c)
+{
+    VEC(Nested) in = { 0 };             /* the last one of each depth */
+    json_each(j, list) {
+        Nested n = { .kind = NEST_GROUP };
+        int l = number(j, "layer", -1, 1 << 30, -1), depth = number(j, "depth", 0, 1 << 30, 0);
+        if (json_get(j, "layer")) { n.kind = NEST_LAYER; n.id = l >= 0 && l < c->layer.n ? c->layer.v[l].id : 0; }
+        else if (json_get(j, "guide")) { n.kind = NEST_GUIDE; n.id = (u32)number(j, "guide", 0, INT_MAX, 0); }
+        else {
+            Group g = { .id = doc_new_id(), .hidden = json_bool(j, "hidden", false), .locked = json_bool(j, "locked", false), .folded = json_bool(j, "folded", false) };
+            str_copy(g.name, sizeof g.name, json_str(j, "group", ""));
+            n.id = g.id;
+            vec_push(&c->group, g);
+        }
+        in.n = imin(in.n, depth);
+        while (in.n && in.v[in.n - 1].kind != NEST_GROUP && (in.v[in.n - 1].kind != NEST_LAYER || n.kind != NEST_GUIDE)) in.n--;
+        n.up = in.n ? in.v[in.n - 1].id : 0;
+        vec_push(&in, n);
+        if (n.id) vec_push(&c->tree, n);
+    }
+    vec_free(&in);
+}
+
 /* Once the layers are there: what ties guides and layers. What is not true, or of something that
    is not there, is left out: with it nothing could be moved. */
 static void read_ties(const Json *cj, Canvas *c, double aspect)
@@ -569,6 +643,7 @@ static void read_ties(const Json *cj, Canvas *c, double aspect)
         if (isfinite(value) && (!relation_measure(c, aspect, &r, &now) || fabs(now - value) > .01)) continue;
         vec_push(&c->relation, r);
     }
+    read_tree(json_get(cj, "tree"), c);
     /* and their numbers become those of this session, all at once */
     u32 *id = mem_alloc((size_t)(c->guide.n + 1) * sizeof *id);
     for (int i = 0; i < c->guide.n; i++) id[i] = doc_new_id();
@@ -578,10 +653,13 @@ static void read_ties(const Json *cj, Canvas *c, double aspect)
         if (e->kind == END_GUIDE) RENAME(e->id);
     }
     for (int k = 0; k < c->layer.n; k++) if (c->layer.v[k].live.axis) RENAME(c->layer.v[k].live.axis);
+    for (int k = c->tree.n - 1; k >= 0; k--) if (c->tree.v[k].kind == NEST_GUIDE) { RENAME(c->tree.v[k].id); if (!c->tree.v[k].id) vec_remove(&c->tree, k); }
 #undef RENAME
     for (int i = 0; i < c->guide.n; i++) c->guide.v[i].id = id[i];
     mem_free(id);
+    nest_arrange(c);
 }
+
 static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, Load *l, int *n)
 {
     u32 first = (u32)number(j, "firstBlock", 0, 1 << 30, 0), count = (u32)number(j, "blocks", 0, 1 << 30, 0);
@@ -620,6 +698,24 @@ static void name_guide(const Json *j, Guide *g)
 {
     g->id = (u32)number(j, "id", 0, INT_MAX, 0);
     g->layer = (u32)number(j, "layer", -1, 1 << 30, -1) + 1;        /* its place, until all are read */
+    str_copy(g->name, sizeof g->name, json_str(j, "name", ""));
+    if (!parse_hex_color(json_str(j, "color", ""), &g->color)) g->color = 0;
+    g->hidden = json_bool(j, "hidden", false);
+    g->locked = json_bool(j, "locked", false);
+}
+
+static Guide read_curve(const Json *j)
+{
+    CurveKind kind = CURVE_KINDS;
+    const Json *list = json_get(j, "points");
+    int n = 0, at = 0;
+    for (int i = 0; i < CURVE_KINDS; i++) if (!strcmp(json_str(j, "kind", ""), curve_ids[i])) kind = (CurveKind)i;
+    json_each(v, list) n++;
+    double (*pt)[2] = mem_alloc((size_t)(n / 2 + 1) * sizeof *pt);
+    json_each(v, list) { pt[at / 2][at & 1] = v->type == JSON_NUM ? v->num : 0; at++; }
+    Guide g = { .shape = GUIDE_CURVE, .curve = curve_new(kind, json_bool(j, "closed", false), pt, n / 2) };
+    mem_free(pt);
+    return g;
 }
 
 static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l, int *n)
@@ -639,13 +735,20 @@ static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l,
         if (s && !parse_hex_color(s, &paper)) paper = 0xFFFFFFFF;
         Canvas *c = canvas_make(json_str(cj, "name", ""), w, h, paper, NULL);
         project_add(p, c, p->canvas.n);
-        json_each(g, json_get(cj, "guides")) { Guide a = { .vertical = json_bool(g, "vertical", false), .at = json_num(g, "at", 0) }; name_guide(g, &a); if (guide_tidy(&a)) vec_push(&c->guide, a); }
+        json_each(g, json_get(cj, "guides")) {
+            bool up = json_bool(g, "vertical", false);
+            double at = json_num(g, "at", 0), along = json_num(g, "along", (up ? h : w) / 2.);
+            Guide a = guide_line(up ? at : along, up ? along : at, up ? 90 : 0);
+            name_guide(g, &a);
+            if (guide_tidy(&a)) vec_push(&c->guide, a);
+        }
         json_each(g, json_get(cj, "freeGuides")) {
-            Guide a = { .shape = json_get(g, "radius") ? GUIDE_ARC : GUIDE_ANGLED, .x = json_num(g, "x", 0), .y = json_num(g, "y", 0), .angle = json_num(g, "angle", 0),
+            Guide a = { .shape = json_get(g, "radius") ? GUIDE_ARC : GUIDE_LINE, .x = json_num(g, "x", 0), .y = json_num(g, "y", 0), .angle = json_num(g, "angle", 0),
                         .radius = json_num(g, "radius", 0), .sweep = json_num(g, "sweep", 360) };
             name_guide(g, &a);
             if (guide_tidy(&a)) vec_push(&c->guide, a);
         }
+        json_each(g, json_get(cj, "curves")) { Guide a = read_curve(g); name_guide(g, &a); if (guide_tidy(&a)) vec_push(&c->guide, a); else guide_leave(&a); }
         json_each(lj, json_get(cj, "layers")) if (ok) ok = *n + number(lj, "blocks", 0, 1 << 30, 0) <= (int)entries && read_layer(lj, c, table, entries, l, n);
         if (!ok || !c->layer.n) { ok = false; break; }
         c->active = number(cj, "activeLayer", 0, c->layer.n - 1, 0);

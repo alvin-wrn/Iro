@@ -173,7 +173,7 @@ Surface *surface_ref(Surface *s) { InterlockedIncrement(&s->refs); return s; }
 void surface_free(Surface *s)
 {
     if (!s || InterlockedDecrement(&s->refs)) return;
-    for (int i = 0; i < s->n; i++) free(s->tiles[i].px);
+    for (int i = 0; i < s->n; i++) { free(s->tiles[i].px); free(s->tiles[i].under); }
     mem_free(s->tiles);
     mem_free(s);
 }
@@ -220,6 +220,7 @@ Canvas *canvas_make(const char *name, int w, int h, u32 paper, const char *layer
         Layer l = { .id = doc_new_id(), .store = store_new(0, 0, c->tw, c->th), .opacity = 100 };
         str_copy(l.name, sizeof l.name, layer);
         vec_push(&c->layer, l);
+        nest_arrange(c);
     }
     return c;
 }
@@ -264,8 +265,11 @@ void canvas_free(Canvas *c)
     if (!c || InterlockedDecrement(&c->refs)) return;
     for (int i = 0; i < c->layer.n; i++) layer_leave(&c->layer.v[i]);
     vec_free(&c->layer);
+    for (int i = 0; i < c->guide.n; i++) guide_leave(&c->guide.v[i]);
     vec_free(&c->guide);
     vec_free(&c->relation);
+    vec_free(&c->group);
+    vec_free(&c->tree);
     cover_free(c->selected);
     surface_free(c->surface);
     mem_free(c);
@@ -279,10 +283,17 @@ Canvas *canvas_copy(const Canvas *c)
     memset(&n->layer, 0, sizeof n->layer);
     memset(&n->guide, 0, sizeof n->guide);
     memset(&n->relation, 0, sizeof n->relation);
+    memset(&n->group, 0, sizeof n->group);
+    memset(&n->tree, 0, sizeof n->tree);
     vec_reserve(&n->layer, c->layer.n + 1);
     for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); layer_hold(&c->layer.v[i]); }
-    for (int i = 0; i < c->guide.n; i++) vec_push(&n->guide, c->guide.v[i]);
-    for (int i = 0; i < c->relation.n; i++) vec_push(&n->relation, c->relation.v[i]);
+    for (int i = 0; i < c->guide.n; i++) guide_hold(&c->guide.v[i]);
+#define SAME(of) do { if (c->of.n) { vec_reserve(&n->of, c->of.n + 1); memcpy(n->of.v, c->of.v, (size_t)c->of.n * sizeof *c->of.v); n->of.n = c->of.n; } } while (0)
+    SAME(guide);
+    SAME(relation);
+    SAME(group);
+    SAME(tree);
+#undef SAME
     surface_ref(n->surface);
     cover_ref(n->selected);
     return n;
@@ -410,6 +421,7 @@ int canvas_find_guide(const Canvas *c, u32 id)
 void canvas_remove_guide(Canvas *c, int i)
 {
     u32 id = c->guide.v[i].id;
+    guide_leave(&c->guide.v[i]);
     vec_remove(&c->guide, i);
     for (int k = c->relation.n - 1; k >= 0; k--) if (relation_has(&c->relation.v[k], END_GUIDE, id)) vec_remove(&c->relation, k);
 }

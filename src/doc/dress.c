@@ -10,7 +10,7 @@ void layer_dress(const Canvas *c, Layer *l)
 void canvas_dress(Canvas *c)
 {
     live_make(c);
-    for (int i = 0; i < c->layer.n; i++) if (!c->layer.v[i].hidden && c->layer.v[i].opacity) layer_dress(c, &c->layer.v[i]);
+    for (int i = 0; i < c->layer.n; i++) if (!layer_unseen(&c->layer.v[i]) && c->layer.v[i].opacity) layer_dress(c, &c->layer.v[i]);
 }
 
 void layer_dress_again(const Canvas *c, const Layer *l, const int box[4], int seen[4])

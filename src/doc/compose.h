@@ -11,6 +11,9 @@ bool compose_empty(const Canvas *c, int tx, int ty);    /* nothing but paper the
    size of a tile. The pixels come out premultiplied and as the mode shows them. */
 void compose_box(const Canvas *c, int tx, int ty, const int box[4], u32 *out, bool paper, ColorMode mode, Print print);
 
+/* Only the layers from one to before another, over what there is; the mode is not in it. */
+void compose_some(const Canvas *c, int from, int to, int tx, int ty, const int box[4], u32 *out);
+
 /* Miniatures; out holds THUMB * THUMB, in rows as wide as thumb_size says. */
 void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print);
 void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out);

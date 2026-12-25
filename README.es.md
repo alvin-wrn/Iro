@@ -25,9 +25,10 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Transformar** una capa o un lienzo: reflejar, girar cualquier ángulo y escalar.
 - **Modos de color**: RGB, HSB, CMYK, escala de grises y mapa de bits. La pantalla muestra lo que cada uno puede dar.
 - **Capas** con modos de fusión, opacidad, bloqueo de la capa o de su transparencia, combinar y acoplar.
+- **Capas y guías en grupos**, en la misma lista, para nombrarlas, ocultarlas, bloquearlas y moverlas juntas. Los proyectos con **cientos de capas** siguen yendo rápido.
 - **Relaciones**, como en un plano: una cota entre dos guías, entre dos capas o de cualquiera de ellas al origen, que se cambia con un doble clic; un ángulo, paralelas, perpendiculares y tangentes. Si una se mueve, la otra la mantiene, y una cota que contradice a otras se rechaza, con esas en rojo. Una guía también puede ir con una capa.
 - **Capas vivas**: copia o espejo de otra capa, a una distancia, un ángulo y un tamaño, o reflejada en una guía. Lo que se hace en una aparece en la otra.
-- **Reglas, guías e imán**, con alcance y fuerza configurables. Las guías también pueden ser **inclinadas**, con cualquier ángulo, o **arcos y círculos** de un radio dado. Y una **rejilla** con los tercios, la sección y la espiral áureas, diagonales y zonas seguras encima.
+- **Reglas, guías e imán**, con alcance y fuerza configurables. Las guías son **rectas** con cualquier ángulo, **círculos y arcos** trazados desde el centro o por puntos, y **curvas**: por sus puntos, suaves o Bézier cúbicas. Cada una tiene su nombre, su color y su sitio en píxeles, en cualquier otra unidad o en **porcentaje**. Y una **rejilla** con los tercios, la sección y la espiral áureas, diagonales y zonas seguras encima.
 - **Guarda** su propio [archivo de proyecto](docs/project-format.md) y **exporta** PNG, JPEG, TIFF y BMP con el perfil de color incrustado: sRGB, Display P3, compatible con Adobe RGB, CMYK, grises o mapa de bits.
 - **Un espacio de trabajo tuyo.** Los paneles se acoplan a cualquier lado, se agrupan en pestañas o se dejan flotando.
 - **Herramientas**: mover, pincel, borrador, texto, guías, balance de blancos, cuentagotas, mano y zoom, y deshacer para todo.

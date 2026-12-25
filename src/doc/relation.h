@@ -1,7 +1,7 @@
 /* What ties guides, layers and the origin of a canvas together: this far from each other,
    at that angle, touching. What moves one moves the others, so that it stays true.
 
-   Between lines, circles and points. A guide is a line or a circle; the origin is a point,
+   Between lines, circles and points. A guide is a line, a circle or a curve, which only knows of tangents; the origin is a point,
    and for angles the horizontal; a layer is the point of it that was chosen, which moves with
    it and does not depend on what is painted. Layers never change size, nor circles. */
 #ifndef IRO_DOC_RELATION_H

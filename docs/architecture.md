@@ -16,7 +16,7 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 | `src/window` | The frameless window: moving, resizing and snapping |
 | `src/dock` | The tree of panels, the dragging of tabs, floating groups |
 | `src/fx` | The effects of a layer: blur, halo (how far the edge is, towards where, the islands of a layer), levels and color |
-| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming; relations and what makes them true; live layers |
+| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming; guides, groups and how they are arranged; relations and what makes them true; live layers |
 | `src/canvas` | How a canvas is seen: view, rulers, guides, dimensions, magnet, grid and composition |
 | `src/files` | The project file, its resources, ZIP, WOFF, and one file for each format to read (`read_*.c`, `jxl/`) or to export |
 | `src/media` | The pixels of placed pictures and of text; the fonts there are, and setting text in lines |
@@ -51,6 +51,8 @@ The first frame is always drawn by the processor, so the window does not wait fo
 ## The picture
 
 A project has canvases, and a canvas has layers. Each layer is made of tiles of 256 x 256, premultiplied BGRA in sRGB. A tile without paint has no memory. The tiles that are seen are mixed, with their smaller versions, and only those get to the graphics card. Undo keeps the tiles that a step changed.
+
+Layers, guides and groups are arranged in one list (`Canvas.tree`, in `src/doc/nest.h`), from the top down and with how deep each one is; the order of the layers always follows it. There is no limit to how many there are, and what goes through them takes a time in proportion to their number. When there are many layers under the active one, each tile that is seen keeps them already mixed (`Tile.under`), so that a stroke only mixes what is over them, and what comes out is the same to the last bit. `tests/heavy_test.c` measures all of this with 600 layers.
 
 Pixels stay in sRGB in every color mode: the mode changes how the mix is shown, and what exporting starts from. So changing the mode of a project loses nothing.
 

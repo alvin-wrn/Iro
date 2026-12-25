@@ -1,6 +1,7 @@
 #include "doc/compose.h"
+#include "jobs/jobs.h"
 
-static bool seen(const Layer *l) { return !l->hidden && l->opacity > 0; }
+static bool seen(const Layer *l) { return !layer_unseen(l) && l->opacity > 0; }
 static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100; }
 
 /* A row of a layer, as its mask leaves it: that same one when it leaves it as it is. */
@@ -43,12 +44,17 @@ bool compose_empty(const Canvas *c, int tx, int ty)
     return true;
 }
 
+void compose_some(const Canvas *c, int from, int to, int tx, int ty, const int b[4], u32 *out)
+{
+    for (int i = from; i < to; i++) compose_layer(&c->layer.v[i], tx, ty, b, out);
+}
+
 void compose_box(const Canvas *c, int tx, int ty, const int b[4], u32 *out, bool paper, ColorMode mode, Print print)
 {
     int n = b[2] - b[0];
     u32 base = paper ? c->paper : 0;
     for (int y = b[1]; y < b[3]; y++) for (int x = b[0]; x < b[2]; x++) out[y * TILE + x] = base;
-    for (int i = 0; i < c->layer.n; i++) compose_layer(&c->layer.v[i], tx, ty, b, out);
+    compose_some(c, 0, c->layer.n, tx, ty, b, out);
     for (int y = b[1]; y < b[3]; y++) color_mode_row(out + y * TILE + b[0], n, mode, print);
 }
 
@@ -83,32 +89,48 @@ static void small_layer(const Layer *l, const Store *s, Blend how, u32 *row, u32
     blend_row(row, over, n, how, strength(l));
 }
 
-static void small(const Canvas *c, const Store *one, int w, int h, u32 *out, ColorMode mode, Print print)
+/* Is there anything of it in that row of tiles? */
+static bool crosses(const Store *s, int ty)
 {
+    for (; s; s = s->under) for (int x = 0, y = ty - s->y0; y >= 0 && y < s->h && x < s->w; x++) if (s->at[y * s->w + x]) return true;
+    return false;
+}
+
+typedef struct { const Canvas *c; const Store *one; int w, h; u32 *out; ColorMode mode; Print print; } Small;
+
+static void small_row(int y, void *ctx)
+{
+    const Small *m = ctx;
+    const Canvas *c = m->c;
+    int w = m->w;
     u32 *row = mem_alloc((size_t)w * (SUB * 2 + 4) * sizeof *row), *over = row + w * SUB, (*sum)[4] = (u32 (*)[4])(over + w * SUB);
-    double sx = (double)c->w / (w * SUB), sy = (double)c->h / (h * SUB);
-    for (int y = 0; y < h; y++) {
-        memset(sum, 0, (size_t)w * sizeof *sum);
-        for (int j = 0; j < SUB; j++) {
-            int at = imin(c->h - 1, (int)((y * SUB + j + .5) * sy));
-            if (one) sample(one, row, w * SUB, sx, at);
-            else {
-                for (int i = 0; i < w * SUB; i++) row[i] = c->paper;
-                for (int i = 0; i < c->layer.n; i++) {
-                    const Layer *l = &c->layer.v[i];
-                    if (seen(l)) small_layer(l, layer_seen(l), l->blend, row, over, w * SUB, sx, at);
-                }
-                color_mode_row(row, w * SUB, mode, print);
+    double sx = (double)c->w / (w * SUB), sy = (double)c->h / (m->h * SUB);
+    for (int j = 0; j < SUB; j++) {
+        int at = imin(c->h - 1, (int)((y * SUB + j + .5) * sy));
+        if (m->one) sample(m->one, row, w * SUB, sx, at);
+        else {
+            for (int i = 0; i < w * SUB; i++) row[i] = c->paper;
+            for (int i = 0; i < c->layer.n; i++) {
+                const Layer *l = &c->layer.v[i];
+                if (seen(l) && crosses(layer_seen(l), at / TILE)) small_layer(l, layer_seen(l), l->blend, row, over, w * SUB, sx, at);
             }
-            for (int i = 0; i < w * SUB; i++) for (int k = 0; k < 4; k++) sum[i / SUB][k] += row[i] >> 8 * k & 255;
+            color_mode_row(row, w * SUB, m->mode, m->print);
         }
-        for (int i = 0; i < w; i++) {
-            u32 v = 0;
-            for (int k = 0; k < 4; k++) v |= (sum[i][k] + SUB * SUB / 2) / (SUB * SUB) << 8 * k;
-            out[y * w + i] = v;
-        }
+        for (int i = 0; i < w * SUB; i++) for (int k = 0; k < 4; k++) sum[i / SUB][k] += row[i] >> 8 * k & 255;
+    }
+    for (int i = 0; i < w; i++) {
+        u32 v = 0;
+        for (int k = 0; k < 4; k++) v |= (sum[i][k] + SUB * SUB / 2) / (SUB * SUB) << 8 * k;
+        m->out[y * w + i] = v;
     }
     mem_free(row);
+}
+
+static void small(const Canvas *c, const Store *one, int w, int h, u32 *out, ColorMode mode, Print print)
+{
+    Small m = { c, one, w, h, out, mode, print };
+    if (one) for (int y = 0; y < h; y++) small_row(y, &m);
+    else jobs_for(h, small_row, &m);
 }
 
 static void thumb(const Canvas *c, const Store *one, u32 *out, ColorMode mode, Print print)

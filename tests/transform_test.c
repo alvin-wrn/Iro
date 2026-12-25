@@ -58,9 +58,9 @@ static void turns(void)
     p = step(p, (Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_RIGHT });
     const Canvas *c = p->canvas.v[0];
     CHECK(c->w == h && c->h == w && at(c->layer.v[0].store, h - 1, 0) == value(0, 0) && at(c->layer.v[0].store, 0, 0) == value(0, h - 1));
-    CHECK(!c->guide.v[0].vertical && c->guide.v[0].at == 100);
+    CHECK(!c->guide.v[0].angle && c->guide.v[0].y == 100);
     for (int i = 0; i < 3; i++) p = step(p, (Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_RIGHT });
-    CHECK(same(p, w, h) && p->canvas.v[0]->guide.v[0].vertical && p->canvas.v[0]->guide.v[0].at == 100);
+    CHECK(same(p, w, h) && p->canvas.v[0]->guide.v[0].angle == 90 && p->canvas.v[0]->guide.v[0].x == 100);
     static const Turn pairs[][2] = { { TURN_FLIP_H, TURN_FLIP_H }, { TURN_FLIP_V, TURN_FLIP_V }, { TURN_HALF, TURN_HALF }, { TURN_LEFT, TURN_RIGHT } };
     for (int k = 0; k < 2; k++)
         for (int i = 0; i < COUNT(pairs); i++) {

@@ -14,9 +14,9 @@
 
 const char *const relation_ids[REL_KINDS] = { "distance", "angle", "parallel", "perpendicular", "tangent" };
 
-/* With y upwards, and as wide as high. */
-typedef enum { GEO_NONE, GEO_POINT, GEO_LINE, GEO_CIRCLE } GeoKind;
-typedef struct { GeoKind kind; double x, y, angle, r; } Geo;
+/* With y upwards, and as wide as high. A curve is its first point, except for what touches it. */
+typedef enum { GEO_NONE, GEO_POINT, GEO_LINE, GEO_CIRCLE, GEO_CURVE } GeoKind;
+typedef struct { GeoKind kind; double x, y, angle, r; const Guide *g; } Geo;
 
 /* One thing that moves. */
 typedef struct {
@@ -39,7 +39,6 @@ typedef struct { const Relation *r; double side; int a, b; bool flat; } Tie;
 
 /* ---- what things are ---- */
 
-
 u32 relation_root(const Canvas *c, u32 layer)
 {
     for (int turns = 0; turns <= c->layer.n; turns++) {
@@ -55,14 +54,14 @@ u32 relation_root(const Canvas *c, u32 layer)
 
 static Geo guide_geo(const Guide *g, double aspect)
 {
-    if (g->shape == GUIDE_STRAIGHT) return (Geo){ GEO_LINE, g->vertical ? g->at * aspect : 0, g->vertical ? 0 : -g->at, g->vertical ? 90 * RAD : 0, 0 };
-    return (Geo){ g->shape == GUIDE_ARC ? GEO_CIRCLE : GEO_LINE, g->x * aspect, -g->y, g->shape == GUIDE_ARC ? 0 : g->angle * RAD, g->radius };
+    static const GeoKind kinds[GUIDE_SHAPES] = { GEO_LINE, GEO_CIRCLE, GEO_CURVE };
+    return (Geo){ kinds[g->shape], g->x * aspect, -g->y, g->shape == GUIDE_LINE ? g->angle * RAD : 0, g->radius, g };
 }
 
 static Geo end_geo(const Canvas *c, double aspect, const End *e)
 {
     if (e->kind == END_ORIGIN) return (Geo){ .kind = GEO_POINT };
-    if (e->kind == END_LAYER) return (Geo){ canvas_find_layer(c, e->id) < 0 ? GEO_NONE : GEO_POINT, e->x * aspect, -e->y, 0, 0 };
+    if (e->kind == END_LAYER) return (Geo){ canvas_find_layer(c, e->id) < 0 ? GEO_NONE : GEO_POINT, e->x * aspect, -e->y, 0, 0, NULL };
     int i = canvas_find_guide(c, e->id);
     return i < 0 ? (Geo){ 0 } : guide_geo(&c->guide.v[i], aspect);
 }
@@ -82,6 +81,50 @@ static double fold(double a)            /* the same direction, from -90 to 90 */
 }
 
 static double off_line(const Geo *l, const Geo *p) { return (p->y - l->y) * cos(l->angle) - (p->x - l->x) * sin(l->angle); }
+
+/* How far a line or a circle is from only touching the curve: a line has all of it on that side. */
+static double touch(const Geo *c, const Geo *to, double side, double aspect, double at[2])
+{
+    double co = cos(c->angle), si = sin(c->angle), x0 = c->g->x * aspect, y0 = -c->g->y;
+    if (to->kind == GEO_CIRCLE) {
+        double x = to->x - c->x, y = to->y - c->y, px, py;
+        double d = guide_closest(c->g, aspect, (x0 + co * x + si * y) / aspect, -(y0 - si * x + co * y), &px, &py);
+        x = px * aspect - x0;
+        y = -py - y0;
+        at[0] = c->x + co * x - si * y;
+        at[1] = c->y + si * x + co * y;
+        return d - to->r;
+    }
+    double best = 1e300;
+    for (int i = c->g->curve->pieces - 1; i >= 0; i--) {
+        double (*from)[2] = c->g->curve->cubic[i];
+        Cubic q;
+        double e[4], t[4] = { 0, 1 };
+        int n = 2;
+        for (int k = 0; k < 4; k++) {
+            double x = from[k][0] * aspect - x0, y = -from[k][1] - y0;
+            Geo p = { .x = c->x + co * x - si * y, .y = c->y + si * x + co * y };
+            q[k][0] = p.x;
+            q[k][1] = p.y;
+            e[k] = side * off_line(to, &p);
+        }
+        /* where it stops coming nearer */
+        double a = e[3] - 3 * e[2] + 3 * e[1] - e[0], b = 2 * (e[2] - 2 * e[1] + e[0]), f = e[1] - e[0], root = b * b - 4 * a * f;
+        if (root >= 0) {
+            double w = -(b + (b < 0 ? -sqrt(root) : sqrt(root))) / 2;
+            if (fabs(a) > 1e-12) t[n++] = w / a;
+            if (fabs(w) > 1e-12) t[n++] = f / w;
+        }
+        for (int k = 0; k < n; k++) {
+            double o[2];
+            if (!(t[k] >= 0 && t[k] <= 1)) continue;
+            cubic_at(q, t[k], o);
+            double d = side * off_line(to, &(Geo){ .x = o[0], .y = o[1] });
+            if (d < best) { best = d; at[0] = o[0]; at[1] = o[1]; }
+        }
+    }
+    return best;
+}
 
 /* From a to b, with its sign. */
 static double distance(const Relation *r, const Geo *a, const Geo *b, bool flat)
@@ -118,13 +161,20 @@ static int rows(const Relation *r, Geo a, Geo b, double side, bool flat, double 
         out[0] = fold(b.angle - a.angle) * LEVER;
         return 1;
     case REL_SQUARE: out[0] = lines ? fold(b.angle - a.angle - 90 * RAD) * LEVER : circles ? off - hypot(a.r, b.r) : off; return 1;
-    default: out[0] = off - (circles ? r->inside ? fabs(a.r - b.r) : a.r + b.r : side * (a.r + b.r)); return 1;
+    default:
+        if (a.kind == GEO_CURVE || b.kind == GEO_CURVE) { double at[2]; out[0] = touch(a.kind == GEO_CURVE ? &a : &b, a.kind == GEO_CURVE ? &b : &a, side, aspect, at); return 1; }
+        out[0] = off - (circles ? r->inside ? fabs(a.r - b.r) : a.r + b.r : side * (a.r + b.r));
+        return 1;
     }
 }
 
 static bool makes_sense(const Relation *r, Geo a, Geo b)
 {
     if (!a.kind || !b.kind || (r->a.kind == r->b.kind && r->a.id == r->b.id)) return false;
+    if (a.kind == GEO_CURVE || b.kind == GEO_CURVE) {
+        GeoKind other = a.kind == GEO_CURVE ? b.kind : a.kind;
+        return r->kind == REL_DISTANCE || (r->kind == REL_TANGENT && (other == GEO_LINE || other == GEO_CIRCLE));
+    }
     as_line(r, &a, &b);
     bool lines = a.kind == GEO_LINE && b.kind == GEO_LINE, circles = a.kind == GEO_CIRCLE && b.kind == GEO_CIRCLE;
     bool both = (a.kind == GEO_LINE && b.kind == GEO_CIRCLE) || (a.kind == GEO_CIRCLE && b.kind == GEO_LINE);
@@ -169,7 +219,13 @@ bool relation_place(const Canvas *c, double aspect, const Relation *r, double at
     Geo a = end_geo(c, aspect, &r->a), b = end_geo(c, aspect, &r->b);
     if (!makes_sense(r, a, b)) return false;
     as_line(r, &a, &b);
-    if (a.kind == GEO_LINE && b.kind == GEO_LINE && fabs(sin(b.angle - a.angle)) > 1e-6) {
+    if (r->kind == REL_TANGENT && (a.kind == GEO_CURVE || b.kind == GEO_CURVE)) {
+        Geo *q = a.kind == GEO_CURVE ? &a : &b, *to = q == &a ? &b : &a;
+        double p[2];
+        touch(q, to, to->kind == GEO_LINE && off_line(to, q) < 0 ? -1 : 1, aspect, p);
+        a.x = b.x = p[0];
+        a.y = b.y = p[1];
+    } else if (a.kind == GEO_LINE && b.kind == GEO_LINE && fabs(sin(b.angle - a.angle)) > 1e-6) {
         /* where they cross */
         double t = ((b.x - a.x) * sin(b.angle) - (b.y - a.y) * cos(b.angle)) / sin(b.angle - a.angle);
         a.x += t * cos(a.angle);
@@ -224,11 +280,12 @@ static void add_body(Knot *k, const End *e)
     if (b.kind == END_GUIDE) {
         u32 l = c->guide.v[canvas_find_guide(c, b.id)].layer;
         if (l && canvas_find_layer(c, l) >= 0) { b.kind = END_LAYER; b.id = l; }
+        else b.fixed = guide_still(&c->guide.v[canvas_find_guide(c, b.id)]);
     }
     if (b.kind == END_LAYER) {
         b.id = relation_root(c, b.id);
         const Layer *l = &c->layer.v[canvas_find_layer(c, b.id)];
-        b.fixed = l->locked || (l->live.of && l->live.axis);
+        b.fixed = layer_still(l) || (l->live.of && l->live.axis);
     }
     b.x = g.x;
     b.y = g.y;
@@ -262,12 +319,8 @@ static double ease(const Knot *k, const Body *b, int part, int turns, bool light
 {
     if (b->fixed || (b->held && !light)) return 0;
     double e = b->held ? 1e-6 : 1;
-    if (part < 2) {
-        if (b->kind != END_GUIDE) return e;
-        const Guide *g = &k->c->guide.v[canvas_find_guide(k->c, b->id)];
-        return g->shape != GUIDE_STRAIGHT || g->vertical == (part == 0) ? e : 0;
-    }
-    if (b->kind == END_GUIDE) return turns > 0 && k->c->guide.v[canvas_find_guide(k->c, b->id)].shape == GUIDE_ANGLED ? e * 1e-5 : 0;
+    if (part < 2) return e;
+    if (b->kind == END_GUIDE) return turns > 0 && k->c->guide.v[canvas_find_guide(k->c, b->id)].shape == GUIDE_LINE ? e * 1e-5 : 0;
     return turns > 1 ? e * 1e-6 : 0;
 }
 
@@ -380,7 +433,7 @@ static void write_down(Canvas *c, const Knot *k, LayerMoves *moves)
         if (b->kind == END_GUIDE) {
             Guide *g = &c->guide.v[canvas_find_guide(c, b->id)];
             guide_move(g, mv.m, k->aspect);
-            g->at = tidy(g->at); g->x = tidy(g->x); g->y = tidy(g->y); g->angle = floor(g->angle * 1e9 + .5) / 1e9;
+            g->x = tidy(g->x); g->y = tidy(g->y); g->angle = floor(g->angle * 1e9 + .5) / 1e9;
             continue;
         }
         bool *which = mem_alloc((size_t)c->layer.n);
@@ -400,8 +453,8 @@ static bool work_out(const Canvas *c, const Canvas *was, double aspect, const En
     for (int i = 0; i < c->guide.n; i++) {
         const Guide *g = &c->guide.v[i];
         int w = canvas_find_guide(was, g->id);
-        if (w < 0 || g->shape != GUIDE_ANGLED || was->guide.v[w].shape == GUIDE_ARC) continue;
-        double before = was->guide.v[w].shape == GUIDE_STRAIGHT ? was->guide.v[w].vertical ? 90 : 0 : was->guide.v[w].angle;
+        if (w < 0 || g->shape != GUIDE_LINE || was->guide.v[w].shape != GUIDE_LINE) continue;
+        double before = was->guide.v[w].angle;
         while (g->angle + k->turned[i] - before > 90) k->turned[i] -= 180;
         while (g->angle + k->turned[i] - before < -90) k->turned[i] += 180;
     }

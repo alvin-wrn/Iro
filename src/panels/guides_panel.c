@@ -1,9 +1,6 @@
-/* Guides by number, and how the magnet works. */
-#include "app/commands.h"
+/* How guides, the magnet and the grid work. Each guide is in the list of layers. */
 #include "canvas/assist.h"
 #include "canvas/guides.h"
-#include "core/str.h"
-#include "doc/edit.h"
 #include "i18n/lang.h"
 #include "panels/panel.h"
 #include "ui/widgets.h"
@@ -18,79 +15,6 @@ static void title(Rect *c, const char *key)
 
 static void flag(Rect *c, const char *key, bool *v) { toggle(ui_id(key, 0), cut_top(c, dp(20)), tr(key), v); }
 
-static void put(int i, Guide g) { edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = i, .guide = g }); }
-
-/* Two numbers side by side after a name. */
-static bool pair(Rect *c, const char *name, const char *id, int i, double *a, double *b, double lo, double hi, int decimals, const char *unit)
-{
-    Rect row = cut_top(c, dp(ROW_H));
-    cut_top(c, dp(2));
-    draw_text(cut_left(&row, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, name);
-    Rect first = b ? cut_left(&row, floorf((rect_w(row) - dp(4)) / 2)) : row;
-    bool changed = number_field(ui_id(id, i * 2), first, a, lo, hi, decimals, unit);
-    if (!b) return changed;
-    cut_left(&row, dp(4));
-    return number_field(ui_id(id, i * 2 + 1), row, b, lo, hi, decimals, unit) || changed;
-}
-
-static void one(Rect *c, const Project *p, const Guide *old, int i)
-{
-    static const char *const names[] = { "", "guide.line", "guide.arc" };
-    double k = unit_px(p->unit, p->dpi), most = CANVAS_MOST / k;
-    int d = unit_decimals(p->unit);
-    const char *unit = unit_names[p->unit];
-    Guide g = *old;
-    bool straight = g.shape == GUIDE_STRAIGHT;
-    const char *name = straight ? g.vertical ? "guides.vertical" : "guides.horizontal" : g.sweep >= 360 ? "guide.circle" : names[g.shape];
-    Rect row = cut_top(c, dp(ROW_H));
-    cut_top(c, dp(2));
-    if (small_button(ui_id("delete", i), cut_right(&row, dp(ROW_H)), "clear", tr("guides.delete"), true)) edit_do((Edit){ .kind = EDIT_GUIDE_DELETE, .a = i });
-    const Canvas *cv = project_canvas();
-    int with = g.layer ? canvas_find_layer(cv, g.layer) : -1;
-    char tip[160];
-    snprintf(tip, sizeof tip, "%s: %s", tr(with < 0 ? "guide.layer" : "guide.layer.now"), cv->layer.v[with < 0 ? cv->active : with].name);
-    if (icon_button(ui_id("layer", i), cut_right(&row, dp(ROW_H)), "anchor", tip, with >= 0)) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = i, .b = with < 0 ? (int)canvas_layer(cv)->id : 0 });
-    cut_right(&row, dp(2));
-    draw_text(cut_left(&row, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, straight ? theme.muted : theme.text, tr(name));
-    if (straight) {
-        double v = g.at / k;
-        if (number_field(ui_id("at", i), row, &v, -most, most, d, unit)) edit_do((Edit){ .kind = EDIT_GUIDE_MOVE, .a = i, .v = v * k });
-        return;
-    }
-    double v = g.shape == GUIDE_ARC ? g.radius / k : g.angle;
-    if (g.shape == GUIDE_ARC) { if (number_field(ui_id("at", i), row, &v, 1 / k, most, d, unit)) { g.radius = v * k; put(i, g); } }
-    else if (number_field(ui_id("at", i), row, &v, -360, 360, 1, "\xC2\xB0")) { g.angle = v; put(i, g); }
-    double x = g.x / k, y = g.y / k;
-    if (pair(c, "X, Y", "xy", i, &x, &y, -most, most, d, unit)) {
-        if (x != g.x / k) g.x = x * k;
-        if (y != g.y / k) g.y = y * k;
-        put(i, g);
-    }
-    if (g.shape == GUIDE_ARC && pair(c, tr("guide.from.sweep"), "sweep", i, &g.angle, &g.sweep, -360, 360, 1, "\xC2\xB0")) put(i, g);
-    cut_top(c, dp(4));
-}
-
-static void list(Rect *c, const Project *p, const Canvas *cv)
-{
-    static const char *const add[] = { "guides.add.vertical", "guides.add.horizontal", "guides.add.angled", "guides.add.circle" };
-    double w = cv->w, h = cv->h;
-    const Guide fresh[] = {
-        { .vertical = true, .at = w / 2 }, { .at = h / 2 },
-        { .shape = GUIDE_ANGLED, .x = w / 2, .y = h / 2, .angle = 45 },
-        { .shape = GUIDE_ARC, .x = w / 2, .y = h / 2, .radius = floor(fmax(4, fmin(w * p->aspect, h)) / 4), .sweep = 360 },
-    };
-    for (int i = 0; i < cv->guide.n; i++) one(c, p, &cv->guide.v[i], i);
-    cut_top(c, dp(ROW_GAP));
-    for (int i = 0; i < 4; i += 2) {
-        Rect row = cut_top(c, dp(BUTTON_H));
-        float half = floorf((rect_w(row) - dp(4)) / 2);
-        for (int k = i; k < i + 2; k++) {
-            if (button(ui_id("add", k), cut_left(&row, half), tr(add[k]), BUTTON_PLAIN, true)) { assist.guides = true; put(-1, fresh[k]); }
-            cut_left(&row, dp(4));
-        }
-        cut_top(c, dp(ROW_GAP));
-    }
-}
 /* The colours that are seen over most pictures. */
 static void colors(Rect *c)
 {
@@ -149,7 +73,10 @@ static void draw(Rect r, void *user)
     flag(&c, "view.guides", &assist.guides);
     flag(&c, "guides.lock", &assist.locked);
     cut_top(&c, dp(ROW_GAP));
-    if (project_canvas()) list(&c, project_current(), project_canvas());
+    const Canvas *cv = project_canvas();
+    if (cv && button(ui_id("add", 0), cut_top(&c, dp(BUTTON_H)), tr("guides.add"), BUTTON_PLAIN, true)) guides_add(guide_line(cv->w / 2., cv->h / 2., 90));
+    cut_top(&c, dp(ROW_GAP));
+    cut_top(&c, draw_paragraph(c, TEXT_SMALL, theme.muted, tr("guides.hint"), true));
     cut_top(&c, dp(8));
     title(&c, "magnet");
     flag(&c, "magnet.on", &assist.snap);

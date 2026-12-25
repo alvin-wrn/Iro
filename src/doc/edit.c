@@ -46,10 +46,10 @@ static void join_block(int i, void *ctx)
         for (const Store *q = s; q; q = q->under) any |= store_get(q, tx, ty) != NULL;
         bool plain = j->lower && k == j->from;          /* keeps its opacity and its mode as they are */
         const Cover *m = layer_mask(l);
-        if (!any || (!plain && (l->hidden || !l->opacity)) || (m && cover_none(m, tx, ty))) continue;
+        if (!any || (!plain && (layer_unseen(l) || !l->opacity)) || (m && cover_none(m, tx, ty))) continue;
         if (!b && !(b = block_new())) return;
         Layer own = *l;
-        if (plain) { own.hidden = false; own.opacity = 100; own.blend = BLEND_NORMAL; }
+        if (plain) { own.hidden = own.veiled = false; own.opacity = 100; own.blend = BLEND_NORMAL; }
         compose_layer(&own, tx, ty, (const int[4]){ 0, 0, TILE, TILE }, b->px);
     }
     j->out->at[i] = b;
@@ -144,12 +144,7 @@ static void resize(Canvas *c, int w, int h, int dx, int dy, double aspect)
         if (c->layer.v[i].live.of) live_carry(&c->layer.v[i].live, &a); else shift(c, &c->layer.v[i], &c->layer.v[i], dx, dy);
     }
     select_again(c, c->selected, (const double[6]){ 1, 0, dx, 0, 1, dy });
-    for (int i = 0; i < c->guide.n; i++) {
-        Guide *g = &c->guide.v[i];
-        g->at += g->vertical ? dx : dy;
-        g->x += dx;
-        g->y += dy;
-    }
+    for (int i = 0; i < c->guide.n; i++) guide_move(&c->guide.v[i], a.m, aspect);
     ties_with(c, a.m, aspect);
     surface_free(c->surface);
     c->surface = surface_new(c->tw * c->th);
@@ -176,7 +171,7 @@ static void turn_canvas(Canvas *c, Turn t, double aspect)
         carry(&c->layer.v[i], c->layer.v[i].origin, &a);
     }
     select_again(c, c->selected, a.m);
-    for (int i = 0; i < c->guide.n; i++) guide_turn(&c->guide.v[i], a.m, aspect);
+    for (int i = 0; i < c->guide.n; i++) guide_move(&c->guide.v[i], a.m, aspect);
     ties_with(c, a.m, aspect);
     surface_free(c->surface);
     c->surface = surface_new(c->tw * c->th);
@@ -216,6 +211,12 @@ static bool on_canvases(Project *p, int i, const Edit *e)
             if (l->live.of) l->live.of = n->layer.v[canvas_find_layer(old, l->live.of)].id;
         }
         for (int k = 0; k < n->guide.n; k++) if (n->guide.v[k].layer) n->guide.v[k].layer = n->layer.v[canvas_find_layer(old, n->guide.v[k].layer)].id;
+        for (int k = 0; k < n->tree.n; k++) {
+            Nested *t = &n->tree.v[k];
+            int l = canvas_find_layer(old, t->id), up = canvas_find_layer(old, t->up);
+            if (l >= 0) t->id = n->layer.v[l].id;
+            if (up >= 0) t->up = n->layer.v[up].id;
+        }
         for (int k = 0; k < n->relation.n; k++) for (int q = 0; q < 2; q++) {
             End *end = q ? &n->relation.v[k].b : &n->relation.v[k].a;
             if (end->kind == END_LAYER) end->id = n->layer.v[canvas_find_layer(old, end->id)].id;
@@ -463,7 +464,10 @@ static void rewind_to(Canvas *c, const Canvas *from)
     if (!from) return;
     for (int i = 0; i < c->guide.n; i++) {
         int k = canvas_find_guide(from, c->guide.v[i].id);
-        if (k >= 0) c->guide.v[i] = from->guide.v[k];
+        if (k < 0) continue;
+        guide_hold(&from->guide.v[k]);
+        guide_leave(&c->guide.v[i]);
+        c->guide.v[i] = from->guide.v[k];
     }
     for (int i = 0; i < c->relation.n; i++) for (int k = 0; k < from->relation.n; k++)
         if (from->relation.v[k].id == c->relation.v[i].id) c->relation.v[i] = from->relation.v[k];
@@ -630,7 +634,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     if (was->live.of && was->live.axis && moves) { *refused = "live.on.guide"; return false; }
     if (was->live.of && e->kind == EDIT_LAYER_FOLLOW && e->a) { *refused = "live.goes"; return false; }
     if (was->follow && moves) { *refused = "layer.follows"; return false; }
-    if (touches && (was->locked || (e->kind == EDIT_LAYER_MERGE && k > 0 && old->layer.v[k - 1].locked))) { *refused = "layer.is.locked"; return false; }
+    if (touches && (layer_still(was) || (e->kind == EDIT_LAYER_MERGE && k > 0 && layer_still(&old->layer.v[k - 1])))) { *refused = "layer.is.locked"; return false; }
     /* first what would change nothing */
     switch (e->kind) {
     case EDIT_LAYER_DELETE: case EDIT_LAYER_FLATTEN: if (old->layer.n < 2) return false; break;
@@ -698,13 +702,8 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_CHOOSE: c->active = k; break;
     case EDIT_LAYER_NAME: str_copy(l->name, sizeof l->name, e->text); break;
     case EDIT_LAYER_ORDER: {
-        Layer m = *l;
         int to = iclamp(e->a, 0, c->layer.n - 1);
-        u32 active = canvas_layer(c)->id;
-        vec_remove(&c->layer, k);
-        vec_insert(&c->layer, to, m);
-        c->active = canvas_find_layer(c, active);
-        break;
+        return nest_beside(c, l->id, c->layer.v[to].id, to > k);
     }
     case EDIT_LAYER_OPACITY: l->opacity = iclamp(e->a, 0, 100); break;
     case EDIT_LAYER_BLEND: l->blend = (Blend)e->a; break;
@@ -813,10 +812,11 @@ static bool on_guides(Project *p, int i, const Edit *e, const Project *base, con
     int b = base ? project_find(base, old->id) : -1;
     const Canvas *from = b < 0 ? NULL : base->canvas.v[b];
     if (e->kind == EDIT_GUIDE_ADD || (e->kind == EDIT_GUIDE_PUT && e->a < 0)) {
-        Guide g = e->kind == EDIT_GUIDE_PUT ? e->guide : (Guide){ .vertical = e->b != 0, .at = e->v };
+        Guide g = e->kind == EDIT_GUIDE_PUT ? e->guide : guide_line(e->b ? e->v : old->w / 2., e->b ? old->h / 2. : e->v, e->b ? 90 : 0);
         if (!guide_tidy(&g)) return false;
-        g.id = doc_new_id();
-        g.layer = 0;
+        if (!g.id || canvas_find_guide(old, g.id) >= 0) g.id = doc_new_id();
+        if (canvas_find_layer(old, g.layer) < 0) g.layer = 0;
+        guide_hold(&g);
         Canvas *c = project_edit(p, i);
         vec_push(&c->guide, g);
         return true;
@@ -840,12 +840,15 @@ static bool on_guides(Project *p, int i, const Edit *e, const Project *base, con
         canvas_remove_guide(c, e->a);
         return true;
     }
-    if (e->kind == EDIT_GUIDE_MOVE) g.at = e->v; else g = e->guide;
+    if (e->kind == EDIT_GUIDE_MOVE) { double at; char axis = guide_axis(&g, &at); if (!axis) return false; *(axis == 'x' ? &g.x : &g.y) = e->v; }
+    else g = e->guide;
     g.id = old->guide.v[e->a].id;
     g.layer = old->guide.v[e->a].layer;
     if (!guide_tidy(&g) || guide_same(&g, &old->guide.v[e->a])) return false;
     Canvas *c = project_edit(p, i);
     rewind_to(c, from);
+    guide_hold(&g);
+    guide_leave(&c->guide.v[e->a]);
     c->guide.v[e->a] = g;
     return settle(p, c, old, (End){ .kind = END_GUIDE, .id = g.id }, 0, NULL, refused);
 }
@@ -894,10 +897,78 @@ static bool on_relations(Project *p, int i, const Edit *e, const char **refused)
     r->value = fabs(r->value);
     return true;
 }
+/* ---- how they are arranged ---- */
+
+static void delete_node(Canvas *c, u32 id)
+{
+    int l = canvas_find_layer(c, id), g = canvas_find_guide(c, id), k = canvas_find_group(c, id);
+    if (l >= 0) canvas_remove_layer(c, l);
+    if (g >= 0) canvas_remove_guide(c, g);
+    if (k >= 0) vec_remove(&c->group, k);
+}
+
+static bool on_tree(Project *p, int i, const Edit *e, const char **refused)
+{
+    const Canvas *old = p->canvas.v[i];
+    const u32 *id = e->ids ? e->ids : &e->node;
+    int n = e->ids ? e->nids : e->node != 0;
+    for (int k = 0; k < n; k++) if (nest_find(old, id[k]) < 0) return false;
+    if (e->kind == EDIT_GROUP_ADD) return nest_group(project_edit(p, i), doc_new_id(), e->text, id, n);
+    if (!n) return false;
+    if (e->kind == EDIT_NODE_MOVE) {
+        /* already there */
+        int t = nest_find(old, id[0]), end = nest_end(old, t);
+        bool last = end == old->tree.n || old->tree.v[end].up != e->up;
+        if (n == 1 && old->tree.v[t].up == e->up && (e->before == id[0] || (e->before ? !last && old->tree.v[end].id == e->before : last))) return false;
+        return nest_move(project_edit(p, i), id, n, e->up, e->before);
+    }
+    if (e->kind == EDIT_NODE_DELETE) {
+        /* with a group goes what is in it; a guide that goes with a layer stays when only the layer goes */
+        u8 *goes = mem_alloc((size_t)old->tree.n);
+        for (int k = 0; k < n; k++) {
+            int t = nest_find(old, id[k]), end = old->tree.v[t].kind == NEST_GROUP ? nest_end(old, t) : t + 1;
+            memset(goes + t, 1, (size_t)(end - t));
+        }
+        int layers = 0;
+        bool still = false;
+        for (int t = 0; t < old->tree.n; t++) if (goes[t] && old->tree.v[t].kind == NEST_LAYER) { layers++; still |= layer_still(&old->layer.v[canvas_find_layer(old, old->tree.v[t].id)]); }
+        if (still || layers == old->layer.n) *refused = still ? "layer.is.locked" : "layer.last";
+        else {
+            Canvas *c = project_edit(p, i);
+            for (int t = 0; t < old->tree.n; t++) if (goes[t]) delete_node(c, old->tree.v[t].id);
+        }
+        mem_free(goes);
+        return !*refused;
+    }
+    if (e->kind == EDIT_GROUP_BREAK || e->kind == EDIT_GROUP_FOLD) {
+        int k = canvas_find_group(old, id[0]);
+        if (k < 0 || (e->kind == EDIT_GROUP_FOLD && old->group.v[k].folded == !!e->a)) return false;
+        Canvas *c = project_edit(p, i);
+        if (e->kind == EDIT_GROUP_BREAK) nest_ungroup(c, id[0]); else c->group.v[k].folded = e->a != 0;
+        return true;
+    }
+    Canvas *c = project_edit(p, i);
+    bool changed = false;
+    for (int t = 0; t < n; t++) {
+        int l = canvas_find_layer(c, id[t]), g = canvas_find_guide(c, id[t]), k = canvas_find_group(c, id[t]);
+        if (e->kind == EDIT_NODE_NAME) {
+            if (g < 0 && !e->text[0]) return false;
+            char *name = l >= 0 ? c->layer.v[l].name : g >= 0 ? c->guide.v[g].name : c->group.v[k].name;
+            str_copy(name, l >= 0 ? sizeof c->layer.v[l].name : g >= 0 ? sizeof c->guide.v[g].name : sizeof c->group.v[k].name, e->text);
+            return true;
+        }
+        bool hide = e->kind == EDIT_NODE_HIDDEN, to = e->a != 0;
+        bool *flag = l >= 0 ? hide ? &c->layer.v[l].hidden : &c->layer.v[l].locked : g >= 0 ? hide ? &c->guide.v[g].hidden : &c->guide.v[g].locked : hide ? &c->group.v[k].hidden : &c->group.v[k].locked;
+        changed |= *flag != to;
+        *flag = to;
+    }
+    return changed;
+}
+
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused)
 {
     int i = e->canvas ? project_find(now, e->canvas) : now->active;
-    *undoable = e->kind != EDIT_CANVAS_CHOOSE && e->kind != EDIT_LAYER_CHOOSE && e->kind != EDIT_LAYER_ON_MASK;
+    *undoable = e->kind != EDIT_CANVAS_CHOOSE && e->kind != EDIT_LAYER_CHOOSE && e->kind != EDIT_LAYER_ON_MASK && e->kind != EDIT_GROUP_FOLD;
     if (i < 0) return NULL;
     Project *p = project_copy(now);
     bool changed;
@@ -928,11 +999,13 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
     else if (e->kind == EDIT_LAYER_TWIN) changed = on_twin(p, i, e);
     else if (e->kind < EDIT_GUIDE_ADD) changed = on_layers(p, i, e, base, refused);
     else if (e->kind < EDIT_RELATION_ADD) changed = on_guides(p, i, e, base, refused);
-    else changed = on_relations(p, i, e, refused);
-    if (changed && e->kind >= EDIT_CANVAS_ADD && e->kind < EDIT_GUIDE_ADD) leave_resources(p);
+    else if (e->kind < EDIT_NODE_MOVE) changed = on_relations(p, i, e, refused);
+    else changed = on_tree(p, i, e, refused);
+    if (changed && e->kind >= EDIT_CANVAS_ADD && (e->kind < EDIT_GUIDE_ADD || e->kind == EDIT_NODE_DELETE)) leave_resources(p);
     for (int k = 0; changed && k < p->canvas.n; k++) {
         int o = project_find(now, p->canvas.v[k]->id);
         if (o >= 0 && now->canvas.v[o] == p->canvas.v[k]) continue;
+        nest_arrange(p->canvas.v[k]);
         live_place(p->canvas.v[k], p->aspect);
         canvas_dress(p->canvas.v[k]);
     }
@@ -947,6 +1020,8 @@ void edit_free(Edit *e)
     origin_free(e->origin);
     store_free(e->store);
     effects_free(e->fx);
+    guide_leave(&e->guide);
+    mem_free(e->ids);
     if (e->select) vec_free(&e->select->pt);
     mem_free(e->select);
     mem_free(e);
