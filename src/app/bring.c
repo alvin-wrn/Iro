@@ -192,7 +192,7 @@ static void copy_job(Project *p, void *user)
     int b[4];
     if (c) {
         const Layer *l = canvas_layer(c);
-        Store *s = store_ref(layer_seen(l));
+        Store *s = store_flat(layer_seen(l));
         const Cover *only[2] = { layer_mask(l), c->selected };
         for (int i = 0; i < 2; i++) if (only[i]) { Store *n = part_take(s, only[i], false); store_free(s); s = n; }
         if (store_bounds(s, b)) {

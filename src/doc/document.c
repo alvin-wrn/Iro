@@ -54,6 +54,8 @@ Store *store_copy(const Store *s)
 {
     Store *n = store_new(s->x0, s->y0, s->w, s->h);
     for (int i = 0; i < s->w * s->h; i++) n->at[i] = block_ref(s->at[i]);
+    if (s->under) n->under = store_copy(s->under);
+    n->how = s->how;
     return n;
 }
 
@@ -62,6 +64,7 @@ Store *store_ref(Store *s) { InterlockedIncrement(&s->refs); return s; }
 void store_free(Store *s)
 {
     if (!s || InterlockedDecrement(&s->refs)) return;
+    store_free(s->under);
     for (int i = 0; i < s->w * s->h; i++) block_free(s->at[i]);
     mem_free(s->at);
     mem_free(s);
@@ -69,7 +72,7 @@ void store_free(Store *s)
 
 u64 store_bytes(const Store *s)
 {
-    u64 n = 0;
+    u64 n = s->under ? store_bytes(s->under) : 0;
     for (int i = 0; i < s->w * s->h; i++) n += s->at[i] ? sizeof(Block) : 0;
     return n;
 }
@@ -92,6 +95,8 @@ Store *store_shift(const Store *s, int dx, int dy, int tw, int th)
         x1 = imax(tw, ux1 + qx + (rx != 0)); y1 = imax(th, uy1 + qy + (ry != 0));
     }
     Store *n = store_new(x0, y0, x1 - x0, y1 - y0);
+    if (s->under) n->under = store_shift(s->under, dx, dy, tw, th);
+    n->how = s->how;
     for (int y = 0; y < s->h; y++)
         for (int x = 0; x < s->w; x++) {
             Block *b = s->at[y * s->w + x];
@@ -131,8 +136,25 @@ bool store_bounds(const Store *s, int box[4])
                 y0 = imin(y0, oy + y); y1 = imax(y1, oy + y + 1);
             }
         }
+    int more[4];
+    if (s->under && store_bounds(s->under, more)) { x0 = imin(x0, more[0]); y0 = imin(y0, more[1]); x1 = imax(x1, more[2]); y1 = imax(y1, more[3]); }
     box[0] = x0; box[1] = y0; box[2] = x1; box[3] = y1;
     return x1 > x0;
+}
+
+Store *store_flat(const Store *s)
+{
+    if (!s->under) return store_copy(s);
+    Store *low = store_flat(s->under);
+    int x0 = imin(s->x0, low->x0), y0 = imin(s->y0, low->y0), x1 = imax(s->x0 + s->w, low->x0 + low->w), y1 = imax(s->y0 + s->h, low->y0 + low->h);
+    Store *n = store_new(x0, y0, x1 - x0, y1 - y0);
+    for (int y = y0; y < y1; y++) for (int x = x0; x < x1; x++) {
+        Block *a = store_get(s, x, y), *b = store_get(low, x, y), **o = &n->at[store_index(n, x, y)];
+        if (!a || !b) { *o = block_ref(a ? a : b); continue; }
+        if ((*o = block_copy(b)) != NULL) blend_row((*o)->px, a->px, TILE * TILE, BLEND_NORMAL, 255);
+    }
+    store_free(low);
+    return n;
 }
 
 Surface *surface_new(int n)

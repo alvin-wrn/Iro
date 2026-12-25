@@ -37,11 +37,15 @@ void block_free(Block *b);
 
 /* The pixels of a layer: a grid of blocks, NULL where nothing is painted. It
    always covers the canvas, and more when the layer was moved out of it. */
-typedef struct {
+typedef struct Store {
     volatile LONG refs;
     int x0, y0, w, h;                   /* in tiles, from the corner of the canvas */
     Block **at;
     Thumb thumb;
+    /* Only in what the effects make: what goes under it and joins with what is there in its
+       own way, as light does. It has another under it when there are more. */
+    struct Store *under;
+    Blend how;
 } Store;
 Store *store_new(int x0, int y0, int w, int h);
 Store *store_copy(const Store *s);      /* shares the blocks */
@@ -61,6 +65,7 @@ static inline Block *store_get(const Store *s, int tx, int ty)
 u64 store_bytes(const Store *s);
 /* The same picture somewhere else, over a canvas of tw by th tiles. */
 Store *store_shift(const Store *s, int dx, int dy, int tw, int th);
+Store *store_flat(const Store *s);      /* a copy with what goes under it already in it */
 /* The part with something in it, in pixels of the canvas. False when it is empty. */
 bool store_bounds(const Store *s, int box[4]);
 

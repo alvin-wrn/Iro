@@ -4,6 +4,8 @@
 
 #include "doc/document.h"
 
+/* One layer over what there is in that box of a tile. */
+void compose_layer(const Layer *l, int tx, int ty, const int box[4], u32 *out);
 bool compose_empty(const Canvas *c, int tx, int ty);    /* nothing but paper there */
 /* The box {x0, y0, x1, y1} of a tile, written at the same place of a buffer the
    size of a tile. The pixels come out premultiplied and as the mode shows them. */

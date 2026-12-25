@@ -1,3 +1,4 @@
+#include "doc/compose.h"
 #include "doc/edit.h"
 #include "core/str.h"
 #include "doc/blend.h"
@@ -39,18 +40,16 @@ static void join_block(int i, void *ctx)
     Block *b = NULL;
     for (int k = j->from; k <= j->to; k++) {
         const Layer *l = &j->c->layer.v[k];
-        Block *s = store_get(layer_seen(l), tx, ty);
+        const Store *s = layer_seen(l);
+        bool any = false;
+        for (const Store *q = s; q; q = q->under) any |= store_get(q, tx, ty) != NULL;
         bool plain = j->lower && k == j->from;          /* keeps its opacity and its mode as they are */
         const Cover *m = layer_mask(l);
-        if (!s || (!plain && (l->hidden || !l->opacity)) || (m && cover_none(m, tx, ty))) continue;
-        if (plain) { if ((b = block_copy(s)) != NULL && m) cover_row(b->px, b->px, cover_tile(m, tx, ty), TILE * TILE); continue; }
+        if (!any || (!plain && (l->hidden || !l->opacity)) || (m && cover_none(m, tx, ty))) continue;
         if (!b && !(b = block_new())) return;
-        u32 room[TILE];
-        for (int y = 0; y < TILE; y++) {
-            const u32 *px = s->px + y * TILE;
-            if (m) { cover_row(room, px, cover_tile(m, tx, ty) + y * TILE, TILE); px = room; }
-            blend_row(b->px + y * TILE, px, TILE, l->blend, (u32)(l->opacity * 255 + 50) / 100);
-        }
+        Layer own = *l;
+        if (plain) { own.hidden = false; own.opacity = 100; own.blend = BLEND_NORMAL; }
+        compose_layer(&own, tx, ty, (const int[4]){ 0, 0, TILE, TILE }, b->px);
     }
     j->out->at[i] = b;
 }
@@ -534,7 +533,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_EFFECTS: put_effects(l, effects_ref(e->fx)); break;
     case EDIT_LAYER_BAKE:
         layer_dress(c, l);
-        if (l->shown) { put_store(l, store_copy(l->shown)); put_origin(l, NULL); }
+        if (l->shown) { put_store(l, store_flat(l->shown)); put_origin(l, NULL); }
         put_effects(l, NULL);
         break;
     case EDIT_LAYER_WHITE: put_effects(l, white_effects(c, l, e->a, e->b, e->c)); break;

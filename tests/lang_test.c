@@ -1,6 +1,7 @@
 /* The texts: each language has all of them, and all can be found. */
 #include "core/json.h"
 #include "doc/blend.h"
+#include "doc/halo.h"
 #include "doc/effects.h"
 #include "i18n/lang.h"
 #include "platform/fs.h"
@@ -44,6 +45,8 @@ int main(void)
             }
         }
         for (int b = 0; b < BLEND_COUNT; b++) { snprintf(key, sizeof key, "blend.%s", blend_ids[b]); CHECK(known(key)); }
+        for (int b = 0; b < EVEN_COUNT; b++) { snprintf(key, sizeof key, "halo.even.%s", even_ids[b]); CHECK(known(key)); }
+        for (int b = 0; b < HALO_PRESETS; b++) { snprintf(key, sizeof key, "halo.%s", halo_preset_ids[b]); CHECK(known(key)); }
         json_free(&own);
         mem_free(s);
     }

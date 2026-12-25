@@ -138,7 +138,7 @@ static void letters(void)
     stroke(200, 900, 250, 16, .7f, true);
     CHECK(top()->origin->touches == 9 && remade() <= 3);
     Effects *e = effects_new(NULL);
-    e->v[e->n++] = fx_usual(FX_GLOW);
+    e->v[e->n++] = fx_usual(FX_HALO);
     edit_do((Edit){ .kind = EDIT_LAYER_EFFECTS, .fx = e });
     stroke(200, 300, 330, 30, 1, false);
     Store *s = fx_render(top()->store, top()->fx, now()->tw, now()->th);

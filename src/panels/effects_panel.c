@@ -2,6 +2,7 @@
 #include "core/str.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
+#include "panels/halo_editor.h"
 #include "panels/panel.h"
 #include "tools/color.h"
 #include "tools/tool.h"
@@ -50,26 +51,6 @@ static void adding(Rect r)
     menu_open(m, FX_KINDS, r);
 }
 
-/* Each one takes the colour in use when it is clicked. */
-static bool colors(Rect *c, Fx *f, int i)
-{
-    bool changed = false;
-    int n = fx_info[f->kind].colors;
-    if (!n) return false;
-    Rect r = cut_top(c, dp(ROW_H));
-    cut_top(c, dp(ROW_GAP));
-    draw_text(cut_left(&r, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, tr("panel.color"));
-    for (int k = 0; k < n; k++) {
-        Rect b = rect_inset(cut_left(&r, dp(34)), dp(2));
-        Act a = ui_act(ui_id("fxcolor", i * 2 + k), b);
-        if (a.hot) { draw_rect(rect_inset(b, -dp(2)), dp(4), theme.hover); ui_tip(ui_id("fxcolor", i * 2 + k), b, tr("fx.color.hint")); }
-        draw_rect(b, dp(3), f->color[k]);
-        if (a.clicked && f->color[k] != color_rgb()) { f->color[k] = color_rgb(); changed = true; }
-        cut_left(&r, dp(4));
-    }
-    return changed;
-}
-
 static void one(Rect *c, int i)
 {
     Fx *f = &list.now.v[i];
@@ -94,7 +75,11 @@ static void one(Rect *c, int i)
     snprintf(key, sizeof key, "fx.%s", info->id);
     draw_text(r, ALIGN_LEFT, FONT_STRONG, TEXT_SMALL, f->off ? theme.muted : theme.text, tr(key));
     bool moved = false, set = false;
-    for (int k = 0; k < info->values; k++) {
+    if (f->kind == FX_HALO) {
+        bool dragged = false;
+        if (halo_editor(c, f, i, list.layer, &dragged)) { moved = dragged; set = !dragged; }
+    }
+    else for (int k = 0; k < info->values; k++) {
         const FxValue *v = &info->value[k];
         int id = i * FX_VALUES + k;
         snprintf(key, sizeof key, "fx.%s.%s", info->id, v->id);
@@ -107,7 +92,6 @@ static void one(Rect *c, int i)
         if (slider(ui_id("fxvalue", id), cut_top(c, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit)) { f->v[k] = (float)d; moved = true; }
         cut_top(c, dp(ROW_GAP));
     }
-    set |= colors(c, f, i);
     if (f->kind == FX_COLOR) {
         Rect row = cut_top(c, dp(BUTTON_H));
         float half = floorf((rect_w(row) - dp(4)) / 2);

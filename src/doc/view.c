@@ -23,7 +23,7 @@ void view_area(const Canvas *c, const int b[4])
 static void mark_layer(const Canvas *c, const Layer *l)
 {
     if (l->hidden || !l->opacity) return;
-    for (int y = 0; y < c->th; y++) for (int x = 0; x < c->tw; x++) if (store_get(layer_seen(l), x, y)) mark_tile(c, x, y);
+    for (int y = 0; y < c->th; y++) for (int x = 0; x < c->tw; x++) for (const Store *s = layer_seen(l); s; s = s->under) if (store_get(s, x, y)) { mark_tile(c, x, y); break; }
 }
 
 static bool looks_same(const Layer *a, const Layer *b)

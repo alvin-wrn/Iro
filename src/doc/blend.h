@@ -21,4 +21,7 @@ int blend_group(Blend b);               /* those of a kind go together in the me
 /* Premultiplied BGRA; opacity from 0 to 255. */
 void blend_row(u32 *under, const u32 *over, int n, Blend b, u32 opacity);
 
+/* One colour over another, BGR from 0 to 1 and not premultiplied. */
+void blend_one(Blend m, const float under[3], const float over[3], float out[3]);
+
 #endif

@@ -77,6 +77,12 @@ static void three(Blend m, const float b[3], const float s[3], float o[3])
     set_lum(o, lum(m == BLEND_LUMINOSITY ? s : b));
 }
 
+void blend_one(Blend m, const float b[3], const float s[3], float o[3])
+{
+    if (m >= BLEND_HUE) three(m, b, s, o);
+    else for (int k = 0; k < 3; k++) o[k] = one(m, b[k], s[k]);
+}
+
 static void mixed(u32 *d, const u32 *src, int n, Blend m, u32 opacity)
 {
     for (int i = 0; i < n; i++) {
@@ -91,8 +97,7 @@ static void mixed(u32 *d, const u32 *src, int n, Blend m, u32 opacity)
             cs[k] = (float)(s >> 8 * k & 255) / (float)sa;
             cb[k] = (float)(b >> 8 * k & 255) / (float)ba;
         }
-        if (m >= BLEND_HUE) three(m, cb, cs, o);
-        else for (int k = 0; k < 3; k++) o[k] = one(m, cb[k], cs[k]);
+        blend_one(m, cb, cs, o);
         float a = as + ab - as * ab;
         u32 out = (u32)(a * 255 + .5f) << 24;
         for (int k = 0; k < 3; k++) {

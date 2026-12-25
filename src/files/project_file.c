@@ -4,6 +4,7 @@
 #include "core/json.h"
 #include "doc/compose.h"
 #include "doc/dress.h"
+#include "files/effects_json.h"
 #include "files/resources.h"
 #include "files/zip.h"
 #include "jobs/jobs.h"
@@ -146,24 +147,6 @@ static void index_origin(JsonOut *w, const Origin *o)
     jw_end(w, '}');
 }
 
-/* What is as usual is not written. */
-static void index_effects(JsonOut *w, const Effects *e)
-{
-    static const char *const colors[2] = { "color", "color2" };
-    jw_begin(w, "effects", '[');
-    for (int i = 0; i < e->n; i++) {
-        const Fx *f = &e->v[i];
-        const FxInfo *info = &fx_info[f->kind];
-        jw_begin(w, NULL, '{');
-        jw_str(w, "kind", info->id);
-        if (f->off) jw_bool(w, "off", true);
-        for (int k = 0; k < info->values; k++) if (f->v[k] != info->value[k].usual) jw_num(w, info->value[k].id, f->v[k]);
-        for (int k = 0; k < info->colors; k++) hex(w, colors[k], f->color[k]);
-        jw_end(w, '}');
-    }
-    jw_end(w, ']');
-}
-
 /* A byte for each tile, 0, 1 for all 255, or 2; and then those that are 2. */
 static void index_mask(Out *o, JsonOut *w, const Layer *l)
 {
@@ -239,7 +222,7 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         jw_num(w, "firstBlock", *first);
         jw_num(w, "blocks", counts[i]);
         if (l->origin) index_origin(w, l->origin);
-        if (l->fx && l->fx->n) index_effects(w, l->fx);
+        if (l->fx && l->fx->n) effects_write(w, l->fx);
         if (l->mask) index_mask(o, w, l);
         if (l->follow) jw_num(w, "follows", canvas_find_layer(c, l->follow));
         if (l->twins) jw_num(w, "sameText", l->twins);
@@ -436,28 +419,6 @@ static Origin *read_origin(const Json *j)
     return read_touches(json_get(j, "retouches"), origin_new(&o, json_str(j, "text", "")));
 }
 
-/* Those of a kind that is not known are left out. */
-static Effects *read_effects(const Json *j)
-{
-    static const char *const colors[2] = { "color", "color2" };
-    if (!j || j->type != JSON_ARR) return NULL;
-    Effects *e = effects_new(NULL);
-    json_each(m, j) {
-        int kind = 0;
-        while (kind < FX_KINDS && strcmp(fx_info[kind].id, json_str(m, "kind", ""))) kind++;
-        if (kind == FX_KINDS || e->n == FX_MOST) continue;
-        Fx f = fx_usual((FxKind)kind);
-        f.off = json_bool(m, "off", false);
-        for (int k = 0; k < fx_info[kind].values; k++) f.v[k] = (float)json_num(m, fx_info[kind].value[k].id, f.v[k]);
-        for (int k = 0; k < fx_info[kind].colors; k++) { u32 c; if (parse_hex_color(json_str(m, colors[k], ""), &c)) f.color[k] = c; }
-        fx_tidy(&f);
-        e->v[e->n++] = f;
-    }
-    if (e->n) return e;
-    effects_free(e);
-    return NULL;
-}
-
 /* False when it is broken. */
 static bool read_mask(const Json *j, const FsMap *m, const Canvas *c, Layer *l)
 {
@@ -526,7 +487,7 @@ static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, L
     }
     a.store = store_new(x0, y0, x1 - x0, y1 - y0);
     a.origin = read_origin(json_get(j, "origin"));
-    a.fx = read_effects(json_get(j, "effects"));
+    a.fx = effects_read(json_get(j, "effects"));
     a.follow = (u32)number(j, "follows", -1, 1 << 30, -1) + 1;      /* its place, until all are read */
     a.twins = a.origin && a.origin->kind == ORIGIN_TEXT ? (u32)number(j, "sameText", 0, INT_MAX, 0) : 0;
     bool whole = read_mask(json_get(j, "mask"), l->m, c, &a);

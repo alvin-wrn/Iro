@@ -6,25 +6,33 @@
 
 #include "core/base.h"
 
-typedef enum { FX_BLUR, FX_SHADOW, FX_GLOW, FX_OUTLINE, FX_COLOR, FX_LEVELS, FX_KINDS } FxKind;
+typedef enum { FX_BLUR, FX_HALO, FX_COLOR, FX_LEVELS, FX_KINDS } FxKind;
 enum { BLUR_RADIUS };
-enum { SHADOW_DISTANCE, SHADOW_ANGLE, SHADOW_BLUR, SHADOW_GROW, SHADOW_OPACITY };
-/* fade: how much of it is lost from one end to the other, along the angle; along: its
-   two colours follow that angle too, instead of going from the edge out */
-enum { GLOW_SIZE, GLOW_GROW, GLOW_OPACITY, GLOW_ANGLE, GLOW_FADE, GLOW_ALONG, GLOW_INSIDE };
-enum { OUTLINE_WIDTH, OUTLINE_OPACITY, OUTLINE_INSIDE };
+/* How far it goes to each side; where it falls; how it joins with what is under the layer
+   (a Blend); its symmetry; over the edge from inside; and whether each piece of the layer
+   that touches no other has its own. The rest is in its points. */
+enum { HALO_RIGHT, HALO_UP, HALO_LEFT, HALO_DOWN, HALO_X, HALO_Y, HALO_BLEND, HALO_SYMMETRY, HALO_INSIDE, HALO_ISLANDS };
 enum { COLOR_WARMTH, COLOR_TINT, COLOR_EXPOSURE, COLOR_CONTRAST, COLOR_SATURATION };
 /* what was black, middle (its gamma) and white, and what black and white become; of 255 */
 enum { LEVELS_BLACK, LEVELS_MIDDLE, LEVELS_WHITE, LEVELS_DARKEST, LEVELS_LIGHTEST };
-#define FX_VALUES 7
+#define FX_VALUES 10
 #define FX_MOST 16                      /* in a layer */
+
+/* The plane of a halo: its middle is the edge of the layer, and at 1 it is as far as it
+   goes to that side. y goes up. */
+typedef struct { float x, y; u32 color; } HaloPoint;            /* 0xAARRGGBB, not premultiplied */
+#define HALO_POINTS 32
+/* All: a point is a ring. Both: what is at the right and above is also at the other sides.
+   Those that repeat others are not in the list. */
+typedef enum { EVEN_ALL, EVEN_BOTH, EVEN_SIDES, EVEN_UPDOWN, EVEN_NONE, EVEN_COUNT } Even;
+extern const char *const even_ids[EVEN_COUNT];                  /* in files; also "halo.even.<id>" in the texts */
 
 /* What each value is, for files, for the panel and to keep it in its place. */
 typedef struct { const char *id; float lo, hi, usual, curve; const char *unit; } FxValue;      /* lo == hi: a yes or no */
-typedef struct { const char *id; int values, colors; FxValue value[FX_VALUES]; u32 color[2]; } FxInfo;
+typedef struct { const char *id; int values; FxValue value[FX_VALUES]; } FxInfo;
 extern const FxInfo fx_info[FX_KINDS];  /* the texts are "fx.<id>" and "fx.<id>.<value>" */
 
-typedef struct { FxKind kind; bool off; float v[FX_VALUES]; u32 color[2]; } Fx;       /* 0xFFRRGGBB */
+typedef struct { FxKind kind; bool off; float v[FX_VALUES]; int points; HaloPoint point[HALO_POINTS]; } Fx;
 typedef struct { volatile long refs; int n; Fx v[FX_MOST]; } Effects;
 
 Fx fx_usual(FxKind kind);
