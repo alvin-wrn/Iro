@@ -910,5 +910,10 @@
   "nib.relief.empty": "Dibuja antes una silueta.",
   "nib.relief.hint": "Arrastra un punto hacia arriba o abajo para cambiar su opacidad. Pulsa en la superficie para añadir otro; el botón derecho lo quita y la rueda pulsada gira la vista.",
   "nib.hint": "Pulsa o arrastra para dibujar la silueta; sobre lo dibujado, o con el botón derecho, borra. El círculo es el tamaño: del centro al punto más alejado.",
-  "tool.move.hint": "Arrastra para mover la capa; también las guías. Mayús la mantiene recta y Alt suelta el imán. Los tiradores del marco la escalan y la giran: Mayús deja libre la proporción, Alt escala desde el centro y Ctrl deforma desde una esquina o sesga desde un lado. El marco solo se ve con el ratón sobre el lienzo; con otra herramienta, al elegir una capa en la lista."
+  "tool.move.hint": "Arrastra para mover la capa; también las guías. Mayús la mantiene recta y Alt suelta el imán. Los tiradores del marco la escalan y la giran: Mayús deja libre la proporción, Alt escala desde el centro y Ctrl deforma desde una esquina o sesga desde un lado. El marco solo se ve con el ratón sobre el lienzo; con otra herramienta, al elegir una capa en la lista.",
+  "tools.choose": "Elegir y mover",
+  "tools.image": "Imagen",
+  "tools.guides": "Guías",
+  "tools.view": "Ver y medir color",
+  "tools.guides.hint": "Herramienta de guías: ayuda a colocar y no sale en la imagen."
 }

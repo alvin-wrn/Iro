@@ -115,5 +115,5 @@ static float options(Rect r, void *user)
 
 void tool_relate_register(void)
 {
-    tool_add(&(Tool){ .id = "relate", .name = "tool.relate", .icon = "dimension", .key = 'D', .cursor = CURSOR_CROSS, .down = down, .over = over, .leave = leave, .options = options });
+    tool_add(&(Tool){ .id = "relate", .family = TOOLS_GUIDES, .name = "tool.relate", .icon = "dimension", .key = 'D', .cursor = CURSOR_CROSS, .down = down, .over = over, .leave = leave, .options = options });
 }

@@ -20,7 +20,7 @@ bool length_field(u32 id, Rect r, const Project *p, double *px, double whole, do
     double before = *px, to;
     field_drag(id, r, px, lo, hi, assist.percent ? whole / 1000 : field_step(unit_decimals(p->unit)) * unit_px(p->unit, p->dpi));
     length_text(p, *px, whole, s, sizeof s);
-    if (ui_over(r) && in.wheel != 0 && ui_focus() != id) {
+    if (ui_over(r) && in.wheel != 0 && in.ctrl && ui_focus() != id) {
         *px = fmin(hi, fmax(lo, *px + in.wheel * (in.shift ? 10 : 1) * (assist.percent ? whole / 100 : unit_px(p->unit, p->dpi))));
         in.wheel = 0;
     }

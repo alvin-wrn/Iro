@@ -1,13 +1,23 @@
 #include "tools/tool.h"
 
+const char *const tool_families[TOOL_FAMILIES] = { "tools.image", "tools.choose", "tools.guides", "tools.view" };
+
 static VEC(Tool *) all;
 static char current[64] = "brush";
+
+static int rank(const Tool *t)
+{
+    static const int at[TOOL_FAMILIES] = { [TOOLS_CHOOSE] = 0, [TOOLS_IMAGE] = 1, [TOOLS_GUIDES] = 2, [TOOLS_VIEW] = 3 };
+    return at[t->family];
+}
 
 void tool_add(const Tool *t)
 {
     Tool *n = mem_alloc(sizeof *n);
     *n = *t;
-    vec_push(&all, n);
+    int at = all.n;
+    while (at && rank(all.v[at - 1]) > rank(n)) at--;
+    vec_insert(&all, at, n);
 }
 
 void tools_remove_owner(const void *owner)

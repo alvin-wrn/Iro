@@ -1,4 +1,5 @@
 /* The interface without a window: what the wheel, the buttons and the keys do. */
+#include "canvas/length.h"
 #include "canvas/view.h"
 #include "doc/edit.h"
 #include "doc/paint.h"
@@ -17,6 +18,9 @@ static void refused(const char *why) { (void)why; }
 
 static double value = 50, big = 24;
 static int choice;
+static double number = 32, far_ = 100;
+static Scroll down_ = { .height = 500 };
+static const Project *open_;
 
 static void controls(Rect r, void *user)
 {
@@ -25,6 +29,11 @@ static void controls(Rect r, void *user)
     slider(ui_id("s", 0), rect(r.x0, r.y0, 200, 22), "Red", &value, 0, 255, 1, "");
     slider(ui_id("s", 1), rect(r.x0, r.y0 + 30, 200, 22), "Size", &big, 1, 1000, 3, " px");
     dropdown(ui_id("d", 0), rect(r.x0, r.y0 + 60, 200, 22), names, 3, NULL, &choice);
+    if (!open_) return;
+    Rect p = rect(r.x0 + 400, r.y0, 200, 200), c = scroll_begin(ui_id("p", 0), p, &down_);
+    number_field(ui_id("n", 0), rect(c.x0, r.y0, 100, 60), &number, 1, 256, 0, "");
+    length_field(ui_id("n", 1), rect(c.x0, r.y0 + 60, 100, 60), open_, &far_, 600, 0, 600);
+    scroll_end(ui_id("p", 0), p, &down_, 500);
 }
 
 static void layout(void)
@@ -62,10 +71,19 @@ int main(void)
     Project *p = project_new("t", CM_RGB, PRINT_COATED, 72, UNIT_PX);
     project_add(p, canvas_make("c", 600, 400, 0xFFFFFFFF, "l"), 0);
     paint_open(p);
+    open_ = p;
     paint_wait();
     jobs_drain_ui();
     ui_frame(false);
     tool_choose("brush");
+
+    /* the tools come by families, and one that says nothing, as those of the extensions, paints */
+    int seen = 0, last = -1;
+    tool_add(&(Tool){ .id = "other", .name = "other", .owner = &seen });
+    for (int i = 0; i < tool_count(); i++) if ((int)tool_at(i)->family != last) { last = (int)tool_at(i)->family; CHECK(!(seen >> last & 1)); seen |= 1 << last; }
+    CHECK(seen == (1 << TOOL_FAMILIES) - 1 && tool_at(0)->family == TOOLS_CHOOSE);
+    CHECK(!strcmp(tool_at(tool_count() - 1)->id, "zoom"));
+    tools_remove_owner(&seen);
 
     /* Ctrl changes the zoom, Alt the brush, and neither the other one */
     float zoom = view_now.zoom, size = brush(), oy = view_now.oy;
@@ -172,6 +190,22 @@ int main(void)
         CHECK(value == typed[i].want && !ui_typing());
     }
 
+    /* over a number, the wheel goes on scrolling the panel; only with Ctrl does it change it */
+    for (int i = 0; i < 2; i++) {
+        double *v = i ? &far_ : &number, v0 = *v;
+        float y0 = down_.y;
+        ui_mouse_move(450, 30 + (float)i * 60);
+        ui_mouse_wheel(-1);
+        ui_frame(false);
+        CHECK(*v == v0 && down_.y > y0);
+        y0 = down_.y;
+        ui_mods(false, true, false);
+        ui_mouse_wheel(-1);
+        ui_frame(false);
+        ui_mods(false, false, false);
+        CHECK(*v == v0 - 1 && down_.y == y0);
+    }
+
     /* a list opens and closes with each click, however fast */
     double t = clock_now();
     for (int i = 0; i < 40; i++) {
@@ -187,6 +221,7 @@ int main(void)
     click(60, 70 + 20 + 24 + 12);                   /* the second one */
     ui_frame(false);
     CHECK(!menu_is_open() && choice == 1);
+    open_ = NULL;
     paint_open(NULL);
     paint_wait();
     paint_stop();

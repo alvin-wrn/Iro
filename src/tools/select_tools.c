@@ -169,7 +169,7 @@ void tool_select_register(void)
         { SELECT_LASSO, "lasso", "lasso", 'L' }, { SELECT_WAND, "wand", "wand", 'U' },
     };
     for (int i = 0; i < COUNT(all); i++) {
-        Tool t = { .key = all[i].key, .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .options = options, .over = over, .leave = leave, .every = true, .user = (void *)(intptr_t)all[i].kind };
+        Tool t = { .family = TOOLS_CHOOSE, .key = all[i].key, .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .options = options, .over = over, .leave = leave, .every = true, .user = (void *)(intptr_t)all[i].kind };
         snprintf(t.id, sizeof t.id, "%s", all[i].id);
         snprintf(t.name, sizeof t.name, "tool.%s", all[i].id);
         snprintf(t.icon, sizeof t.icon, "%s", all[i].icon);

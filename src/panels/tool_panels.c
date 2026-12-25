@@ -29,27 +29,42 @@ static void draw_options(Rect r, void *user)
     Rect head = cut_top(&c, dp(20));
     draw_icon(cut_left(&head, dp(20)), t->icon, 14, theme.accent);
     draw_text(head, ALIGN_LEFT, FONT_STRONG, TEXT_SMALL, theme.text, tr(t->name));
+    cut_top(&c, dp(2));
+    if (t->family == TOOLS_GUIDES) cut_top(&c, draw_paragraph(c, TEXT_SMALL, theme.muted, tr("tools.guides.hint"), true));
     cut_top(&c, dp(4));
     if (t->options) c.y0 += t->options(c, t->user);
     else c.y0 += draw_paragraph(c, TEXT_SMALL, theme.muted, tr("tool.no.options"), true);
     scroll_end(ui_id("scroll", 0), view, &options_scroll, c.y0 - top);
 }
 
+/* Each family by itself, and those of the guides on another tone: what they do is not in the
+   finished picture. With room for it, each one says its name. */
 static void draw_tools(Rect r, void *user)
 {
     (void)user;
     r = rect_inset(r, dp(5));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &tools_scroll);
-    float s = dp(28), gap = dp(2), top = c.y0;
+    float s = dp(28), gap = dp(2), apart = dp(10), top = c.y0, y = top;
     int cols = imax(1, (int)((rect_w(c) + gap) / (s + gap)));
-    for (int i = 0; i < tool_count(); i++) {
-        const Tool *t = tool_at(i);
-        char tip[96];
-        snprintf(tip, sizeof tip, t->key ? "%s (%c)" : "%s", tr(t->name), t->key);
-        if (icon_button(ui_id(t->id, 0), rect(c.x0 + (float)(i % cols) * (s + gap), c.y0 + (float)(i / cols) * (s + gap), s, s), t->icon, tip, t == tool_current()))
-            tool_choose(t->id);
+    bool named = rect_w(c) >= dp(112);
+    for (int i = 0, n; i < tool_count(); i += n) {
+        ToolFamily f = tool_at(i)->family;
+        for (n = 1; i + n < tool_count() && tool_at(i + n)->family == f; n++) { }
+        float h = (named ? dp(20) : 0) + (float)((n + cols - 1) / cols) * (s + gap) - gap;
+        if (i) y += apart;
+        if (f == TOOLS_GUIDES) draw_rect((Rect){ c.x0 - dp(3), y - dp(3), c.x1 + dp(3), y + h + dp(3) }, dp(4), theme.raised);
+        if (named) { draw_text((Rect){ c.x0 + dp(4), y, c.x1, y + dp(18) }, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, tr(tool_families[f])); y += dp(20); }
+        for (int k = 0; k < n; k++) {
+            const Tool *t = tool_at(i + k);
+            char tip[160], key[8] = "";
+            if (t->key) snprintf(key, sizeof key, " (%c)", t->key);
+            snprintf(tip, sizeof tip, "%s%s  \xC2\xB7  %s", tr(t->name), key, tr(tool_families[f]));
+            if (icon_button(ui_id(t->id, 0), rect(c.x0 + (float)(k % cols) * (s + gap), y + (float)(k / cols) * (s + gap), s, s), t->icon, tip, t == tool_current()))
+                tool_choose(t->id);
+        }
+        y += (float)((n + cols - 1) / cols) * (s + gap) - gap;
     }
-    scroll_end(ui_id("scroll", 0), view, &tools_scroll, c.y0 - top + (float)((tool_count() + cols - 1) / cols) * (s + gap));
+    scroll_end(ui_id("scroll", 0), view, &tools_scroll, y + dp(3) - top);
 }
 
 void panel_tool_options_register(void)

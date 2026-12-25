@@ -42,7 +42,7 @@ Iro is young, and still being built from the ground up.
 - **Saves** its own [project file](docs/project-format.md) and **exports** PNG, JPEG, TIFF and BMP, with the color profile inside: sRGB, Display P3, Adobe RGB compatible, CMYK, gray or bitmap.
 - **Fields as you expect them**: by words with Ctrl, two or three clicks, several carets with Ctrl+D, undo, the arrows for numbers and Tab to the next one; the same in the texts of the canvas and in the console.
 - **A workspace of your own.** Panels can be docked at any side, grouped in tabs, or left floating.
-- **Tools**: move, brush, eraser, text, guides, white balance, eyedropper, hand and zoom, and undo for everything.
+- **Tools** in families, told apart at a glance: to choose and move, those that change the image, those of the **guides**, which never come out in it, and those to look. And undo for everything.
 - **Color** by wheel, HSB, RGB, HSL, CMYK, gray or hexadecimal.
 - **Tool properties** for the tool in use.
 - **Resource monitor**: every core and thread, memory and graphics cards, with the part that is Iro's.

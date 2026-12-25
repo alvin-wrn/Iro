@@ -910,5 +910,10 @@
   "nib.relief.empty": "Desenhe antes uma silhueta.",
   "nib.relief.hint": "Arraste um ponto para cima ou para baixo para mudar a opacidade. Clique na superfície para adicionar outro; o botão direito o remove e a roda pressionada gira a vista.",
   "nib.hint": "Clique ou arraste para desenhar a silhueta; sobre o desenhado, ou com o botão direito, apaga. O círculo é o tamanho: do centro ao ponto mais distante.",
-  "tool.move.hint": "Arraste para mover a camada; as guias também. Shift a mantém reta e Alt solta o ímã. As alças da moldura a redimensionam e giram: Shift libera a proporção, Alt redimensiona a partir do centro e Ctrl distorce por um canto ou inclina por um lado. A moldura só é vista com o mouse sobre a tela; com outra ferramenta, ao escolher uma camada na lista."
+  "tool.move.hint": "Arraste para mover a camada; as guias também. Shift a mantém reta e Alt solta o ímã. As alças da moldura a redimensionam e giram: Shift libera a proporção, Alt redimensiona a partir do centro e Ctrl distorce por um canto ou inclina por um lado. A moldura só é vista com o mouse sobre a tela; com outra ferramenta, ao escolher uma camada na lista.",
+  "tools.choose": "Escolher e mover",
+  "tools.image": "Imagem",
+  "tools.guides": "Guias",
+  "tools.view": "Ver e medir cor",
+  "tools.guides.hint": "Ferramenta de guias: ajuda a posicionar e não sai na imagem."
 }

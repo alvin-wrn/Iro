@@ -14,8 +14,13 @@ typedef struct {
     bool eraser;                /* it is the other end of the pen */
 } ToolEvent;
 
+/* What a tool is for. What the guides' do is never in the finished picture. */
+typedef enum { TOOLS_IMAGE, TOOLS_CHOOSE, TOOLS_GUIDES, TOOLS_VIEW, TOOL_FAMILIES } ToolFamily;
+extern const char *const tool_families[TOOL_FAMILIES];      /* keys of the language file */
+
 typedef struct {
     char id[64];
+    ToolFamily family;
     char name[64];              /* a key of the language file, or the text itself */
     char icon[256];
     int key;                    /* chosen with this key; 0 = none */
@@ -35,7 +40,7 @@ typedef struct {
     const void *owner;
 } Tool;
 
-void tool_add(const Tool *t);
+void tool_add(const Tool *t);  /* after the last one of its family */
 void tools_remove_owner(const void *owner);
 int tool_count(void);
 const Tool *tool_at(int i);

@@ -61,5 +61,5 @@ static float options(Rect r, void *user)
 
 void tool_move_register(void)
 {
-    tool_add(&(Tool){ .id = "move", .name = "tool.move", .icon = "move", .key = 'V', .cursor = CURSOR_MOVE, .down = down, .move = move, .options = options });
+    tool_add(&(Tool){ .id = "move", .family = TOOLS_CHOOSE, .name = "tool.move", .icon = "move", .key = 'V', .cursor = CURSOR_MOVE, .down = down, .move = move, .options = options });
 }

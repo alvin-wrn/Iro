@@ -44,7 +44,7 @@ static float zoom_options(Rect r, void *user)
 
 void tool_view_register(void)
 {
-    tool_add(&(Tool){ .id = "eyedropper", .name = "tool.eyedropper", .icon = "eyedropper", .key = 'I', .cursor = CURSOR_CROSS, .down = pick, .move = pick, .options = pick_options });
-    tool_add(&(Tool){ .id = "hand", .name = "tool.hand", .icon = "hand", .key = 'H', .cursor = CURSOR_HAND, .down = hand_down, .move = hand_move, .options = hand_options });
-    tool_add(&(Tool){ .id = "zoom", .name = "tool.zoom", .icon = "zoom", .key = 'Z', .cursor = CURSOR_CROSS, .down = zoom_down, .options = zoom_options });
+    tool_add(&(Tool){ .id = "eyedropper", .family = TOOLS_VIEW, .name = "tool.eyedropper", .icon = "eyedropper", .key = 'I', .cursor = CURSOR_CROSS, .down = pick, .move = pick, .options = pick_options });
+    tool_add(&(Tool){ .id = "hand", .family = TOOLS_VIEW, .name = "tool.hand", .icon = "hand", .key = 'H', .cursor = CURSOR_HAND, .down = hand_down, .move = hand_move, .options = hand_options });
+    tool_add(&(Tool){ .id = "zoom", .family = TOOLS_VIEW, .name = "tool.zoom", .icon = "zoom", .key = 'Z', .cursor = CURSOR_CROSS, .down = zoom_down, .options = zoom_options });
 }

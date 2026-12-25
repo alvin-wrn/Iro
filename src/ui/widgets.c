@@ -274,7 +274,7 @@ bool number_field(u32 id, Rect r, double *v, double lo, double hi, int decimals,
     if (*unit) { size_t n = strlen(s); snprintf(s + n, sizeof s - n, " %s", unit); }
     double before = *v;
     field_drag(id, r, v, lo, hi, strcmp(unit, "\xC2\xB0") ? field_step(decimals) : 1);
-    if (ui_over(r) && in.wheel != 0 && ui_focus() != id) {
+    if (ui_over(r) && in.wheel != 0 && in.ctrl && ui_focus() != id) {      /* without Ctrl it goes on scrolling the panel */
         double n = *v + in.wheel * (in.shift ? 10 : 1);
         *v = n < lo ? lo : n > hi ? hi : n;
         in.wheel = 0;

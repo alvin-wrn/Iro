@@ -74,10 +74,10 @@ static float options(Rect r, void *user)
 
 void tool_guide_register(void)
 {
-    Tool t = { .id = "guide-line", .name = "tool.guide.line", .icon = "guide-line", .key = 'G', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options, .user = &lines };
+    Tool t = { .id = "guide-line", .family = TOOLS_GUIDES, .name = "tool.guide.line", .icon = "guide-line", .key = 'G', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options, .user = &lines };
     tool_add(&t);
-    t = (Tool){ .id = "guide-curve", .name = "tool.guide.curve", .icon = "guide-curve", .key = 'P', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options, .user = &curves };
+    t = (Tool){ .id = "guide-curve", .family = TOOLS_GUIDES, .name = "tool.guide.curve", .icon = "guide-curve", .key = 'P', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options, .user = &curves };
     tool_add(&t);
-    t = (Tool){ .id = "guide-shape", .name = "tool.guide.shape", .icon = "guide-shape", .key = 'S', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options, .user = &shapes };
+    t = (Tool){ .id = "guide-shape", .family = TOOLS_GUIDES, .name = "tool.guide.shape", .icon = "guide-shape", .key = 'S', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options, .user = &shapes };
     tool_add(&t);
 }
