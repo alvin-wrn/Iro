@@ -27,6 +27,8 @@ Fx halo_preset(int i)
     f.v[HALO_Y] = 0 - p->y;             /* never -0: it is compared byte by byte */
     f.v[HALO_BLEND] = (float)p->blend;
     f.v[HALO_SYMMETRY] = (float)p->even;
+    f.v[HALO_TIPS] = f.v[HALO_HOLLOWS] = i ? 0 : 100;      /* a shadow, as light makes them */
+    f.v[HALO_LIGHT] = 100;
     f.points = p->n;
     memcpy(f.point, p->p, (size_t)p->n * sizeof *p->p);
     return f;

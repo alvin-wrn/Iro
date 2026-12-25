@@ -76,6 +76,7 @@ static bool read_old(const Json *j, Fx *f)
     if (!shadow && !glow && !outline) return false;
     memset(f, 0, sizeof *f);
     f->kind = FX_HALO;
+    f->v[HALO_LIGHT] = usual(&fx_info[FX_HALO], HALO_LIGHT);
     u32 c = shadow ? 0 : glow ? 0xFFE6A8 : 0xFFFFFF, c2 = 0xFF7A3C;
     parse_hex_color(json_str(j, "color", ""), &c);
     parse_hex_color(json_str(j, "color2", ""), &c2);

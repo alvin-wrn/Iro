@@ -444,6 +444,7 @@ void guides_label(const char *s)
 void guides_draw(const Project *p, const Canvas *c, bool handles)
 {
     aims_draw(c, p->aspect);
+    handles &= drag.on || ui_over(view_now.box);         /* with the mouse in another panel they are only in the way */
     int held = drag.on && drag.made ? drag.which : over;
     if (assist.guides)
         for (int i = 0; i < c->guide.n; i++) {

@@ -10,12 +10,14 @@ typedef enum { FX_BLUR, FX_HALO, FX_COLOR, FX_LEVELS, FX_KINDS } FxKind;
 enum { BLUR_RADIUS };
 /* How far it goes to each side; where it falls; how it joins with what is under the layer
    (a Blend); its symmetry; over the edge from inside; and whether each piece of the layer
-   that touches no other has its own. The rest is in its points. */
-enum { HALO_RIGHT, HALO_UP, HALO_LEFT, HALO_DOWN, HALO_X, HALO_Y, HALO_BLEND, HALO_SYMMETRY, HALO_INSIDE, HALO_ISLANDS };
+   that touches no other has its own. Then what the light that goes around the shape does, in
+   percentages: how much brighter it is behind what is thin or ends in a point, how much darker
+   in the hollows, and how big the light is. The rest is in its points. */
+enum { HALO_RIGHT, HALO_UP, HALO_LEFT, HALO_DOWN, HALO_X, HALO_Y, HALO_BLEND, HALO_SYMMETRY, HALO_INSIDE, HALO_ISLANDS, HALO_TIPS, HALO_HOLLOWS, HALO_LIGHT };
 enum { COLOR_WARMTH, COLOR_TINT, COLOR_EXPOSURE, COLOR_CONTRAST, COLOR_SATURATION };
 /* what was black, middle (its gamma) and white, and what black and white become; of 255 */
 enum { LEVELS_BLACK, LEVELS_MIDDLE, LEVELS_WHITE, LEVELS_DARKEST, LEVELS_LIGHTEST };
-#define FX_VALUES 10
+#define FX_VALUES 13
 #define FX_MOST 16                      /* in a layer */
 
 /* The plane of a halo: its middle is the edge of the layer, and at 1 it is as far as it

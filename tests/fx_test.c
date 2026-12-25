@@ -160,6 +160,48 @@ static void kinds(void)
     store_free(two);
     store_free(more);
 
+    /* the light: next to a straight edge it changes nothing; it goes around a corner, and in a hollow there is less */
+    {
+        e->v[0] = halo_preset(0);
+        e->v[0].v[HALO_Y] = 0;
+        for (int k = HALO_RIGHT; k <= HALO_DOWN; k++) e->v[0].v[k] = 40;
+        Store *hard, *lit, *big = square(200, 200, 700, 700, 0xFF808080), *hole;
+        for (int inside = 0; inside < 2; inside++) for (int size = 100; size <= 300; size += 200) {
+            e->v[0].v[HALO_INSIDE] = (float)inside;
+            e->v[0].v[HALO_LIGHT] = (float)size;
+            e->v[0].v[HALO_TIPS] = e->v[0].v[HALO_HOLLOWS] = 0;
+            hard = fx_render(big, e, 4, 4);
+            e->v[0].v[HALO_TIPS] = e->v[0].v[HALO_HOLLOWS] = 100;
+            lit = fx_render(big, e, 4, 4);
+            int most = 0;
+            for (int i = 1; i < 40; i++) for (int q = 0; q < 24; q += 8) most = imax(most, abs((int)(pixel(hard, inside ? 199 + i : 200 - i, 450) >> (inside ? q : 24) & 255) - (int)(pixel(lit, inside ? 199 + i : 200 - i, 450) >> (inside ? q : 24) & 255)));
+            CHECK(most <= 2);
+            if (!inside) for (int i = 1; i < 20; i++) CHECK((pixel(lit, 200 - i, 200 - i) >> 24) + 3 < pixel(hard, 200 - i, 200 - i) >> 24 && pixel(lit, 200 - i, 200 - i) >> 24 >= pixel(lit, 199 - i, 199 - i) >> 24);
+            else CHECK((pixel(lit, 215, 215) & 255) < (pixel(hard, 215, 215) & 255));       /* seen from inside, a corner is a hollow */
+            store_free(hard);
+            store_free(lit);
+        }
+        /* each one on its own: only the tips, only the hollows */
+        hole = square(200, 200, 700, 450, 0xFF808080);
+        Store *leg = square(200, 450, 450, 700, 0xFF808080);
+        for (int i = 0; i < 16; i++) if (!hole->at[i]) hole->at[i] = block_ref(leg->at[i]); else if (leg->at[i]) for (int k = 0; k < TILE * TILE; k++) hole->at[i]->px[k] |= leg->at[i]->px[k];
+        e->v[0].v[HALO_INSIDE] = 0;
+        e->v[0].v[HALO_LIGHT] = 100;
+        u32 at[3][2];
+        for (int i = 0; i < 3; i++) {
+            e->v[0].v[HALO_TIPS] = i == 1 ? 100.f : 0;
+            e->v[0].v[HALO_HOLLOWS] = i == 2 ? 100.f : 0;
+            lit = fx_render(hole, e, 4, 4);
+            at[i][0] = pixel(lit, 705, 195) >> 24;
+            at[i][1] = pixel(lit, 465, 465) >> 24;
+            store_free(lit);
+        }
+        CHECK(at[1][0] + 10 < at[0][0] && at[1][1] == at[0][1] && at[2][0] == at[0][0] && at[2][1] > at[0][1] + 10);
+        store_free(hole);
+        store_free(leg);
+        store_free(big);
+    }
+
     /* light goes apart, and joins with what is under the layer */
     e->v[0] = halo_preset(3);
     e->v[0].point[0].color = 0xFF404040;

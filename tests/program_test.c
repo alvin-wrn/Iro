@@ -151,6 +151,7 @@ static void tools(void)
     CHECK(gives("doc.select('none')\n[doc.selection]", "[none]") && gives("doc.active.erase([[60, 60]], size = 10)\ndoc.pixel(60, 60)", "#ffffff"));
     /* effects, by hand and in formulas */
     CHECK(gives("s = Layer('s')\ndoc.select('ellipse', 200, 100, 100, 100)\ns.fill(#000)\ndoc.select('none')\nh = s.effect('halo', right = doc.width / 20)\nh.right", "30"));
+    CHECK(gives("h.tips = 50\nh.hollows = 20\nh.light = 200\n[h.tips, h.hollows, h.light]", "[50, 20, 200]"));
     CHECK(gives("s.effect('blur', radius = 4)\n[s.effects.length, s.effects[1].radius, s.effects['halo'].right]", "[2, 4, 30]"));
     CHECK(gives("s.effects[1].index = 0\ndoc.width = 800\n[s.effects[0].kind, s.effects[1].right]", "[blur, 40]"));
     CHECK(gives("h.points = [[0, 0, #ff0000], [1, 0, #ff8800, 0]]\nh.points.length", "2") && gives("s.effects[0].delete()\ns.effects.length", "1"));

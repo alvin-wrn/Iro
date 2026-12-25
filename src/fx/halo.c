@@ -5,21 +5,29 @@
 #include "jobs/jobs.h"
 
 #define COVERED .125f                   /* the edge is where there is this much: the end of something soft is nowhere */
+#define LIT 1024                        /* places in the table of how far a straight edge would be */
 #define SOFT .08f                       /* of its length: where two edges are as far, what is of each one joins */
 
 typedef struct {
     Piece *p;
     const Fx *f;
     HaloMap *map;
-    float *mask, *far_, *soft, *way, *apart;
+    float *mask, *far_, *soft, *way, *apart, *lit, *edge;
     int *near_;
-    float most, mean, sigma, cap;
+    float most, mean, sigma, cap, tips, hollows;
     int dx, dy;
     bool inside;
 } Run;
 
 static float most_of(const Fx *f) { return fmax2(fmax2(f->v[HALO_RIGHT], f->v[HALO_LEFT]), fmax2(f->v[HALO_UP], f->v[HALO_DOWN])); }
 static float soft_of(const Fx *f) { float s = most_of(f) * SOFT; return s < .5f ? 0 : s; }
+
+/* Of the light: at the end of the halo there is still some of a straight edge in it. */
+static float light_of(const Fx *f)
+{
+    float s = most_of(f) * f->v[HALO_LIGHT] / 200;
+    return (f->v[HALO_TIPS] > 0 || f->v[HALO_HOLLOWS] > 0) && s >= .5f ? s : 0;
+}
 
 bool fx_halo_even(const Fx *f)
 {
@@ -28,7 +36,8 @@ bool fx_halo_even(const Fx *f)
 
 int fx_halo_reach(const Fx *f)
 {
-    return (int)ceilf(fmax2(fabsf(f->v[HALO_X]), fabsf(f->v[HALO_Y])) + most_of(f)) + 2 * fx_blur_reach(soft_of(f)) + 4;
+    int own = (int)ceilf(most_of(f)) + 2 * fx_blur_reach(soft_of(f));
+    return (int)ceilf(fmax2(fabsf(f->v[HALO_X]), fabsf(f->v[HALO_Y]))) + imax(own, fx_blur_reach(light_of(f))) + 4;
 }
 
 static void covered(int i, void *ctx)
@@ -36,6 +45,15 @@ static void covered(int i, void *ctx)
     const Run *r = ctx;
     size_t w = (size_t)r->p->w, to = (size_t)imin(r->p->h, (i + 1) * FX_ROWS) * w;
     for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) { float a = r->p->px[k * 4 + 3]; r->mask[k] = r->inside ? 1 - a : a; }
+}
+
+/* What stops the light: all that the edge is around, though it can be seen through. Of the
+   inside it is the same seen the other way around, since outside of the piece there is nothing. */
+static void alpha(int i, void *ctx)
+{
+    const Run *r = ctx;
+    size_t w = (size_t)r->p->w, to = (size_t)imin(r->p->h, (i + 1) * FX_ROWS) * w;
+    for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) { float a = r->p->px[k * 4 + 3]; r->lit[k] = r->inside ? fmax2(0, 1 - (1 - a) / COVERED) : fmin2(1, a / COVERED); }
 }
 
 static void labelled(int i, void *ctx)
@@ -52,11 +70,12 @@ static void labelled(int i, void *ctx)
     }
 }
 
+/* To be blurred, it is how near it is: so what is out of the piece is far away. */
 static void capped(int i, void *ctx)
 {
     const Run *r = ctx;
     size_t w = (size_t)r->p->w, to = (size_t)imin(r->p->h, (i + 1) * FX_ROWS) * w;
-    for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) r->soft[k] = r->far_[k] = fmin2(r->far_[k], r->cap);
+    for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) { r->far_[k] = fmin2(r->far_[k], r->cap); r->soft[k] = r->cap - r->far_[k]; }
 }
 
 static inline float ease(float t) { t = fclamp(t, 0, 1); return t * t * (3 - 2 * t); }
@@ -66,7 +85,45 @@ static void softened(int i, void *ctx)
 {
     const Run *r = ctx;
     size_t w = (size_t)r->p->w, to = (size_t)imin(r->p->h, (i + 1) * FX_ROWS) * w;
-    for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) r->far_[k] += (r->soft[k] - r->far_[k]) * ease(r->far_[k] / (2.5f * r->sigma));
+    for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) r->far_[k] += (r->cap - r->soft[k] - r->far_[k]) * ease(r->far_[k] / (2.5f * r->sigma));
+}
+
+/* A light that is not a point goes around the shape: behind a tip more of it arrives than behind
+   a straight edge, and in a hollow less. How much of it each place has in front is the shape,
+   blurred; and what is asked is how far a straight edge would be to cover as much. So next to
+   one nothing changes, whatever the size of the light. */
+static bool edge_table(Run *r, float sigma)
+{
+    int n = fx_blur_reach(sigma) + 2, k = 0;
+    float *step = calloc((size_t)n * 2, sizeof *step);
+    if (!step) return false;
+    for (int i = 0; i < n; i++) step[i] = 1;
+    fx_blur(step, n * 2, 1, 1, sigma);
+    float whole = step[n] + step[n - 1];             /* what is left of all of it in a single row: both sides of the edge */
+    for (int i = LIT; i >= 0; i--) {    /* by the square root of twice what is covered, from the half to nothing */
+        float want = (float)i / LIT;
+        want = want * want / 2 * whole;
+        while (k + 1 < n && step[n + k + 1] > want) k++;
+        float a = step[n + k], b = k + 1 < n ? step[n + k + 1] : 0;
+        r->edge[i] = want >= a ? 0 : (float)k + fmin2(1, a > b ? (a - want) / (a - b) : 1);
+    }
+    r->edge[LIT + 1] = r->edge[LIT];
+    free(step);
+    return true;
+}
+
+static void bent(int i, void *ctx)
+{
+    const Run *r = ctx;
+    size_t w = (size_t)r->p->w, to = (size_t)imin(r->p->h, (i + 1) * FX_ROWS) * w;
+    for (size_t k = (size_t)i * FX_ROWS * w; k < to; k++) {
+        float c = r->inside ? 1 - r->lit[k] : r->lit[k], d = fmax2(0, r->far_[k]);
+        float u = sqrtf(fclamp(c * 2, 0, 1)) * LIT;
+        int q = (int)u;
+        float more = r->edge[q] + (r->edge[q + 1] - r->edge[q]) * (u - (float)q) - d;
+        float how = more > 0 ? r->tips : r->hollows;
+        if (more != 0 && how > 0) r->far_[k] = d + more * how;
+    }
 }
 
 /* Its length says how sure it is: in the very middle every direction is as good. */
@@ -145,9 +202,14 @@ bool fx_halo(Piece *p, const Fx *f, float *apart)
     r.mask = malloc(n * sizeof *r.mask);
     r.far_ = malloc(n * sizeof *r.far_);
     r.soft = malloc(n * sizeof *r.soft);
+    float light = light_of(f);
+    r.tips = f->v[HALO_TIPS] / 100;
+    r.hollows = f->v[HALO_HOLLOWS] / 100;
+    r.lit = light > 0 ? malloc(n * sizeof *r.lit) : NULL;
+    r.edge = light > 0 ? malloc((LIT + 2) * sizeof *r.edge) : NULL;
     r.way = even ? NULL : malloc(n * 2 * sizeof *r.way);
     r.near_ = pieces ? malloc(n * sizeof *r.near_) : NULL;
-    ok = r.map && r.mask && r.far_ && r.soft && (even || r.way) && (!pieces || r.near_);
+    ok = r.map && r.mask && r.far_ && r.soft && (even || r.way) && (!pieces || r.near_) && (light <= 0 || (r.lit && r.edge && edge_table(&r, light)));
     if (ok) {
         halo_map(r.map, f);
         jobs_for(FX_JOBS(p->h), covered, &r);
@@ -167,6 +229,11 @@ bool fx_halo(Piece *p, const Fx *f, float *apart)
             jobs_for(FX_JOBS(p->h), directions, &r);
             if (pieces && r.sigma > 0) fx_blur(r.way, p->w, p->h, 2, r.sigma);
         }
+        if (light > 0) {
+            jobs_for(FX_JOBS(p->h), alpha, &r);
+            fx_blur(r.lit, p->w, p->h, 1, light);
+            jobs_for(FX_JOBS(p->h), bent, &r);
+        }
         jobs_for(FX_JOBS(p->h), painted, &r);
     }
     free(r.map);
@@ -175,5 +242,7 @@ bool fx_halo(Piece *p, const Fx *f, float *apart)
     free(r.soft);
     free(r.way);
     free(r.near_);
+    free(r.lit);
+    free(r.edge);
     return ok;
 }

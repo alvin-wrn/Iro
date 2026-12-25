@@ -89,7 +89,10 @@ static void store_tile(int i, void *ctx)
 /* A band of it, with what is around as far as the effects can see. */
 static bool band(const Store *from, const Effects *e, const int shape[4], const Islands *islands, Store *to, const int box[4], int reach)
 {
-    Piece p = { .x = box[0] - reach, .y = box[1] - reach, .w = box[2] - box[0] + 2 * reach, .h = box[3] - box[1] + 2 * reach, .islands = islands };
+    /* further away from the shape there is nothing, neither to look at nor to be seen */
+    int x0 = imin(box[0], imax(box[0] - reach, shape[0] - reach)), y0 = imin(box[1], imax(box[1] - reach, shape[1] - reach));
+    int x1 = imax(box[2], imin(box[2] + reach, shape[2] + reach)), y1 = imax(box[3], imin(box[3] + reach, shape[3] + reach));
+    Piece p = { .x = x0, .y = y0, .w = x1 - x0, .h = y1 - y0, .islands = islands };
     size_t n = (size_t)p.w * (size_t)p.h;
     p.px = malloc(n * 4 * sizeof *p.px);
     if (!p.px) return false;

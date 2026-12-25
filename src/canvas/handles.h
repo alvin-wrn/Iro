@@ -13,7 +13,7 @@ void handles_show(u32 layer);        /* it was just chosen */
 void handles_draw(const Project *p, const Canvas *c);
 
 /* What a drag does to a box: for the edit that scales. hx, hy: which handle, -1, 0 or 1; x, y: where it
-   is now. even: both sides alike, for a corner; middle: from the middle, and not from the other side. */
+   is now. even: as wide as it is high, by a side too; middle: from the middle, and not from the other side. */
 typedef struct { double sx, sy, dx, dy; } Stretch;
 Stretch handles_stretch(const int box[4], int hx, int hy, double x, double y, bool even, bool middle);
 

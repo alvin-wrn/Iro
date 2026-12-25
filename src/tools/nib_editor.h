@@ -1,4 +1,5 @@
-/* The matrix of a brush, to be drawn by hand: each point with how much it paints. */
+/* The shape of a brush, by hand: its silhouette is drawn in the matrix, and how much each place
+   of it paints is modelled as a relief, with a few points that come out of the silhouette. */
 #ifndef IRO_TOOLS_NIB_EDITOR_H
 #define IRO_TOOLS_NIB_EDITOR_H
 

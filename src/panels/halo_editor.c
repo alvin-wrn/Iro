@@ -11,18 +11,17 @@
 #include "jobs/jobs.h"
 #include "tools/color.h"
 #include "ui/menu.h"
+#include "ui/relief.h"
 #include "ui/widgets.h"
 
 #define FINE 2                          /* the picture is made this much larger, and seen smooth */
-#define FLAT .5f                        /* the relief is seen from this high, and rises this much */
-#define RISE .62f
-#define LOW .3f
 
 static bool relief;
+static Relief look = RELIEF_USUAL;
 
 /* ---- the picture of the plane ---- */
 
-typedef struct { u32 tex, rev, epoch; int w; bool relief; u32 surface; Fx of; } Seen;
+typedef struct { u32 tex, rev, epoch; int w; bool relief; u32 surface; Fx of; Relief look; } Seen;
 typedef struct { const HaloMap *m; u32 *out; int w; float r; bool inside; } Work;
 
 static u32 over(u32 base, const float h[4])
@@ -52,58 +51,31 @@ static void row_flat(int y, void *ctx)
     }
 }
 
-/* As a hill, as high as it is opaque: each column from the front to the back, and only
-   what rises over what was already there is seen. */
-static void column_relief(int x, void *ctx)
-{
-    const Work *w = ctx;
-    float c = (float)w->w / 2, X = ((float)x + .5f - c) / w->r, base = c + LOW * w->r;
-    for (int y = 0; y < w->w; y++) w->out[(size_t)y * (size_t)w->w + (size_t)x] = theme.surface;
-    if (fabsf(X) >= 1) return;
-    float end = sqrtf(1 - X * X), top = base + end * FLAT * w->r;
-    int steps = imax(2, (int)(2 * end * w->r));
-    u32 dark = color_mix(theme.press, theme.muted, .25f);
-    for (int i = 0; i <= steps; i++) {
-        float Y = -end + 2 * end * (float)i / (float)steps, d = hypotf(X, Y), h[4], side[4], back[4];
-        halo_look(w->m, X, Y, d, 1, h);
-        float s = base - Y * FLAT * w->r - h[3] * RISE * w->r;
-        if (s >= top) continue;
-        halo_look(w->m, X + .02f, Y, hypotf(X + .02f, Y), 1, side);
-        halo_look(w->m, X, Y + .02f, hypotf(X, Y + .02f), 1, back);
-        float light = fclamp(.86f + (side[3] - h[3]) * 5 + (back[3] - h[3]) * 2.5f, .45f, 1.15f), k = .25f + .75f * h[3];
-        /* rings and axes, to follow the shape */
-        float mark = fminf(fabsf(d * 4 - roundf(d * 4)) / 4, fmin2(fabsf(X), fabsf(Y))) * w->r / FINE;
-        if (mark < .6f) light *= .82f;
-        float rgb[4] = { 0, 0, 0, 1 };
-        for (int e = 0; e < 3; e++) rgb[e] = ((float)(dark >> 8 * e & 255) / 255 * (1 - k) + (h[3] > 0 ? h[e] / h[3] : 0) * k) * light;
-        u32 color = i ? over(0, rgb) : color_mix(dark, theme.surface, .4f);
-        for (int y = imax(0, (int)ceilf(s)); y < imin(w->w, (int)ceilf(top)); y++) w->out[(size_t)y * (size_t)w->w + (size_t)x] = color;
-        top = s;
-    }
-}
+/* As a hill, as high as it is opaque. */
+static void hill(const void *map, float x, float y, float o[4]) { halo_look(map, x, y, hypotf(x, y), 1, o); }
 
 static void picture(Rect r, const Fx *f, int i, float radius)
 {
     static Seen all[FX_MOST];
     Seen *s = &all[i];
     int w = (int)rect_w(r) * FINE;
-    if (!s->tex || s->w != w || s->relief != relief || s->epoch != texture_epoch() || s->surface != theme.surface || memcmp(&s->of, f, sizeof *f)) {
+    if (!s->tex || s->w != w || s->relief != relief || (relief && !relief_same(&s->look, &look)) || s->epoch != texture_epoch() || s->surface != theme.surface || memcmp(&s->of, f, sizeof *f)) {
         Work k = { .w = w, .r = radius * FINE, .inside = f->v[HALO_INSIDE] != 0 };
-        HaloMap *m = mem_alloc(sizeof *m);
-        halo_map(m, f);
-        k.m = m;
+        static struct { HaloMap m; Fx of; bool made; } last;       /* turning it does not change it */
+        if (!last.made || memcmp(&last.of, f, sizeof *f)) { halo_map(&last.m, f); last.of = *f; last.made = true; }
+        k.m = &last.m;
         k.out = mem_alloc((size_t)w * (size_t)w * sizeof *k.out);
-        jobs_for(w, relief ? column_relief : row_flat, &k);
+        if (relief) relief_paint(&look, k.out, w, k.r, hill, k.m); else jobs_for(w, row_flat, &k);
         if (!s->tex) s->tex = texture_new();
         texture_set(s->tex, w, w, 1, k.out);
         s->rev++;
         s->w = w;
         s->relief = relief;
+        s->look = look;
         s->epoch = texture_epoch();
         s->surface = theme.surface;
         s->of = *f;
         mem_free(k.out);
-        mem_free(m);
     }
     draw_image(r, (Rect){ 0, 0, 1, 1 }, s->tex, s->rev, false);
 }
@@ -143,20 +115,13 @@ static void take_out(Fx *f, int i)
     halo_remove(f, i);
 }
 
-static void knob(float x, float y, float r, u32 c, bool on, float a)
-{
-    draw_rect((Rect){ x - r - 1, y - r - 1, x + r + 1, y + r + 1 }, r + 1, color_alpha(0xFF000000, .45f * a));
-    draw_rect((Rect){ x - r, y - r, x + r, y + r }, r, color_alpha(on ? theme.accent : 0xFFFFFFFF, a));
-    r -= dp(2);
-    draw_rect((Rect){ x - r, y - r, x + r, y + r }, r, color_alpha(c | 0xFF000000, a));
-}
-
-typedef struct { float cx, cy, r; } Plane;
+typedef Ground Plane;
 
 static void put(const Plane *p, const HaloPoint *h, float x, float y, float *sx, float *sy)
 {
+    if (relief) { relief_put(&look, p, x, y, (float)(h->color >> 24) / 255, sx, sy); return; }
     *sx = p->cx + x * p->r;
-    *sy = relief ? p->cy + LOW * p->r - y * FLAT * p->r - (float)(h->color >> 24) / 255 * RISE * p->r : p->cy - y * p->r;
+    *sy = p->cy - y * p->r;
 }
 
 /* Where a point is seen; the first is the one that is moved. */
@@ -263,7 +228,7 @@ static bool move(const Plane *p, Fx *f)
     held.moving |= hypotf(dx, dy) >= dp(3);          /* a click is not a drag */
     if (held.what == KNOB && chosen.point >= 0 && chosen.point < f->points && held.moving) {
         HaloPoint *h = &f->point[chosen.point];
-        if (relief) h->color = (h->color & 0xFFFFFF) | (u32)fclamp(held.from[0] - dy / (RISE * p->r) * 255 * slow, 0, 255) << 24;
+        if (relief) h->color = (h->color & 0xFFFFFF) | (u32)fclamp(held.from[0] - dy / relief_rise(&look, p) * 255 * slow, 0, 255) << 24;
         else {
             HaloPoint q = { (in.x + held.off[0] - p->cx) / p->r, (p->cy - in.y - held.off[1]) / p->r, h->color };
             /* the middle and the ends are easy to find */
@@ -296,7 +261,8 @@ static bool plane(Rect r, Fx *f, int i, u32 layer, bool *dragged)
     u32 id = ui_id("plane", i);
     bool changed = false;
     float off[2];
-    Act a = ui_act(id, r);
+    bool turning = relief && relief_turn(&look, id, r);
+    Act a = turning ? (Act){ 0 } : ui_act(id, r);
     if (a.pressed) take(&p, f, i, layer, &changed);
     if (a.held) { changed |= move(&p, f); *dragged = true; }
     if (a.menu) {
@@ -339,10 +305,11 @@ static bool plane(Rect r, Fx *f, int i, u32 layer, bool *dragged)
         for (int n = places(f, k, at), j = n - 1; j >= 0; j--) {
             put(&p, &f->point[k], at[j][0], at[j][1], &x, &y);
             if (relief) {
-                float foot = p.cy + LOW * p.r - at[j][1] * FLAT * p.r;
-                draw_line(x, y, x, foot, dp(1), color_alpha(k == on ? theme.accent : 0xFFFFFFFF, .6f));
+                float foot, along;
+                relief_put(&look, &p, at[j][0], at[j][1], 0, &along, &foot);
+                draw_line(x, y, along, foot, dp(1), color_alpha(k == on ? theme.accent : 0xFFFFFFFF, .6f));
             }
-            knob(x, y, dp(k == hot || k == on ? 7 : 6), f->point[k].color, k == on, j ? .55f : 1);
+            relief_knob(x, y, dp(k == hot || k == on ? 7 : 6), f->point[k].color, k == on, j ? .55f : 1);
         }
     }
     if (a.held && said[0]) {                    /* while it is dragged there are no tips */
@@ -471,7 +438,7 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
             if (slider(ui_id("strength", i), row, tr("halo.opacity"), &o, 0, 100, 1, " %")) { p->color = (p->color & 0xFFFFFF) | (u32)(o * 2.55 + .5) << 24; changed = *dragged = true; }
         }
         cut_top(c, dp(ROW_GAP));
-    } else cut_top(c, draw_paragraph(*c, TEXT_SMALL, theme.muted, tr(relief ? "halo.hint.relief" : "halo.hint"), true) + dp(ROW_GAP));
+    } else cut_top(c, draw_paragraph(*c, TEXT_SMALL, theme.muted, tr(relief ? "halo.turn.hint" : "halo.hint"), true) + dp(ROW_GAP));
 
     Even even = (Even)f->v[HALO_SYMMETRY];
     const char *names[EVEN_COUNT];
@@ -492,6 +459,16 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
         const FxValue *v = &fx_info[FX_HALO].value[k];
         snprintf(key, sizeof key, "fx.halo.%s", v->id);
         if (slider(ui_id("moved", i * 2 + k), cut_top(c, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
+        cut_top(c, dp(ROW_GAP));
+    }
+
+    /* what the light does; how big it is, only when it does something */
+    for (int k = HALO_TIPS; k <= HALO_LIGHT; k++) {
+        double d = f->v[k];
+        const FxValue *v = &fx_info[FX_HALO].value[k];
+        if (k == HALO_LIGHT && f->v[HALO_TIPS] <= 0 && f->v[HALO_HOLLOWS] <= 0) break;
+        snprintf(key, sizeof key, "fx.halo.%s", v->id);
+        if (slider(ui_id("light", i * 16 + k), cut_top(c, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
         cut_top(c, dp(ROW_GAP));
     }
 

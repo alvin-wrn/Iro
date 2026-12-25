@@ -150,8 +150,15 @@ int main(int argc, char **argv)
             send(WM_LBUTTONUP, 0, x1, y1);
             i += 4;
         } else if (!strcmp(a, "wheel")) {
-            send(WM_MOUSEMOVE, 0, x, y);
-            send(WM_MOUSEWHEEL, (WPARAM)(DWORD)MAKELONG(0, (short)(N(3) * WHEEL_DELTA)), x, y);
+            /* the real mouse is elsewhere and Windows soon says so, unless the window has it captured */
+            DWORD them = GetWindowThreadProcessId(found, NULL), me = GetCurrentThreadId();
+            AttachThreadInput(me, them, TRUE);
+            SetCapture(found);
+            SendMessageW(found, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+            Sleep(35);
+            SendMessageW(found, WM_MOUSEWHEEL, (WPARAM)(DWORD)MAKELONG(0, (short)(N(3) * WHEEL_DELTA)), MAKELPARAM(x, y));
+            Sleep(60);
+            ReleaseCapture();
             i += 3;
         } else if (!strcmp(a, "key")) { PostMessageW(found, WM_KEYDOWN, (WPARAM)x, 0); PostMessageW(found, WM_KEYUP, (WPARAM)x, 0); Sleep(40); i++; }
         else if (!strcmp(a, "ctrl")) {          /* a key with Ctrl, without pressing the real one */

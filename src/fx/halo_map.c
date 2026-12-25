@@ -1,10 +1,6 @@
-/* Between scattered points each one weighs what a sum of cones with a round tip gives it: 1
-   on itself, 0 on the others. What would be negative is taken as nothing and the rest is
-   shared out again, so that no colour appears that was not in the points around; and the
-   power leaves every point without a peak on it.
-
-   Colour and opacity go each on its own from a point to the next: towards one that is not
+/* Colour and opacity go each on its own from a point to the next: towards one that is not
    seen at all, what is around fades and also takes its colour. */
+#include "core/scatter.h"
 #include "fx/halo_map.h"
 
 #define TIP .2                          /* how round the tip of each cone is */
@@ -41,32 +37,6 @@ static void rings(HaloMap *m, const Fx *f)
 
 /* ---- scattered ---- */
 
-/* In place; false when it has none. */
-static bool invert(double *a, int n)
-{
-    int *row = mem_alloc((size_t)n * sizeof *row);
-    bool ok = true;
-    for (int i = 0; i < n && ok; i++) {
-        int best = i;
-        for (int j = i + 1; j < n; j++) if (fabs(a[j * n + i]) > fabs(a[best * n + i])) best = j;
-        row[i] = best;
-        if (fabs(a[best * n + i]) < 1e-12) { ok = false; break; }
-        if (best != i) for (int k = 0; k < n; k++) { double t = a[i * n + k]; a[i * n + k] = a[best * n + k]; a[best * n + k] = t; }
-        double d = 1 / a[i * n + i];
-        a[i * n + i] = 1;
-        for (int k = 0; k < n; k++) a[i * n + k] *= d;
-        for (int j = 0; j < n; j++) {
-            double q = a[j * n + i];
-            if (j == i || q == 0) continue;
-            a[j * n + i] = 0;
-            for (int k = 0; k < n; k++) a[j * n + k] -= q * a[i * n + k];
-        }
-    }
-    for (int i = n - 1; i >= 0 && ok; i--) if (row[i] != i) for (int j = 0; j < n; j++) { double t = a[j * n + i]; a[j * n + i] = a[j * n + row[i]]; a[j * n + row[i]] = t; }
-    mem_free(row);
-    return ok;
-}
-
 /* Where a turn looks at: along the sides of a square standing on a corner. */
 static void towards(int turn, float *x, float *y)
 {
@@ -93,15 +63,7 @@ static void scattered(HaloMap *m, const Fx *f)
             n = imax(n, same + 1);
         }
     }
-    int all = n + 1;
-    double *a = mem_alloc((size_t)all * (size_t)all * sizeof *a);
-    float *g = mem_alloc((size_t)all * (size_t)all * sizeof *g);
-    for (int i = 0; i < all; i++) for (int j = 0; j < all; j++) {
-        double dx = i < n && j < n ? at[i][0] - at[j][0] : 0, dy = i < n && j < n ? at[i][1] - at[j][1] : 0;
-        a[i * all + j] = i == n && j == n ? 0 : i == n || j == n ? 1 : sqrt(dx * dx + dy * dy + TIP * TIP);
-    }
-    bool ok = invert(a, all);
-    for (int i = 0; i < all * all; i++) g[i] = (float)a[i];
+    Scatter *all = scatter_new((const float (*)[2])at, n, TIP);
     Even even = (Even)f->v[HALO_SYMMETRY];
     bool half_x = even == EVEN_BOTH || even == EVEN_SIDES, half_y = even == EVEN_BOTH || even == EVEN_UPDOWN;
     for (int turn = 0; turn < HALO_TURNS; turn++) {
@@ -109,18 +71,10 @@ static void scattered(HaloMap *m, const Fx *f)
         float x, y;
         towards(turn, &x, &y);
         for (int s = 0; s < HALO_STEPS + 2; s++) {
-            float *o = m->at[turn][s], r = fmin2(1, (float)s / HALO_STEPS), sum = 0;
-            for (int i = 0; i < n; i++) { float dx = x * r - at[i][0], dy = y * r - at[i][1]; base[i] = sqrtf(dx * dx + dy * dy + (float)(TIP * TIP)); }
-            base[n] = 1;
-            memset(w, 0, (size_t)n * sizeof *w);
-            for (int j = 0; j < all; j++) for (int i = 0; i < n; i++) w[i] += base[j] * g[j * all + i];
-            float q[4] = { 0 };
-            for (int i = 0; i < n; i++) {
-                float k = !ok ? 1 : w[i] > 0 ? w[i] * sqrtf(w[i]) : 0;
-                sum += k;
-                for (int e = 0; e < 4; e++) q[e] += c[i][e] * k;
-            }
-            for (int e = 0; e < 4; e++) o[e] = sum > 0 ? q[e] / sum : 0;
+            float *o = m->at[turn][s], r = fmin2(1, (float)s / HALO_STEPS);
+            scatter_at(all, x * r, y * r, w, base);
+            memset(o, 0, 4 * sizeof *o);
+            for (int i = 0; i < n; i++) for (int e = 0; e < 4; e++) o[e] += c[i][e] * w[i];
             premultiply(o);
         }
     }
@@ -139,8 +93,7 @@ static void scattered(HaloMap *m, const Fx *f)
     mem_free(at);
     mem_free(c);
     mem_free(w);
-    mem_free(a);
-    mem_free(g);
+    scatter_free(all);
 }
 
 void halo_map(HaloMap *m, const Fx *f)

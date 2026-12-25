@@ -60,9 +60,10 @@ Stretch handles_stretch(const int b[4], int hx, int hy, double x, double y, bool
     double w = b[2] - b[0], h = b[3] - b[1], cx = (b[0] + b[2]) / 2., cy = (b[1] + b[3]) / 2., from = middle ? 0 : 1;
     double ax = cx - from * hx * w / 2, ay = cy - from * hy * h / 2;                        /* what stays */
     double dx = hx * w / (middle ? 2 : 1), dy = hy * h / (middle ? 2 : 1), sx = 1, sy = 1;  /* from there to the handle */
-    if (hx && hy && even) {
-        sx = sy = ((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy);
-        sx = sy = least(sx, fmin(w, h));
+    if (even) {                         /* of a side, only that one can turn over */
+        sx = sy = least(((x - ax) * dx + (y - ay) * dy) / (dx * dx + dy * dy), fmin(w, h));
+        if (!hx) sx = fabs(sx);
+        if (!hy) sy = fabs(sy);
     } else {
         if (hx) sx = least((x - ax) / dx, w);
         if (hy) sy = least((y - ay) / dy, h);
@@ -214,9 +215,12 @@ bool handles_mouse(const Canvas *c, bool idle)
         return true;
     }
     if (chosen && !moves && (draft_on() || text_is_open())) chosen = 0;
+    /* while something is done in another panel, nothing is in the way of seeing it */
     shown = (moves || chosen == l->id) && idle && !draft_on() && !text_is_open() && !layer_unseen(l);
     if (!shown) return false;
-    look(c, l);
+    look(c, l);                         /* so that it is known by the time the mouse is back */
+    shown = ui_over(view_now.box);
+    if (!shown) return false;
     if (chosen && !moves && ui_key_hit(VK_ESCAPE)) { chosen = 0; shown = false; return false; }
     if (!found.known || found.layer != l->id || fixed(l) || !ui_over(view_now.box)) hot = NONE;
     else hot = nearest();

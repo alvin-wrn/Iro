@@ -15,16 +15,18 @@ static bool at(const int b[4], Stretch s, double x0, double y0, double x1, doubl
 int main(void)
 {
     const int b[4] = { 100, 200, 300, 300 };
-    CHECK(at(b, handles_stretch(b, 1, 0, 400, 999, true, false), 100, 200, 400, 300));      /* a side: the other one stays */
-    CHECK(at(b, handles_stretch(b, -1, 0, 50, 999, true, false), 50, 200, 300, 300));
-    CHECK(at(b, handles_stretch(b, 0, -1, 999, 100, true, false), 100, 100, 300, 300));
-    CHECK(at(b, handles_stretch(b, 0, 1, 999, 400, true, true), 100, 100, 300, 400));       /* from the middle */
+    CHECK(at(b, handles_stretch(b, 1, 0, 400, 999, true, false), 100, 175, 400, 325));      /* a side keeps the shape too: the other one stays */
+    CHECK(at(b, handles_stretch(b, 1, 0, 400, 999, false, false), 100, 200, 400, 300));     /* or not */
+    CHECK(at(b, handles_stretch(b, 0, 1, 999, 400, false, true), 100, 100, 300, 400));
+    CHECK(at(b, handles_stretch(b, -1, 0, 0, 999, true, false), 0, 175, 300, 325));
+    CHECK(at(b, handles_stretch(b, 0, -1, 999, 100, true, false), 0, 100, 400, 300));
+    CHECK(at(b, handles_stretch(b, 0, 1, 999, 400, true, true), -100, 100, 500, 400));       /* from the middle */
     CHECK(at(b, handles_stretch(b, 1, 1, 500, 400, true, false), 100, 200, 500, 400));      /* a corner keeps the shape */
     CHECK(at(b, handles_stretch(b, 1, 1, 500, 250, false, false), 100, 200, 500, 250));     /* or not */
     CHECK(at(b, handles_stretch(b, -1, -1, 0, 150, true, true), 0, 150, 400, 350));
-    CHECK(at(b, handles_stretch(b, 1, 0, 0, 0, true, false), 100, 200, 0, 300));            /* past the other side: in a mirror */
+    CHECK(at(b, handles_stretch(b, 1, 0, 0, 0, true, false), 100, 225, 0, 275));            /* past the other side: in a mirror */
     Stretch s = handles_stretch(b, 1, 0, 100, 0, true, false);                              /* and never nothing */
-    CHECK(fabs(s.sx * 200) >= 1 - 1e-9 && s.sy == 1);
+    CHECK(fabs(s.sx * 200) >= 1 - 1e-9 && fabs(s.sy * 100) >= 1 - 1e-9);
     s = handles_stretch(b, 1, 1, 100, 200, true, false);
     CHECK(s.sx > 0 && s.sx == s.sy);
     /* the other ways: a corner on its own, a side that slants, and both of them at once */
