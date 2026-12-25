@@ -4,9 +4,11 @@
 #include "core/str.h"
 #include "doc/paint.h"
 #include "dock/dock.h"
+#include "files/picture.h"
 #include "files/project_file.h"
 #include "i18n/lang.h"
 #include "jobs/jobs.h"
+#include "media/media.h"
 #include "platform/file_dialog.h"
 #include "platform/fs.h"
 #include "ui/dialog.h"
@@ -237,19 +239,42 @@ bool files_can_quit(void)
 
 /* ---- opening ---- */
 
-typedef struct { char path[1024]; Project *p; const char *why; } Load;
+typedef struct { char path[1024], layer[64]; bool picture; Project *p; const char *why; } Load;
 
 static void load_done(void *arg)
 {
     Load *l = arg;
-    if (l->p) { put(l->p, l->path); library_used(l->path); } else notice_say(tr(l->why), true);
+    if (l->p && l->picture) put(l->p, "");      /* its file is another one, still to be chosen */
+    else if (l->p) { put(l->p, l->path); library_used(l->path); } else notice_say(tr(l->why), true);
     mem_free(l);
+}
+
+/* PNG counts in metres, and 96 comes back as 95.99. */
+static double tidy_dpi(double v) { return fabs(v - floor(v + .5)) < .05 ? floor(v + .5) : floor(v * 100 + .5) / 100; }
+
+/* A project of its size, with it in a layer. */
+static Project *from_picture(Load *l)
+{
+    Picture q;
+    if (!picture_read_file(l->path, &q, &l->why)) return NULL;
+    char name[96];
+    const char *cut = strrchr(l->path, '\\');
+    str_copy(name, sizeof name, cut ? cut + 1 : l->path);
+    char *dot = strrchr(name, '.');
+    if (dot && dot != name) *dot = 0;
+    Project *p = project_new(name, CM_RGB, PRINT_COATED, q.dpi > 0 ? tidy_dpi(q.dpi) : 72, UNIT_PX);
+    Canvas *c = canvas_make(name, q.w, q.h, 0, l->layer);
+    store_free(c->layer.v[0].store);
+    c->layer.v[0].store = placed_from(q.px, q.w, q.h);
+    project_add(p, c, 0);
+    picture_free(&q);
+    return p;
 }
 
 static void load_job(void *arg)
 {
     Load *l = arg;
-    l->p = project_load(l->path, &l->why);
+    if (l->picture) l->p = from_picture(l); else l->p = project_load(l->path, &l->why);
     jobs_to_ui(load_done, l);
 }
 
@@ -261,6 +286,8 @@ static void open_chosen(const char *from, void *u)
     if (!from) return;
     Load *l = mem_alloc(sizeof *l);
     str_copy(l->path, sizeof l->path, from);
+    str_copy(l->layer, sizeof l->layer, tr("paper"));
+    l->picture = picture_is_file(from);
     when_safe(do_open, mem_free, l);
 }
 
@@ -269,5 +296,5 @@ void files_open(const char *from)
     if (from) { open_chosen(from, NULL); return; }
     char folder[1024];
     files_folder(folder, sizeof folder);
-    file_ask(&(FileAsk){ .owner = window_handle(), .title = tr("file.open"), .kind = { { "Iro", "*.iro;*.irop" } }, .kinds = 1, .folder = path[0] ? folder : NULL, .done = open_chosen });
+    file_ask(&(FileAsk){ .owner = window_handle(), .title = tr("file.open"), .kind = { { tr("file.kinds"), "*.iro;*.irop;" PICTURE_PATTERNS }, { "Iro", "*.iro;*.irop" }, { tr("picture.kind"), PICTURE_PATTERNS } }, .kinds = 3, .folder = path[0] ? folder : NULL, .done = open_chosen });
 }

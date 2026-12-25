@@ -1,0 +1,121 @@
+/* Text into pixels: the outline of each letter, already turned and scaled, over
+   every tile it touches. */
+#include "doc/transform.h"
+#include "files/resources.h"
+#include "gfx/raster.h"
+#include "jobs/jobs.h"
+#include "media/fonts.h"
+#include "media/media.h"
+#include "media/typeset.h"
+
+static Typeface *face_of(const Project *p, const Origin *o)
+{
+    char where[520];
+    int face = o->face;
+    Typeface *t = NULL;
+    for (int i = 0; i < p->res.n && !t; i++) {
+        if (strcmp(p->res.v[i].name, o->res)) continue;
+        resource_where(p, &p->res.v[i], where, sizeof where);
+        t = typeface_get(where, face);
+    }
+    if (!t && o->family[0] && fonts_find(o->family, o->style, where, sizeof where, &face)) t = typeface_get(where, face);
+    return t;
+}
+
+typedef struct { int glyph; Path path; float box[4]; } Shape;           /* turned, but at 0, 0 */
+typedef struct { const Font *font; Shape *shape; const Origin *o; float tol; } Cutting;
+
+static void cut(int i, void *ctx)
+{
+    const Cutting *c = ctx;
+    Shape *s = &c->shape[i];
+    double k = c->o->size / font_units(c->font);
+    const double *m = c->o->m;
+    float box[4];
+    path_reset(&s->path, c->tol);
+    if (!font_outline(c->font, s->glyph, &s->path, box)) return;
+    s->box[0] = s->box[1] = 1e9f;
+    s->box[2] = s->box[3] = -1e9f;
+    for (int q = 0; q < s->path.pt.n; q++) {
+        Pt *t = &s->path.pt.v[q];
+        double x = t->x * k, y = -t->y * k;
+        *t = (Pt){ (float)(m[0] * x + m[1] * y), (float)(m[3] * x + m[4] * y) };
+        s->box[0] = fmin2(s->box[0], t->x); s->box[1] = fmin2(s->box[1], t->y);
+        s->box[2] = fmax2(s->box[2], t->x); s->box[3] = fmax2(s->box[3], t->y);
+    }
+}
+
+typedef struct { const Shape *s; double x, y; int x0, y0, x1, y1; } Put;
+typedef struct { Store *to; const Put *put; int n; u32 color; } Fill;
+
+static void fill(int i, void *ctx)
+{
+    const Fill *f = ctx;
+    Store *s = f->to;
+    int left = (s->x0 + i % s->w) * TILE, top = (s->y0 + i / s->w) * TILE;
+    u8 *mask = NULL;
+    for (int k = 0; k < f->n; k++) {
+        const Put *p = &f->put[k];
+        int x0 = imax(p->x0, left), y0 = imax(p->y0, top), x1 = imin(p->x1, left + TILE), y1 = imin(p->y1, top + TILE);
+        if (x0 >= x1 || y0 >= y1) continue;
+        if (!mask) mask = mem_alloc(TILE * TILE);
+        Mask m = { mask + (y0 - top) * TILE + (x0 - left), x1 - x0, y1 - y0, TILE };
+        raster_fill(&p->s->path, 1, 1, (float)(p->x - x0), (float)(p->y - y0), m);
+    }
+    Block *b = mask ? block_new() : NULL;
+    if (b) {
+        u32 r = f->color >> 16 & 255, g = f->color >> 8 & 255, bl = f->color & 255;
+        for (int k = 0; k < TILE * TILE; k++) {
+            u32 a = mask[k];
+            if (a) b->px[k] = a << 24 | (r * a + 127) / 255 << 16 | (g * a + 127) / 255 << 8 | (bl * a + 127) / 255;
+        }
+        s->at[i] = b;
+    }
+    mem_free(mask);
+}
+
+static int by_glyph(const void *a, const void *b) { return ((const Shape *)a)->glyph - ((const Shape *)b)->glyph; }
+
+Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
+{
+    Typeface *face = face_of(p, o);
+    if (!face) return NULL;
+    const Font *font = typeface_font(face);
+    const double *m = o->m;
+    Typeset t;
+    typeset(font, o, &t);
+    /* each letter once, however many times it is used */
+    Shape *shape = mem_alloc((size_t)(t.letter.n + 1) * sizeof *shape);
+    int n = 0;
+    for (int i = 0; i < t.letter.n; i++) shape[i].glyph = t.letter.v[i].glyph;
+    qsort(shape, (size_t)t.letter.n, sizeof *shape, by_glyph);
+    for (int i = 0; i < t.letter.n; i++) if (!n || shape[n - 1].glyph != shape[i].glyph) shape[n++].glyph = shape[i].glyph;
+    double grow = o->size / font_units(font) * fmax(hypot(m[0], m[3]), hypot(m[1], m[4]));
+    jobs_for(n, cut, &(Cutting){ font, shape, o, (float)(.05 / fmax(grow, 1e-9)) });
+    Put *put = mem_alloc((size_t)(t.letter.n + 1) * sizeof *put);
+    int puts = 0, box[4] = { 0, 0, tw * TILE, th * TILE };
+    for (int i = 0; i < t.letter.n; i++) {
+        const Letter *l = &t.letter.v[i];
+        const Shape *s = bsearch(&(Shape){ .glyph = l->glyph }, shape, (size_t)n, sizeof *shape, by_glyph);
+        if (!s->path.pt.n) continue;
+        Put q = { .s = s, .x = m[0] * l->x + m[1] * l->y + m[2], .y = m[3] * l->x + m[4] * l->y + m[5] };
+        /* what is far away is not kept: nobody will come to see it */
+        const double most = 4 * CANVAS_MOST;
+        if (q.x + s->box[2] < -most || q.x + s->box[0] > most || q.y + s->box[3] < -most || q.y + s->box[1] > most) continue;
+        q.x0 = (int)floor(q.x + s->box[0]); q.y0 = (int)floor(q.y + s->box[1]);
+        q.x1 = (int)ceil(q.x + s->box[2]); q.y1 = (int)ceil(q.y + s->box[3]);
+        box[0] = imin(box[0], imax(q.x0, -CANVAS_MOST)); box[1] = imin(box[1], imax(q.y0, -CANVAS_MOST));
+        box[2] = imax(box[2], imin(q.x1, 2 * CANVAS_MOST)); box[3] = imax(box[3], imin(q.y1, 2 * CANVAS_MOST));
+        put[puts++] = q;
+    }
+    int x0 = (int)floor(box[0] / (double)TILE), y0 = (int)floor(box[1] / (double)TILE);
+    int x1 = (box[2] + TILE - 1) / TILE, y1 = (box[3] + TILE - 1) / TILE;
+    Store *s = store_new(x0, y0, x1 - x0, y1 - y0);
+    if (puts) jobs_for(s->w * s->h, fill, &(Fill){ s, put, puts, o->color });
+    for (int i = 0; i < n; i++) path_free(&shape[i].path);
+    mem_free(shape);
+    mem_free(put);
+    typeset_free(&t);
+    typeface_free(face);
+    return s;
+}

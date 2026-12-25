@@ -23,6 +23,7 @@ static bool can_paint(void)
     canvas = work->canvas.v[work->active];
     const Layer *l = canvas_layer(canvas);
     if (l->locked) { work_refuse("layer.is.locked"); return false; }
+    if (l->origin) { work_refuse(l->origin->kind == ORIGIN_TEXT ? "layer.is.text" : "layer.is.image"); return false; }
     if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
     store = l->store;
     keep_alpha = l->keep_alpha;

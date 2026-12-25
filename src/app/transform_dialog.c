@@ -3,6 +3,7 @@
 #include "doc/edit.h"
 #include "doc/paint.h"
 #include "i18n/lang.h"
+#include "media/media.h"
 #include "ui/dialog.h"
 #include "ui/widgets.h"
 
@@ -45,7 +46,7 @@ static void view(Rect c, void *user)
     Answer a = dialog_foot(foot, tr("apply"), true, tr("transform.reset"));
     if (a == DIALOG_THIRD) { angle = 0; wide = high = 100; show(); }
     if (a == DIALOG_NO && sent) paint_undo();
-    if (a == DIALOG_YES || a == DIALOG_NO) dialog_close();
+    if (a == DIALOG_YES || a == DIALOG_NO) { dialog_close(); placed_forget(); }
 }
 
 void transform_dialog(void)

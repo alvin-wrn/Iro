@@ -61,6 +61,7 @@ A block without paint is not written.
     "background": "#F1DCC0",
     "activeLayer": 1,
     "guides": [{ "vertical": true, "at": 1330 }],
+    "freeGuides": [{ "x": 400, "y": 300, "angle": 30 }, { "x": 900, "y": 600, "angle": 0, "radius": 250, "sweep": 360 }],
     "layers": [{
       "name": "Sky",
       "blend": "normal",
@@ -79,8 +80,29 @@ A block without paint is not written.
 - `pixelAspect` is the width of a pixel for a height of 1. Without it, 1.
 - `preview` says where the small picture for the list of projects is, so the list does not read the layers.
 - Without `background`, the canvas is transparent.
+- `freeGuides` are the slanted ones, which go through `x`, `y` at `angle` degrees, and the arcs, with their center there: `sweep` degrees from `angle` on. They are apart so that an earlier Iro reads the others.
 - Layers go from the bottom to the top. `firstBlock` and `blocks` say which rows of the table are theirs.
 - The names of `mode` are in `color_mode_ids`, those of `print` in `print_ids`, those of `blend` in `blend_ids`, and those of `media` in `media_ids`.
+
+## Pictures and text
+
+A layer made from a picture or from text has an `origin`. Its pixels are in its blocks as in any other, so a program that does not know about it still shows the layer.
+
+```json
+"origin": {
+  "kind": "text",
+  "resource": "Lora",
+  "matrix": [1, 0, 200, 0, 1, 340],
+  "text": "Hello",
+  "family": "Lora", "style": "Regular", "face": 0,
+  "size": 64, "leading": 0, "tracking": 0, "align": "left",
+  "color": "#191209"
+}
+```
+
+- `matrix` takes a point of the picture, or of the text, to the canvas: `x' = m0 x + m1 y + m2`, `y' = m3 x + m4 y + m5`. The text begins where its first line stands.
+- `resource` is the name of a file in `resources`. With `kind` `image` there are only `width` and `height` besides, in pixels.
+- `leading` is in sizes, and 0 is what the font says; `tracking`, in thousandths of the size; `wide`, if there is one, is the width of the box where lines are cut.
 
 ## Files of the project
 
@@ -91,5 +113,7 @@ A block without paint is not written.
 | `link` | They stay where they are, and `path` says where |
 | `folder` | They are copied beside the project, in `fonts`, `images` and `files`; `path` starts at the folder of the project, which can be moved or shared whole |
 | `pack` | Everything goes in one `.irop` |
+
+A resource with `byItself` came with a layer, and goes away when no layer uses it.
 
 A `.irop` is a ZIP: `project.iro`, stored without compressing because its blocks already are, and the same three folders. Any program for ZIP can take the files out.

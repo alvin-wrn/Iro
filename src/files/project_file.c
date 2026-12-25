@@ -38,6 +38,7 @@ static void put_together(const u8 *in, u32 *px)
 
 const char *project_ext(Media m) { return m == MEDIA_PACK ? "irop" : "iro"; }
 
+static const char *const text_aligns[TEXT_ALIGNS] = { "left", "center", "right" };
 #define INNER "project.iro"             /* its name in the archive of a self-contained one */
 
 /* ---- saving ---- */
@@ -92,6 +93,30 @@ static void hex(JsonOut *w, const char *key, u32 c)
     jw_str(w, key, s);
 }
 
+static void index_origin(JsonOut *w, const Origin *o)
+{
+    jw_begin(w, "origin", '{');
+    jw_str(w, "kind", o->kind == ORIGIN_TEXT ? "text" : "image");
+    jw_str(w, "resource", o->res);
+    jw_begin(w, "matrix", '[');
+    for (int i = 0; i < 6; i++) jw_num(w, NULL, o->m[i]);
+    jw_end(w, ']');
+    if (o->kind == ORIGIN_IMAGE) { jw_num(w, "width", o->w); jw_num(w, "height", o->h); }
+    else {
+        jw_str(w, "text", o->text ? o->text : "");
+        jw_str(w, "family", o->family);
+        jw_str(w, "style", o->style);
+        jw_num(w, "face", o->face);
+        jw_num(w, "size", o->size);
+        jw_num(w, "leading", o->leading);
+        jw_num(w, "tracking", o->tracking);
+        if (o->wide > 0) jw_num(w, "wide", o->wide);
+        jw_str(w, "align", text_aligns[o->align]);
+        hex(w, "color", o->color);
+    }
+    jw_end(w, '}');
+}
+
 static void index_canvas(JsonOut *w, const Canvas *c, int *first, const int *counts)
 {
     jw_begin(w, NULL, '{');
@@ -101,13 +126,28 @@ static void index_canvas(JsonOut *w, const Canvas *c, int *first, const int *cou
     if (c->paper) hex(w, "background", c->paper);
     jw_num(w, "activeLayer", c->active);
     jw_begin(w, "guides", '[');
+    int free_ = 0;
     for (int i = 0; i < c->guide.n; i++) {
+        if (c->guide.v[i].shape != GUIDE_STRAIGHT) { free_++; continue; }
         jw_begin(w, NULL, '{');
         jw_bool(w, "vertical", c->guide.v[i].vertical);
         jw_num(w, "at", c->guide.v[i].at);
         jw_end(w, '}');
     }
     jw_end(w, ']');
+    /* apart, so that an older Iro does not take them for straight ones */
+    if (free_) jw_begin(w, "freeGuides", '[');
+    for (int i = 0; i < c->guide.n; i++) {
+        const Guide *g = &c->guide.v[i];
+        if (g->shape == GUIDE_STRAIGHT) continue;
+        jw_begin(w, NULL, '{');
+        jw_num(w, "x", g->x);
+        jw_num(w, "y", g->y);
+        jw_num(w, "angle", g->angle);
+        if (g->shape == GUIDE_ARC) { jw_num(w, "radius", g->radius); jw_num(w, "sweep", g->sweep); }
+        jw_end(w, '}');
+    }
+    if (free_) jw_end(w, ']');
     jw_begin(w, "layers", '[');
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
@@ -120,6 +160,7 @@ static void index_canvas(JsonOut *w, const Canvas *c, int *first, const int *cou
         jw_bool(w, "keepAlpha", l->keep_alpha);
         jw_num(w, "firstBlock", *first);
         jw_num(w, "blocks", counts[i]);
+        if (l->origin) index_origin(w, l->origin);
         *first += counts[i];
         jw_end(w, '}');
     }
@@ -173,6 +214,7 @@ static void write(const Project *p, Out *f, char (*rel)[520])
             jw_begin(&w, NULL, '{');
             jw_str(&w, "name", p->res.v[i].name);
             jw_str(&w, "path", rel[i]);
+            if (p->res.v[i].by_itself) jw_bool(&w, "byItself", true);
             jw_end(&w, '}');
         }
         jw_end(&w, ']');
@@ -252,6 +294,31 @@ static int number(const Json *j, const char *key, int lo, int hi, int def)
     return v < lo ? lo : v > hi ? hi : (int)v;
 }
 
+/* NULL when it makes no sense: then the layer is a painted one. */
+static Origin *read_origin(const Json *j)
+{
+    Origin o = { .kind = !strcmp(json_str(j, "kind", ""), "text") ? ORIGIN_TEXT : ORIGIN_IMAGE };
+    int n = 0;
+    if (!j || (o.kind == ORIGIN_IMAGE && strcmp(json_str(j, "kind", ""), "image"))) return NULL;
+    json_each(m, json_get(j, "matrix")) { if (n < 6) o.m[n] = m->num; n++; }
+    for (int i = 0; i < 6; i++) if (!isfinite(o.m[i]) || fabs(o.m[i]) > 1e7) return NULL;
+    if (n != 6 || fabs(o.m[0] * o.m[4] - o.m[1] * o.m[3]) < 1e-12) return NULL;
+    str_copy(o.res, sizeof o.res, json_str(j, "resource", ""));
+    o.w = number(j, "width", 0, CANVAS_MOST, 0);
+    o.h = number(j, "height", 0, CANVAS_MOST, 0);
+    if (o.kind == ORIGIN_IMAGE) return o.w && o.h ? origin_new(&o, NULL) : NULL;
+    str_copy(o.family, sizeof o.family, json_str(j, "family", ""));
+    str_copy(o.style, sizeof o.style, json_str(j, "style", ""));
+    o.face = number(j, "face", 0, 1000, 0);
+    o.size = fmin(20000, fmax(.1, json_num(j, "size", 48)));
+    o.leading = fmin(20, fmax(0, json_num(j, "leading", 0)));
+    o.tracking = fmin(10000, fmax(-1000, json_num(j, "tracking", 0)));
+    o.wide = fmin(1e6, fmax(0, json_num(j, "wide", 0)));
+    for (int i = 0; i < TEXT_ALIGNS; i++) if (!strcmp(json_str(j, "align", ""), text_aligns[i])) o.align = (TextAlign)i;
+    if (!parse_hex_color(json_str(j, "color", ""), &o.color)) o.color = 0xFF000000;
+    return origin_new(&o, json_str(j, "text", ""));
+}
+
 static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, Load *l, int *n)
 {
     u32 first = (u32)number(j, "firstBlock", 0, 1 << 30, 0), count = (u32)number(j, "blocks", 0, 1 << 30, 0);
@@ -268,6 +335,7 @@ static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, L
         x1 = imax(x1, e.tx + 1); y1 = imax(y1, e.ty + 1);
     }
     a.store = store_new(x0, y0, x1 - x0, y1 - y0);
+    a.origin = read_origin(json_get(j, "origin"));
     vec_push(&c->layer, a);
     for (u32 i = 0; i < count; i++) l->v[(*n)++] = (Want){ a.store, table + (first + i) * sizeof(Entry) };
     return true;
@@ -290,7 +358,12 @@ static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l,
         if (s && !parse_hex_color(s, &paper)) paper = 0xFFFFFFFF;
         Canvas *c = canvas_make(json_str(cj, "name", ""), w, h, paper, NULL);
         project_add(p, c, p->canvas.n);
-        json_each(g, json_get(cj, "guides")) { Guide a = { json_bool(g, "vertical", false), json_num(g, "at", 0) }; vec_push(&c->guide, a); }
+        json_each(g, json_get(cj, "guides")) { Guide a = { .vertical = json_bool(g, "vertical", false), .at = json_num(g, "at", 0) }; if (guide_tidy(&a)) vec_push(&c->guide, a); }
+        json_each(g, json_get(cj, "freeGuides")) {
+            Guide a = { .shape = json_get(g, "radius") ? GUIDE_ARC : GUIDE_ANGLED, .x = json_num(g, "x", 0), .y = json_num(g, "y", 0), .angle = json_num(g, "angle", 0),
+                        .radius = json_num(g, "radius", 0), .sweep = json_num(g, "sweep", 360) };
+            if (guide_tidy(&a)) vec_push(&c->guide, a);
+        }
         json_each(lj, json_get(cj, "layers")) if (ok) ok = *n + number(lj, "blocks", 0, 1 << 30, 0) <= (int)entries && read_layer(lj, c, table, entries, l, n);
         if (!ok || !c->layer.n) { ok = false; break; }
         c->active = number(cj, "activeLayer", 0, c->layer.n - 1, 0);
@@ -338,8 +411,9 @@ static void read_resources(const Json *j, Project *p, const char *path, bool zip
         /* only what stays in its folder is relative */
         if (!fs_path_is_safe(at_)) str_copy(s, sizeof s, at_);
         else snprintf(s, sizeof s, zip ? "%s|%s" : "%s\\%s", zip ? path : folder, at_);
-        if (!zip) for (char *c = s; *c; c++) if (*c == '/') *c = '\\';
+        if (!zip) for (char *c = s; *c && *c != '|'; c++) if (*c == '/') *c = '\\';
         project_add_resource(p, s, name);
+        p->res.v[p->res.n - 1].by_itself = json_bool(r, "byItself", false);
     }
 }
 

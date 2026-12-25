@@ -23,6 +23,8 @@ typedef struct {
     float (*options)(Rect r, void *user);               /* returns the height it used */
     float (*size)(void *user);  /* diameter of the circle at the pointer; NULL = none */
     void (*resize)(void *user, float size);             /* Alt and the wheel; NULL = it has no size */
+    void (*over)(const ToolEvent *e, bool here, void *user);        /* draws over the picture; here: the pointer is on it */
+    void (*leave)(void *user);  /* another one was chosen, or the canvas is not seen any more */
     void *user;
     const void *owner;
 } Tool;
@@ -33,11 +35,14 @@ int tool_count(void);
 const Tool *tool_at(int i);
 const Tool *tool_current(void);
 void tool_choose(const char *id);
+void tool_rest(void);           /* there is no canvas in sight */
 bool tool_key(int vk);          /* a tool was chosen, or its size changed with [ ] */
 
 void tools_register(void);      /* those of Iro */
 void tool_move_register(void);
 void tool_brushes_register(void);
+void tool_guide_register(void);
+void tool_text_register(void);
 void tool_view_register(void);
 
 #endif

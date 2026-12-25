@@ -11,6 +11,7 @@ typedef struct { double m[6]; } Affine;
 
 Affine affine_turn(Turn t, const int box[4]);           /* the box keeps its corner on whole pixels, and its middle */
 Affine affine_about(double cx, double cy, double degrees, double sx, double sy);       /* clockwise */
+Affine affine_after(const Affine *a, const double first[6]);     /* first that one, and then a */
 bool affine_invert(const Affine *a, Affine *out);
 
 /* The same picture after it, over a canvas of tw by th tiles. smooth: blends

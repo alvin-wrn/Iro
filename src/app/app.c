@@ -1,4 +1,5 @@
 #include "app/app.h"
+#include "app/bring.h"
 #include "app/commands.h"
 #include "app/config.h"
 #include "app/files.h"
@@ -10,6 +11,7 @@
 #include "ext/ext.h"
 #include "i18n/lang.h"
 #include "jobs/jobs.h"
+#include "media/fonts.h"
 #include "panels/panel.h"
 #include "platform/clock.h"
 #include "platform/http.h"
@@ -38,7 +40,7 @@ static void layout(void)
     }
     Rect status = cut_bottom(&r, dp(STATUS_H));
     r = (Rect){ r.x0 + dp(3), r.y0, r.x1 - dp(3), r.y1 };
-    if (!project_current()) home_layout(r);
+    if (!project_current()) { tool_rest(); home_layout(r); }
     else {
         dock_layout(r);
         if (dock_empty()) welcome_layout(r);
@@ -163,9 +165,11 @@ static bool closing(void)
     return true;
 }
 
+static void dropped(const char *paths, float x, float y) { if (!setup) bring_files(paths, x, y); }
+
 static const WindowEvents events = {
     .resized = resized, .scaled = scaled, .key = key, .key_up = key_up,
-    .surroundings = device_surroundings_changed, .tick = jobs_drain_ui, .closing = closing,
+    .surroundings = device_surroundings_changed, .tick = jobs_drain_ui, .closing = closing, .dropped = dropped,
 };
 
 /* ---- the loop ---- */
@@ -236,6 +240,7 @@ int app_run(const char *data, const char *project)
     sampler_stop();
     paint_stop();
     jobs_stop();
+    fonts_stop();
     device_stop();
     return 0;
 }

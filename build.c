@@ -294,6 +294,8 @@ static char *resources(void)
        "  END\n END\n BLOCK \"VarFileInfo\"\n BEGIN\n  VALUE \"Translation\", 0x409, 1200\n END\nEND\n", a, b, c, a, b, c, ver, ver);
     RC("LOGO RCDATA \"assets/iro.svg\"\n");
     add(&deps, "assets/iro.svg");
+    RC("BROTLI_WORDS RCDATA \"assets/brotli-words.bin\"\n");
+    add(&deps, "assets/brotli-words.bin");
     List icons = { 0 };
     walk("assets/icons", ".svg", false, &icons);
     for (int i = 0; i < icons.n; i++) {

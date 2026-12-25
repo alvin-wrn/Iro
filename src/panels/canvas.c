@@ -113,7 +113,8 @@ static void draw(Rect r, void *user)
     }
     view_place(c, r);
     const Tool *tool = tool_current();
-    bool guiding = guides_mouse(p, c, top, left, !panning && !drawing && !view_has_hand(), in.ctrl || !strcmp(tool->id, "move"));
+    bool taking = in.ctrl || !strcmp(tool->id, "move") || !strcmp(tool->id, "guide");
+    bool guiding = guides_mouse(p, c, top, left, corner, !panning && !drawing && !view_has_hand(), taking);
     mouse(r, guiding);
     if (ui_over(r) && in.released[MOUSE_RIGHT]) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });
 
@@ -121,13 +122,17 @@ static void draw(Rect r, void *user)
     draw_rect(r, 0, theme.pasteboard);
     picture_draw(c);
     grid_draw(c);
-    guides_draw(p, c);
+    guides_draw(p, c, taking);
+    ToolEvent e = event();
     if (!guiding && (ui_over(r) || drawing)) pointer(tool);
+    if (tool->over) tool->over(&e, !guiding && !panning && !view_has_hand() && ui_over(r), tool->user);
     clip_pop();
     if (assist.rulers) rulers_draw(p, top, left, corner);
 }
 
+static void visible(bool on) { if (!on) tool_rest(); }
+
 void panel_canvas_register(void)
 {
-    panel_add(&(Panel){ .id = "canvas", .works = true, .title = "panel.canvas", .icon = "canvas", .home = HOME_CENTER, .size = 800, .draw = draw });
+    panel_add(&(Panel){ .id = "canvas", .works = true, .title = "panel.canvas", .icon = "canvas", .home = HOME_CENTER, .size = 800, .draw = draw, .visible = visible });
 }

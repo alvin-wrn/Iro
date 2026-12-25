@@ -18,28 +18,73 @@ static void title(Rect *c, const char *key)
 
 static void flag(Rect *c, const char *key, bool *v) { toggle(ui_id(key, 0), cut_top(c, dp(20)), tr(key), v); }
 
-static void list(Rect *c, const Project *p, const Canvas *cv)
+static void put(int i, Guide g) { edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = i, .guide = g }); }
+
+/* Two numbers side by side after a name. */
+static bool pair(Rect *c, const char *name, const char *id, int i, double *a, double *b, double lo, double hi, int decimals, const char *unit)
 {
-    double k = unit_px(p->unit, p->dpi);
-    for (int i = 0; i < cv->guide.n; i++) {
-        const Guide *g = &cv->guide.v[i];
-        Rect row = cut_top(c, dp(ROW_H));
-        cut_top(c, dp(2));
-        if (small_button(ui_id("delete", i), cut_right(&row, dp(ROW_H)), "clear", tr("guides.delete"), true)) edit_do((Edit){ .kind = EDIT_GUIDE_DELETE, .a = i });
-        draw_text(cut_left(&row, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, tr(g->vertical ? "guides.vertical" : "guides.horizontal"));
-        double v = g->at / k, most = CANVAS_MOST / k;
-        if (number_field(ui_id("at", i), row, &v, -most, most, unit_decimals(p->unit), unit_names[p->unit])) edit_do((Edit){ .kind = EDIT_GUIDE_MOVE, .a = i, .v = v * k });
-    }
-    Rect row = cut_top(c, dp(BUTTON_H));
-    float w = floorf((rect_w(row) - dp(4)) / 2);
-    for (int i = 0; i < 2; i++) {
-        const char *s = tr(i ? "guides.add.horizontal" : "guides.add.vertical");
-        if (button(ui_id("add", i), cut_left(&row, w), s, BUTTON_PLAIN, true)) edit_do((Edit){ .kind = EDIT_GUIDE_ADD, .b = !i, .v = (i ? cv->h : cv->w) / 2.0 });
-        cut_left(&row, dp(4));
-    }
-    cut_top(c, dp(ROW_GAP));
+    Rect row = cut_top(c, dp(ROW_H));
+    cut_top(c, dp(2));
+    draw_text(cut_left(&row, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, name);
+    Rect first = b ? cut_left(&row, floorf((rect_w(row) - dp(4)) / 2)) : row;
+    bool changed = number_field(ui_id(id, i * 2), first, a, lo, hi, decimals, unit);
+    if (!b) return changed;
+    cut_left(&row, dp(4));
+    return number_field(ui_id(id, i * 2 + 1), row, b, lo, hi, decimals, unit) || changed;
 }
 
+static void one(Rect *c, const Project *p, const Guide *old, int i)
+{
+    static const char *const names[] = { "", "guide.line", "guide.arc" };
+    double k = unit_px(p->unit, p->dpi), most = CANVAS_MOST / k;
+    int d = unit_decimals(p->unit);
+    const char *unit = unit_names[p->unit];
+    Guide g = *old;
+    bool straight = g.shape == GUIDE_STRAIGHT;
+    const char *name = straight ? g.vertical ? "guides.vertical" : "guides.horizontal" : g.sweep >= 360 ? "guide.circle" : names[g.shape];
+    Rect row = cut_top(c, dp(ROW_H));
+    cut_top(c, dp(2));
+    if (small_button(ui_id("delete", i), cut_right(&row, dp(ROW_H)), "clear", tr("guides.delete"), true)) edit_do((Edit){ .kind = EDIT_GUIDE_DELETE, .a = i });
+    draw_text(cut_left(&row, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, straight ? theme.muted : theme.text, tr(name));
+    if (straight) {
+        double v = g.at / k;
+        if (number_field(ui_id("at", i), row, &v, -most, most, d, unit)) edit_do((Edit){ .kind = EDIT_GUIDE_MOVE, .a = i, .v = v * k });
+        return;
+    }
+    double v = g.shape == GUIDE_ARC ? g.radius / k : g.angle;
+    if (g.shape == GUIDE_ARC) { if (number_field(ui_id("at", i), row, &v, 1 / k, most, d, unit)) { g.radius = v * k; put(i, g); } }
+    else if (number_field(ui_id("at", i), row, &v, -360, 360, 1, "\xC2\xB0")) { g.angle = v; put(i, g); }
+    double x = g.x / k, y = g.y / k;
+    if (pair(c, "X, Y", "xy", i, &x, &y, -most, most, d, unit)) {
+        if (x != g.x / k) g.x = x * k;
+        if (y != g.y / k) g.y = y * k;
+        put(i, g);
+    }
+    if (g.shape == GUIDE_ARC && pair(c, tr("guide.from.sweep"), "sweep", i, &g.angle, &g.sweep, -360, 360, 1, "\xC2\xB0")) put(i, g);
+    cut_top(c, dp(4));
+}
+
+static void list(Rect *c, const Project *p, const Canvas *cv)
+{
+    static const char *const add[] = { "guides.add.vertical", "guides.add.horizontal", "guides.add.angled", "guides.add.circle" };
+    double w = cv->w, h = cv->h;
+    const Guide fresh[] = {
+        { .vertical = true, .at = w / 2 }, { .at = h / 2 },
+        { .shape = GUIDE_ANGLED, .x = w / 2, .y = h / 2, .angle = 45 },
+        { .shape = GUIDE_ARC, .x = w / 2, .y = h / 2, .radius = floor(fmax(4, fmin(w * p->aspect, h)) / 4), .sweep = 360 },
+    };
+    for (int i = 0; i < cv->guide.n; i++) one(c, p, &cv->guide.v[i], i);
+    cut_top(c, dp(ROW_GAP));
+    for (int i = 0; i < 4; i += 2) {
+        Rect row = cut_top(c, dp(BUTTON_H));
+        float half = floorf((rect_w(row) - dp(4)) / 2);
+        for (int k = i; k < i + 2; k++) {
+            if (button(ui_id("add", k), cut_left(&row, half), tr(add[k]), BUTTON_PLAIN, true)) { assist.guides = true; put(-1, fresh[k]); }
+            cut_left(&row, dp(4));
+        }
+        cut_top(c, dp(ROW_GAP));
+    }
+}
 /* The colours that are seen over most pictures. */
 static void colors(Rect *c)
 {
@@ -93,6 +138,13 @@ static void draw(Rect r, void *user)
     r = rect_inset(r, dp(8));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &scroll);
     float top = c.y0;
+    title(&c, "panel.guides");
+    flag(&c, "view.rulers", &assist.rulers);
+    flag(&c, "view.guides", &assist.guides);
+    flag(&c, "guides.lock", &assist.locked);
+    cut_top(&c, dp(ROW_GAP));
+    if (project_canvas()) list(&c, project_current(), project_canvas());
+    cut_top(&c, dp(8));
     title(&c, "magnet");
     flag(&c, "magnet.on", &assist.snap);
     slider(ui_id("range", 0), cut_top(&c, dp(ROW_H)), tr("magnet.range"), &assist.range, 1, 60, 1.5, " px");
@@ -105,12 +157,6 @@ static void draw(Rect r, void *user)
     flag(&c, "magnet.strokes", &assist.strokes);
     cut_top(&c, dp(8));
     grid(&c);
-    title(&c, "panel.guides");
-    flag(&c, "view.rulers", &assist.rulers);
-    flag(&c, "view.guides", &assist.guides);
-    flag(&c, "guides.lock", &assist.locked);
-    cut_top(&c, dp(ROW_GAP));
-    if (project_canvas()) list(&c, project_current(), project_canvas());
     scroll_end(ui_id("scroll", 0), view, &scroll, c.y0 - top);
 }
 

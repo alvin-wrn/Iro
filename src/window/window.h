@@ -14,6 +14,7 @@ typedef struct {
     void (*surroundings)(void);        /* the power, the screens, or which one it is on */
     void (*tick)(void);                 /* work for the interface thread is waiting */
     bool (*closing)(void);              /* false: stay open */
+    void (*dropped)(const char *paths, float x, float y);       /* files; each path ended by a zero, and one more at the end */
 } WindowEvents;
 
 typedef struct { int x, y, w, h; bool maximized; } Placement;

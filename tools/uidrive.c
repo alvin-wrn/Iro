@@ -3,13 +3,14 @@
 
      move x y | down x y | up x y | click x y | right x y | double x y
      drag x0 y0 x1 y1 | wheel x y notches | key vk | ctrl vk | type text | wait ms
-     size w h | shot file.bmp | close
+     drop x y file | size w h | shot file.bmp | close
      rdrag x0 y0 x1 y1: with the right button
      lat x y px py n ms: clicks n times at x y, every ms, and says how long the
      pixel px py takes to change on the real screen (the window must be in sight) */
 #include "core/str.h"
 #include "platform/fs.h"
 #include "platform/win.h"
+#include <shlobj.h>
 
 static HWND found;
 static DWORD wanted;
@@ -143,6 +144,18 @@ int main(int argc, char **argv)
             for (int k = 1; k <= 16; k++) send(WM_MOUSEMOVE, MK_RBUTTON, x + (x1 - x) * k / 16, y + (y1 - y) * k / 16);
             send(WM_RBUTTONUP, 0, x1, y1);
             i += 4;
+        }
+        else if (!strcmp(a, "drop")) {          /* drop x y file */
+            wchar_t *w = utf8_to_wide(argv[i + 3]);
+            size_t n = (wcslen(w) + 2) * 2;
+            HGLOBAL g = GlobalAlloc(GHND, sizeof(DROPFILES) + n);
+            DROPFILES *d = GlobalLock(g);
+            *d = (DROPFILES){ .pFiles = sizeof *d, .pt = { x, y }, .fWide = TRUE };
+            memcpy(d + 1, w, n - 2);
+            GlobalUnlock(g);
+            PostMessageW(found, WM_DROPFILES, (WPARAM)g, 0);
+            Sleep(400);
+            i += 3;
         }
         else if (!strcmp(a, "wait")) { Sleep((DWORD)x); i++; }
         else if (!strcmp(a, "size")) { SetWindowPos(found, NULL, 0, 0, x, y, SWP_NOMOVE | SWP_NOZORDER | SWP_NOACTIVATE); Sleep(80); i += 2; }

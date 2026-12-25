@@ -288,7 +288,7 @@ static int symbol(In *s, const Table *t)
     return -1;
 }
 
-bool inflate_exact(void *to, size_t n, const void *data, size_t size)
+static bool inflate(void *to, size_t n, const void *data, size_t size, size_t *got)
 {
     In s = { data, (const u8 *)data + size, 0, 0, false };
     u8 *out = to;
@@ -353,7 +353,17 @@ bool inflate_exact(void *to, size_t n, const void *data, size_t size)
 end:
     mem_free(lt);
     mem_free(dt);
+    *got = at;
     return ok;
+}
+
+bool inflate_exact(void *out, size_t n, const void *data, size_t size) { size_t got; return inflate(out, n, data, size, &got); }
+
+size_t inflate_some(void *out, size_t n, const void *data, size_t size)
+{
+    size_t got;
+    inflate(out, n, data, size, &got);
+    return got;
 }
 
 /* ---- checks ---- */

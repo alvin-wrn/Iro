@@ -6,18 +6,19 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 
 | Folder | What is in it |
 |---|---|
-| `src/core` | Types, arrays, strings, JSON, SHA-256, deflate |
+| `src/core` | Types, arrays, strings, JSON, SHA-256, deflate, Brotli, text being edited |
 | `src/color` | Color spaces, printing inks, color modes, ICC profiles |
 | `src/platform` | Windows: files, HTTPS, clock, power, clipboard, processor and usage counters |
 | `src/jobs` | The thread pool |
-| `src/gfx` | Outlines, rasterizer, SVG, TrueType, the atlas of letters and icons |
+| `src/gfx` | Outlines, rasterizer, SVG, fonts (TrueType, CFF, kerning), the atlas of letters and icons |
 | `src/render` | Drawing commands, changed areas, choice of device; `cpu` and `d3d11` do the drawing |
 | `src/ui` | Views, controls, menus, themes |
 | `src/window` | The frameless window: moving, resizing and snapping |
 | `src/dock` | The tree of panels, the dragging of tabs, floating groups |
 | `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming |
 | `src/canvas` | How a canvas is seen: view, rulers, guides, magnet, grid and composition |
-| `src/files` | The project file, its resources, ZIP, and one file for each format to export |
+| `src/files` | The project file, its resources, ZIP, WOFF, and one file for each format to read (`read_*.c`, `jxl/`) or to export |
+| `src/media` | The pixels of placed pictures and of text; the fonts there are, and setting text in lines |
 | `src/tools`, `src/panels` | One file for each family of tools, and for each panel |
 | `src/i18n`, `src/addons`, `src/ext` | Languages; catalog and installing; DLLs |
 | `src/app` | What puts it together: start, loop, commands, title bar, first run, home, templates, dialogs |
@@ -53,6 +54,8 @@ A project has canvases, and a canvas has layers. Each layer is made of tiles of 
 Pixels stay in sRGB in every color mode: the mode changes how the mix is shown, and what exporting starts from. So changing the mode of a project loses nothing.
 
 Saving works on a frozen copy that shares its tiles with the project, so painting can go on meanwhile. The file takes the place of the old one only when it is complete.
+
+A layer may have an origin: a picture or some text. Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. It cannot be painted on until it is turned into a layer of pixels.
 
 A stroke gathers its coverage apart and is mixed with the tile as it was, so opacity belongs to the whole stroke and flow to each dab.
 

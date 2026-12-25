@@ -36,9 +36,13 @@ typedef enum {
     EDIT_LAYER_SHIFT,       /* a, b: from where it was when the gesture began */
     EDIT_LAYER_TURN,        /* a: one of Turn, around the middle of what it has */
     EDIT_LAYER_SCALE,       /* m: degrees, and how many times wider and higher; b: smooth; as SHIFT, from the beginning of the gesture */
+    EDIT_LAYER_ORIGIN,      /* origin; path: its file, when the project may not have it yet; store: its pixels, if they
+                               are made. `layer`: the one that changes, or the id of a new one */
+    EDIT_LAYER_RASTER,      /* it becomes a painted one; with `store`, a new layer with those pixels, called text */
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where */
+    EDIT_GUIDE_PUT,         /* guide: how it is now; a: -1, a new one */
     EDIT_GUIDE_DELETE, EDIT_GUIDE_CLEAR
 } EditKind;
 
@@ -48,7 +52,10 @@ typedef struct {
     int a, b, c, d;
     double v, m[6];
     char text[96], path[520];
-    Canvas *made;
+    Canvas *made;           /* these three are taken */
+    Origin *origin;
+    Store *store;
+    Guide guide;
     u32 gesture;            /* those with the same one, not 0, are undone together */
 } Edit;
 
@@ -56,5 +63,7 @@ void edit_do(Edit e);       /* returns at once, like all of paint.h */
 
 /* For the paint thread: the project after it, or NULL when nothing changes. */
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused);
+
+void edit_free(Edit *e);
 
 #endif

@@ -1,4 +1,5 @@
 #include "window/window.h"
+#include "core/str.h"
 #include "platform/clock.h"
 #include "render/device.h"
 #include "ui/ui.h"
@@ -69,6 +70,25 @@ static void moved(LPARAM l)
     if (e) { ui_mouse_leave(); set_cursor(frame_edge_cursor(e)); return; }
     mods();
     ui_mouse_move((float)x, (float)y);
+}
+
+static void dropped(HDROP d)
+{
+    StrBuf b = { 0 };
+    POINT at = { 0 };
+    wchar_t w[1024];
+    DragQueryPoint(d, &at);
+    for (UINT i = 0, all = DragQueryFileW(d, 0xFFFFFFFF, NULL, 0); i < all; i++) {
+        if (!DragQueryFileW(d, i, w, COUNT(w))) continue;
+        char *s = wide_to_utf8(w);
+        sb_add(&b, s, strlen(s) + 1);
+        mem_free(s);
+    }
+    DragFinish(d);
+    sb_add(&b, "", 1);
+    SetForegroundWindow(hwnd);
+    events->dropped(b.s, (float)at.x, (float)at.y);
+    sb_free(&b);
 }
 
 static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
@@ -169,6 +189,7 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         return 0;
     }
     case WM_WAKE: events->tick(); return 0;
+    case WM_DROPFILES: dropped((HDROP)w); return 0;
     case WM_CLOSE: if (events->closing()) DestroyWindow(h); return 0;
     case WM_QUERYENDSESSION: events->closing(); return TRUE;
     case WM_DESTROY: PostQuitMessage(0); return 0;
@@ -210,6 +231,7 @@ HWND window_create(const WindowEvents *ev, Placement p, int mw, int mh)
     DwmSetWindowAttribute(hwnd, 34, &none, sizeof none);
     DwmSetWindowAttribute(hwnd, 33, &round, sizeof round);
     SetWindowPos(hwnd, NULL, p.x, p.y, w, h, SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED);
+    if (events->dropped) DragAcceptFiles(hwnd, TRUE);
     return hwnd;
 }
 

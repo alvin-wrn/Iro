@@ -26,6 +26,13 @@ Affine affine_about(double cx, double cy, double degrees, double sx, double sy)
     return o;
 }
 
+Affine affine_after(const Affine *a, const double f[6])
+{
+    const double *m = a->m;
+    return (Affine){ { m[0] * f[0] + m[1] * f[3], m[0] * f[1] + m[1] * f[4], m[0] * f[2] + m[1] * f[5] + m[2],
+                       m[3] * f[0] + m[4] * f[3], m[3] * f[1] + m[4] * f[4], m[3] * f[2] + m[4] * f[5] + m[5] } };
+}
+
 bool affine_invert(const Affine *a, Affine *o)
 {
     const double *m = a->m;

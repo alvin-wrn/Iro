@@ -20,7 +20,10 @@ void snap_point(const Canvas *c, double reach, float *x, float *y);
 void snap_box(const Canvas *c, double reach, const int box[4], double *dx, double *dy);
 
 /* [0] is the vertical line and [1] the horizontal one. */
-typedef struct { bool on[2]; double at[2]; } SnapHold;
+/* That guide does not pull, while it is the one being moved; -1: all do. */
+void snap_ignore(int guide);
+
+typedef struct { bool on[2]; double at[2]; int free_[2]; } SnapHold;      /* free_: 1 + which guide that is not straight, or 0 */
 SnapHold snap_hold(void);
 void snap_release(void);
 

@@ -1,4 +1,5 @@
 #include "files/resources.h"
+#include "core/deflate.h"
 #include "platform/win.h"
 
 static SRWLOCK lock = SRWLOCK_INIT;
@@ -44,6 +45,36 @@ static bool inside(const char *path, Inside *o)
     vec_free(&list);
     if (!found) fs_unmap(&o->m);
     return found;
+}
+
+bool resource_view(const char *path, ResourceView *v)
+{
+    memset(v, 0, sizeof *v);
+    Inside in_;
+    if (!strchr(path, '|')) {
+        if (!fs_map(path, &v->map)) return false;
+        v->p = v->map.p;
+        v->n = (size_t)v->map.n;
+        return true;
+    }
+    if (!inside(path, &in_)) return false;
+    v->map = in_.m;
+    v->n = (size_t)in_.e.size;
+    const u8 *p = zip_data(&in_.m, &in_.e);
+    if (p && !in_.e.deflated) { v->p = p; return true; }
+    if (p && in_.e.size < 1u << 31) {
+        v->p = v->own = mem_alloc(v->n + 1);
+        if (inflate_exact(v->own, v->n, p, (size_t)in_.e.packed)) return true;
+    }
+    resource_unview(v);
+    return false;
+}
+
+void resource_unview(ResourceView *v)
+{
+    fs_unmap(&v->map);
+    mem_free(v->own);
+    memset(v, 0, sizeof *v);
 }
 
 bool resource_extract(const char *from, const char *to)

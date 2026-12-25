@@ -1,5 +1,6 @@
 /* The commands of Iro itself. */
 #include "app/app.h"
+#include "app/bring.h"
 #include "app/commands.h"
 #include "app/files.h"
 #include "canvas/assist.h"
@@ -34,6 +35,9 @@ ACT(open_project, files_open(NULL))
 ACT(save, files_save(false))
 ACT(save_as, files_save(true))
 ACT(export_, export_dialog())
+ACT(place, bring_place())
+ACT(paste, bring_paste())
+ACT(raster, edit(EDIT_LAYER_RASTER, ""))
 ACT(settings_of, project_dialog_edit())
 ACT(close_project, files_close())
 ACT(open_settings, dock_open("settings"))
@@ -83,6 +87,8 @@ ACT(float_tab, dock_float(dock_context()))
 static void toggle_panel(void *id) { dock_toggle(id); }
 
 ASK(has, project_canvas() != NULL)
+ASK(can_paste, project_canvas() && bring_can_paste())
+ASK(has_origin, layer() && layer()->origin)
 ASK(can_undo, paint_can_undo())
 ASK(can_redo, paint_can_redo())
 ASK(several, project_current() && project_current()->canvas.n > 1)
@@ -112,6 +118,7 @@ void commands_register(void)
         { .id = "file.save", .label = "file.save", .icon = "save", .menu = "file", .group = 1, .key = 'S', .ctrl = true, .run = save, .enabled = has },
         { .id = "file.saveas", .label = "file.save.as", .icon = "save", .menu = "file", .group = 1, .key = 'S', .ctrl = true, .shift = true, .run = save_as, .enabled = has },
         { .id = "file.export", .label = "file.export", .icon = "export", .menu = "file", .group = 1, .key = 'E', .ctrl = true, .shift = true, .run = export_, .enabled = has },
+        { .id = "file.place", .label = "file.place", .icon = "picture", .menu = "file", .group = 2, .key = 'P', .ctrl = true, .shift = true, .run = place, .enabled = has },
         { .id = "file.project", .label = "file.project", .icon = "project", .menu = "file", .group = 2, .run = settings_of, .enabled = has },
         { .id = "file.close", .label = "file.close", .icon = "close", .menu = "file", .group = 2, .key = 'W', .ctrl = true, .run = close_project, .enabled = has },
         { .id = "file.settings", .label = "panel.settings", .icon = "settings", .menu = "file", .group = 3, .key = VK_OEM_COMMA, .ctrl = true, .run = open_settings },
@@ -119,6 +126,7 @@ void commands_register(void)
 
         { .id = "edit.undo", .label = "edit.undo", .icon = "undo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .run = undo, .enabled = can_undo },
         { .id = "edit.redo", .label = "edit.redo", .icon = "redo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .shift = true, .run = redo, .enabled = can_redo },
+        { .id = "edit.paste", .label = "edit.paste", .icon = "paste", .menu = "edit canvas", .group = 1, .key = 'V', .ctrl = true, .run = paste, .enabled = can_paste },
         { .id = "edit.transform", .label = "transform", .icon = "transform", .menu = "edit layer canvas", .group = 1, .sub = "transform", .enabled = has },
         { .id = "edit.swap", .label = "color.swap", .icon = "swap", .menu = "edit color", .group = 2, .key = 'X', .run = swap },
 
@@ -135,6 +143,7 @@ void commands_register(void)
         { .id = "layer.alpha", .label = "layer.keep.alpha", .icon = "keep-alpha", .menu = "layer", .group = 1, .run = layer_alpha, .enabled = has, .checked = is_alpha },
         { .id = "layer.merge", .label = "layer.merge", .icon = "merge", .menu = "layer", .group = 2, .key = 'E', .ctrl = true, .run = layer_merge, .enabled = above },
         { .id = "layer.flatten", .label = "layer.flatten", .icon = "layers", .menu = "layer", .group = 2, .run = layer_flatten, .enabled = many },
+        { .id = "layer.raster", .label = "layer.raster", .icon = "pixel", .menu = "layer", .group = 2, .run = raster, .enabled = has_origin },
         { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .key = VK_DELETE, .run = layer_clear, .enabled = has },
         { .id = "layer.delete", .label = "layer.delete", .icon = "trash", .menu = "layer", .group = 3, .run = layer_delete, .enabled = many },
 

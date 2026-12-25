@@ -1,21 +1,6 @@
-#include "gfx/font.h"
+#include "gfx/font_data.h"
 #include "core/str.h"
 #include "platform/win.h"
-
-struct Font {
-    const u8 *d;
-    size_t n;
-    u32 glyf, loca, hmtx, cmap, kern;   /* offsets; 0 = missing */
-    int cmap_format, kern_pairs;
-    int units, glyphs, hmetrics, ascent, descent;
-    bool long_loca;
-};
-
-/* Reading outside the file gives zeros, so a broken font draws wrong, not worse. */
-static u32 r8(const Font *f, size_t o) { return o < f->n ? f->d[o] : 0; }
-static u32 r16(const Font *f, size_t o) { return o + 2 <= f->n ? (u32)f->d[o] << 8 | f->d[o + 1] : 0; }
-static int s16(const Font *f, size_t o) { return (i16)(u16)r16(f, o); }
-static u32 r32(const Font *f, size_t o) { return r16(f, o) << 16 | r16(f, o + 2); }
 
 static u32 table(const Font *f, u32 base, const char *tag)
 {
@@ -34,10 +19,13 @@ static void pick_cmap(Font *f, u32 at)
         size_t e = at + 4 + (size_t)i * 8;
         u32 platform = r16(f, e), enc = r16(f, e + 2), sub = at + r32(f, e + 4);
         int format = (int)r16(f, sub);
-        bool unicode = platform == 0 || (platform == 3 && (enc == 1 || enc == 10));
+        bool symbol = platform == 3 && enc == 0, unicode = platform == 0 || symbol || (platform == 3 && (enc == 1 || enc == 10));
+        if (symbol && best) continue;
+        if (f->symbol && !symbol && unicode) best = 0;      /* any other is better */
         if (!unicode || (format != 4 && format != 12) || format <= best) continue;
         best = f->cmap_format = format;
         f->cmap = sub;
+        f->symbol = symbol;
     }
 }
 
@@ -55,39 +43,57 @@ Font *font_open(const char *path, int face)
     CloseHandle(file);
     if (!d) return NULL;
 
+    Font *f = font_open_memory(d, (size_t)size.QuadPart, face);
+    if (f) f->mapped = true; else UnmapViewOfFile(d);
+    return f;
+}
+
+int font_faces(const void *d, size_t n)
+{
+    Font f = { .d = d, .n = n };
+    return n > 16 && !memcmp(d, "ttcf", 4) ? iclamp((int)r32(&f, 8), 0, 256) : 1;
+}
+
+Font *font_open_memory(const void *d, size_t n, int face)
+{
     Font *f = mem_alloc(sizeof *f);
     f->d = d;
-    f->n = (size_t)size.QuadPart;
+    f->n = n;
     u32 base = 0;
     if (f->n > 16 && !memcmp(d, "ttcf", 4)) base = r32(f, 12 + 4 * (size_t)(face < (int)r32(f, 8) ? face : 0));
     u32 head = table(f, base, "head"), hhea = table(f, base, "hhea"), maxp = table(f, base, "maxp");
-    u32 cmap = table(f, base, "cmap"), kern = table(f, base, "kern");
+    u32 cmap = table(f, base, "cmap"), kern = table(f, base, "kern"), gpos = table(f, base, "GPOS");
     f->glyf = table(f, base, "glyf");
     f->loca = table(f, base, "loca");
     f->hmtx = table(f, base, "hmtx");
+    f->cff = table(f, base, "CFF ");
+    f->name = table(f, base, "name");
+    f->os2 = table(f, base, "OS/2");
     if (cmap) pick_cmap(f, cmap);
-    if (!head || !hhea || !maxp || !f->glyf || !f->loca || !f->hmtx || !f->cmap) { font_close(f); return NULL; }
+    if (f->glyf && f->loca) f->cff = 0;
+    else if (f->cff && !cff_open(f)) f->cff = 0;
+    if (!head || !hhea || !maxp || !((f->glyf && f->loca) || f->cff) || !f->hmtx || !f->cmap) { font_close(f); return NULL; }
     f->units = imax(1, (int)r16(f, head + 18));
     f->long_loca = r16(f, head + 50) != 0;
     f->ascent = s16(f, hhea + 4);
     f->descent = s16(f, hhea + 6);
+    f->gap = imax(0, s16(f, hhea + 8));
     f->hmetrics = imax(1, (int)r16(f, hhea + 34));
     f->glyphs = (int)r16(f, maxp + 4);
     if (kern && r16(f, kern) == 0 && r16(f, kern + 2) > 0 && (r16(f, kern + 8) & 0xFF01) == 1) {
         f->kern_pairs = (int)r16(f, kern + 10);
         f->kern = kern + 18;
-    }
+    } else if (gpos) kern_open(f, gpos);
     return f;
 }
-
 void font_close(Font *f)
 {
     if (!f) return;
-    UnmapViewOfFile(f->d);
+    if (f->mapped) UnmapViewOfFile(f->d);
     mem_free(f);
 }
 
-int font_glyph(const Font *f, u32 cp)
+static int glyph(const Font *f, u32 cp)
 {
     if (f->cmap_format == 12) {
         u32 lo = 0, hi = r32(f, f->cmap + 12);
@@ -114,9 +120,18 @@ int font_glyph(const Font *f, u32 cp)
     return g ? (int)((g + delta) & 0xFFFF) : 0;
 }
 
+int font_glyph(const Font *f, u32 cp)
+{
+    int g = glyph(f, cp);
+    return g || !f->symbol || cp > 0xFF ? g : glyph(f, 0xF000 + cp);
+}
+
 float font_scale(const Font *f, float px) { return px / (float)f->units; }
+bool font_is_symbols(const Font *f) { return f->symbol; }
 int font_ascent(const Font *f) { return f->ascent; }
 int font_descent(const Font *f) { return f->descent; }
+int font_gap(const Font *f) { return f->gap; }
+int font_units(const Font *f) { return f->units; }
 
 int font_advance(const Font *f, int g)
 {
@@ -125,6 +140,7 @@ int font_advance(const Font *f, int g)
 
 int font_kern(const Font *f, int left, int right)
 {
+    if (f->npairs) return kern_pair(f, left, right);
     u32 want = (u32)left << 16 | (u32)right;
     int lo = 0, hi = f->kern_pairs;
     while (lo < hi) {
@@ -245,8 +261,14 @@ static void outline(const Font *f, int g, Mat m, Path *out, int depth)
 
 bool font_outline(const Font *f, int g, Path *out, float box[4])
 {
-    outline(f, g, (Mat){ 1, 0, 0, 1, 0, 0 }, out, 0);
+    if (f->cff) cff_outline(f, g, out);
+    else outline(f, g, (Mat){ 1, 0, 0, 1, 0, 0 }, out, 0);
     if (!out->pt.n) return false;
+    size_t len, at = f->cff ? 0 : glyph_at(f, g, &len);
+    if (at) {                       /* where it begins is said apart, and that is what counts */
+        int left = s16(f, f->hmtx + (g < f->hmetrics ? (size_t)g * 4 + 2 : (size_t)f->hmetrics * 4 + (size_t)(g - f->hmetrics) * 2)) - s16(f, at + 2);
+        for (int i = 0; left && i < out->pt.n; i++) out->pt.v[i].x += (float)left;
+    }
     box[0] = box[2] = out->pt.v[0].x;
     box[1] = box[3] = out->pt.v[0].y;
     for (int i = 1; i < out->pt.n; i++) {

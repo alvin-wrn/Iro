@@ -88,6 +88,8 @@ void draw_line(float x0, float y0, float x1, float y1, float thickness, u32 colo
 void draw_image(Rect r, Rect uv, u32 tex, u32 rev, bool hard);
 /* On one line, centred in height, cut with "…" when it does not fit. Returns its width. */
 float draw_text(Rect r, Align align, FontKind kind, float size, u32 color, const char *s);
+/* A few letters of another font, up to the right side. */
+void draw_sample(Rect r, const Font *f, u64 id, float size, u32 color, const char *s);
 /* In several lines; returns the height. With draw = false it only measures. */
 float draw_paragraph(Rect r, float size, u32 color, const char *s, bool draw);
 /* An SVG of assets/icons, or the path data of an extension when it starts with "M". */

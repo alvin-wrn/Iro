@@ -169,7 +169,7 @@ static bool same_project(const Project *a, const Project *b)
     for (int i = 0; i < a->canvas.n && ok; i++) {
         const Canvas *x = a->canvas.v[i], *y = b->canvas.v[i];
         ok = !strcmp(x->name, y->name) && x->w == y->w && x->h == y->h && x->paper == y->paper && x->layer.n == y->layer.n && x->active == y->active && x->guide.n == y->guide.n;
-        for (int g = 0; g < x->guide.n && ok; g++) ok = x->guide.v[g].at == y->guide.v[g].at && x->guide.v[g].vertical == y->guide.v[g].vertical;
+        for (int g = 0; g < x->guide.n && ok; g++) ok = guide_same(&x->guide.v[g], &y->guide.v[g]);
         for (int k = 0; k < x->layer.n && ok; k++) {
             const Layer *l = &x->layer.v[k], *m = &y->layer.v[k];
             ok = !strcmp(l->name, m->name) && l->blend == m->blend && l->opacity == m->opacity && l->hidden == m->hidden && l->locked == m->locked && l->keep_alpha == m->keep_alpha;
@@ -360,6 +360,8 @@ int main(void)
     edit_do((Edit){ .kind = EDIT_LAYER_COPY, .layer = 0, .text = " copia" });
     edit_do((Edit){ .kind = EDIT_GUIDE_ADD, .b = 1, .v = 123.25 });
     edit_do((Edit){ .kind = EDIT_GUIDE_ADD, .b = 0, .v = 40 });
+    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = { .shape = GUIDE_ANGLED, .x = 100.5, .y = 20, .angle = 33.3 } });
+    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = { .shape = GUIDE_ARC, .x = 300, .y = 200, .angle = 10, .radius = 77.7, .sweep = 123.4 } });
     paint_freeze(keep, NULL);
     paint_wait();
     while (!frozen) Sleep(1);

@@ -13,6 +13,8 @@
 #include "color/modes.h"
 #include "core/base.h"
 #include "doc/blend.h"
+#include "doc/guide.h"
+#include "doc/origin.h"
 #include "doc/units.h"
 #include "platform/win.h"
 
@@ -87,9 +89,8 @@ typedef struct {
     Blend blend;
     int opacity;                        /* 0 to 100 */
     bool hidden, locked, keep_alpha;    /* keep_alpha: painting does not change what is transparent */
+    Origin *origin;                     /* NULL: it is painted. With one, it cannot be painted on */
 } Layer;
-
-typedef struct { bool vertical; double at; } Guide;     /* in pixels */
 
 typedef struct {
     volatile LONG refs;
@@ -111,7 +112,8 @@ extern const char *const resource_folders[RES_KINDS];           /* "fonts", "ima
    folder, or inside the file. */
 typedef enum { MEDIA_LINK, MEDIA_FOLDER, MEDIA_PACK, MEDIA_COUNT } Media;
 extern const char *const media_ids[MEDIA_COUNT];
-typedef struct { ResourceKind kind; char name[128], path[520]; } Resource;     /* the name is unique in the project */
+/* by_itself: it came with a layer, and goes when no layer uses it. */
+typedef struct { ResourceKind kind; char name[128], path[520]; bool by_itself; } Resource;     /* the name is unique in the project */
 ResourceKind resource_kind(const char *name);
 
 typedef struct {

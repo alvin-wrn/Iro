@@ -207,7 +207,7 @@ Canvas *canvas_ref(Canvas *c) { InterlockedIncrement(&c->refs); return c; }
 void canvas_free(Canvas *c)
 {
     if (!c || InterlockedDecrement(&c->refs)) return;
-    for (int i = 0; i < c->layer.n; i++) store_free(c->layer.v[i].store);
+    for (int i = 0; i < c->layer.n; i++) { store_free(c->layer.v[i].store); origin_free(c->layer.v[i].origin); }
     vec_free(&c->layer);
     vec_free(&c->guide);
     surface_free(c->surface);
@@ -222,7 +222,7 @@ Canvas *canvas_copy(const Canvas *c)
     memset(&n->layer, 0, sizeof n->layer);
     memset(&n->guide, 0, sizeof n->guide);
     vec_reserve(&n->layer, c->layer.n + 1);
-    for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); store_ref(c->layer.v[i].store); }
+    for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); store_ref(c->layer.v[i].store); origin_ref(c->layer.v[i].origin); }
     for (int i = 0; i < c->guide.n; i++) vec_push(&n->guide, c->guide.v[i]);
     surface_ref(n->surface);
     return n;
@@ -282,7 +282,7 @@ ResourceKind resource_kind(const char *name)
 
 void project_add_resource(Project *p, const char *path, const char *name)
 {
-    Resource r;
+    Resource r = { 0 };
     if (!name) {
         name = path;
         for (const char *s = path; *s; s++) if (*s == '\\' || *s == '/') name = s + 1;
@@ -330,6 +330,7 @@ int canvas_find_layer(const Canvas *c, u32 id)
 void canvas_remove_layer(Canvas *c, int i)
 {
     store_free(c->layer.v[i].store);
+    origin_free(c->layer.v[i].origin);
     vec_remove(&c->layer, i);
     if (c->active > i || c->active >= c->layer.n) c->active = imax(0, c->active - 1);
 }

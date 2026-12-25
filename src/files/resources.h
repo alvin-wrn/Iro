@@ -14,6 +14,11 @@ void resource_where(const Project *p, const Resource *r, char *out, size_t cap);
 bool resource_exists(const Project *p, const Resource *r);
 bool resource_extract(const char *where, const char *to);       /* a copy of it */
 
+/* Its bytes, also of one inside an archive. */
+typedef struct { const u8 *p; size_t n; FsMap map; u8 *own; } ResourceView;
+bool resource_view(const char *where, ResourceView *v);
+void resource_unview(ResourceView *v);
+
 /* What a save did with each one; it counts once the project itself is written. */
 typedef struct { u32 project; char from[520], to[520]; } Moved;
 typedef VEC(Moved) MovedVec;

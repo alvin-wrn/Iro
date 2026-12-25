@@ -3,6 +3,7 @@
 #include "doc/blend.h"
 #include "doc/transform.h"
 #include "jobs/jobs.h"
+#include "media/media.h"
 
 static void add_name(char *out, size_t cap, const char *name, const char *more)
 {
@@ -58,6 +59,17 @@ static Store *join(const Canvas *c, int from, int to, bool lower)
 }
 
 static void put_store(Layer *l, Store *s) { store_free(l->store); l->store = s; }
+static void put_origin(Layer *l, Origin *o) { origin_free(l->origin); l->origin = o; }
+
+/* What moved the layer moves also what it comes from. */
+static void carry(Layer *l, const Origin *from, const Affine *a)
+{
+    if (!from) return;
+    Origin *o = origin_new(from, NULL);
+    Affine m = affine_after(a, from->m);
+    memcpy(o->m, m.m, sizeof o->m);
+    put_origin(l, o);
+}
 
 static void resize(Canvas *c, int w, int h, int dx, int dy)
 {
@@ -65,13 +77,22 @@ static void resize(Canvas *c, int w, int h, int dx, int dy)
     c->h = iclamp(h, 1, CANVAS_MOST);
     c->tw = (c->w + TILE - 1) / TILE;
     c->th = (c->h + TILE - 1) / TILE;
-    for (int i = 0; i < c->layer.n; i++) put_store(&c->layer.v[i], store_shift(c->layer.v[i].store, dx, dy, c->tw, c->th));
-    for (int i = 0; i < c->guide.n; i++) c->guide.v[i].at += c->guide.v[i].vertical ? dx : dy;
+    const Affine a = { { 1, 0, dx, 0, 1, dy } };
+    for (int i = 0; i < c->layer.n; i++) {
+        put_store(&c->layer.v[i], store_shift(c->layer.v[i].store, dx, dy, c->tw, c->th));
+        carry(&c->layer.v[i], c->layer.v[i].origin, &a);
+    }
+    for (int i = 0; i < c->guide.n; i++) {
+        Guide *g = &c->guide.v[i];
+        g->at += g->vertical ? dx : dy;
+        g->x += dx;
+        g->y += dy;
+    }
     surface_free(c->surface);
     c->surface = surface_new(c->tw * c->th);
 }
 
-static void turn_canvas(Canvas *c, Turn t)
+static void turn_canvas(Canvas *c, Turn t, double aspect)
 {
     const int box[4] = { 0, 0, c->w, c->h };
     Affine a = affine_turn(t, box);
@@ -85,14 +106,11 @@ static void turn_canvas(Canvas *c, Turn t)
         c->tw = (c->w + TILE - 1) / TILE;
         c->th = (c->h + TILE - 1) / TILE;
     }
-    for (int i = 0; i < c->layer.n; i++) put_store(&c->layer.v[i], store_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
-    for (int i = 0; i < c->guide.n; i++) {
-        Guide *g = &c->guide.v[i];
-        double x = a.m[0] * (g->vertical ? g->at : 0) + a.m[1] * (g->vertical ? 0 : g->at) + a.m[2];
-        double y = a.m[3] * (g->vertical ? g->at : 0) + a.m[4] * (g->vertical ? 0 : g->at) + a.m[5];
-        g->vertical ^= side;
-        g->at = g->vertical ? x : y;
+    for (int i = 0; i < c->layer.n; i++) {
+        put_store(&c->layer.v[i], store_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
+        carry(&c->layer.v[i], c->layer.v[i].origin, &a);
     }
+    for (int i = 0; i < c->guide.n; i++) guide_turn(&c->guide.v[i], a.m, aspect);
     surface_free(c->surface);
     c->surface = surface_new(c->tw * c->th);
 }
@@ -160,7 +178,7 @@ static bool on_canvas(Project *p, int i, const Edit *e)
     }
     if (e->kind == EDIT_CANVAS_TURN) {
         if (e->a < 0 || e->a >= TURN_COUNT) return false;
-        turn_canvas(project_edit(p, i), (Turn)e->a);
+        turn_canvas(project_edit(p, i), (Turn)e->a, p->aspect);
         return true;
     }
     if (old->w == e->a && old->h == e->b && !e->c && !e->d) return false;
@@ -170,6 +188,64 @@ static bool on_canvas(Project *p, int i, const Edit *e)
 
 /* ---- layers ---- */
 
+/* The name in the project of that file, which is added when it is not there. */
+static void use_resource(Project *p, const char *path, char *name, size_t cap)
+{
+    int k = 0;
+    while (k < p->res.n && _stricmp(p->res.v[k].path, path)) k++;
+    if (k == p->res.n) { project_add_resource(p, path, NULL); p->res.v[k].by_itself = true; }
+    str_copy(name, cap, p->res.v[k].name);
+}
+
+static void leave_resources(Project *p)
+{
+    for (int r = p->res.n - 1; r >= 0; r--) {
+        bool used = !p->res.v[r].by_itself;
+        for (int i = 0; i < p->canvas.n && !used; i++)
+            for (int k = 0; k < p->canvas.v[i]->layer.n && !used; k++) {
+                const Origin *o = p->canvas.v[i]->layer.v[k].origin;
+                used = o && !strcmp(o->res, p->res.v[r].name);
+            }
+        if (!used) vec_remove(&p->res, r);
+    }
+}
+
+static Layer *new_layer(Canvas *c, u32 id, const char *name)
+{
+    Layer n = { .id = id ? id : doc_new_id(), .opacity = 100 };
+    str_copy(n.name, sizeof n.name, name);
+    c->active++;
+    vec_insert(&c->layer, c->active, n);
+    return canvas_layer(c);
+}
+
+/* Made for another size of canvas, it has to cover this one. */
+static Store *fitting(const Canvas *c, const Store *s) { return store_shift(s, 0, 0, c->tw, c->th); }
+
+static bool on_origin(Project *p, int i, const Edit *e, const char **refused)
+{
+    int k = canvas_find_layer(p->canvas.v[i], e->layer);
+    char was[64] = "", name[64];
+    if (e->kind == EDIT_LAYER_RASTER) {
+        Canvas *c = project_edit(p, i);
+        new_layer(c, 0, e->text)->store = fitting(c, e->store);
+        return true;
+    }
+    if (!e->origin) return false;
+    if (k >= 0 && p->canvas.v[i]->layer.v[k].locked) { *refused = "layer.is.locked"; return false; }
+    Canvas *c = project_edit(p, i);
+    if (e->path[0]) use_resource(p, e->path, e->origin->res, sizeof e->origin->res);
+    Store *s = e->store ? fitting(c, e->store) : media_draw(p, e->origin, c->tw, c->th);
+    if (!s) s = store_new(0, 0, c->tw, c->th);
+    origin_name(e->origin, name, sizeof name);
+    Layer *l = k < 0 ? new_layer(c, e->layer, name) : &c->layer.v[k];
+    if (l->origin) origin_name(l->origin, was, sizeof was);
+    if (!strcmp(l->name, was)) str_copy(l->name, sizeof l->name, name);     /* nobody gave it another */
+    put_store(l, s);
+    put_origin(l, origin_ref(e->origin));
+    return true;
+}
+
 static bool on_layers(Project *p, int i, const Edit *e, const Project *base, const char **refused)
 {
     const Canvas *old = p->canvas.v[i];
@@ -177,7 +253,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     if (k < 0) return false;
     const Layer *was = &old->layer.v[k];
     bool touches = e->kind == EDIT_LAYER_DELETE || e->kind == EDIT_LAYER_CLEAR || e->kind == EDIT_LAYER_SHIFT || e->kind == EDIT_LAYER_MERGE
-                || e->kind == EDIT_LAYER_TURN || e->kind == EDIT_LAYER_SCALE;
+                || e->kind == EDIT_LAYER_TURN || e->kind == EDIT_LAYER_SCALE || e->kind == EDIT_LAYER_RASTER;
     int box[4];
     if (touches && (was->locked || (e->kind == EDIT_LAYER_MERGE && k > 0 && old->layer.v[k - 1].locked))) { *refused = "layer.is.locked"; return false; }
     /* first what would change nothing */
@@ -192,6 +268,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_HIDDEN: if (was->hidden == !!e->a) return false; break;
     case EDIT_LAYER_LOCKED: if (was->locked == !!e->a) return false; break;
     case EDIT_LAYER_KEEP_ALPHA: if (was->keep_alpha == !!e->a) return false; break;
+    case EDIT_LAYER_RASTER: if (!was->origin) return false; break;
     case EDIT_LAYER_CLEAR: if (!store_bytes(was->store)) return false; break;
     case EDIT_LAYER_SHIFT: if (!base && !e->a && !e->b) return false; break;
     case EDIT_LAYER_TURN: if (e->a < 0 || e->a >= TURN_COUNT || !store_bounds(was->store, box)) return false; break;
@@ -211,6 +288,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         Layer n = *l;
         n.id = doc_new_id();
         n.store = store_copy(l->store);
+        origin_ref(n.origin);
         n.locked = false;
         add_name(n.name, sizeof n.name, l->name, e->text);
         vec_insert(&c->layer, k + 1, n);
@@ -236,6 +314,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_KEEP_ALPHA: l->keep_alpha = e->a != 0; break;
     case EDIT_LAYER_MERGE:
         put_store(&c->layer.v[k - 1], join(c, k - 1, k, true));
+        put_origin(&c->layer.v[k - 1], NULL);
         canvas_remove_layer(c, k);
         c->active = k - 1;
         break;
@@ -247,20 +326,30 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         c->active = 0;
         break;
     }
-    case EDIT_LAYER_CLEAR: put_store(l, store_new(0, 0, c->tw, c->th)); break;
+    case EDIT_LAYER_CLEAR: put_store(l, store_new(0, 0, c->tw, c->th)); put_origin(l, NULL); break;
+    case EDIT_LAYER_RASTER: put_origin(l, NULL); break;
     case EDIT_LAYER_TURN: {
         Affine a = affine_turn((Turn)e->a, box);
         put_store(l, store_affine(l->store, &a, false, c->tw, c->th));
+        carry(l, l->origin, &a);
         break;
     }
     case EDIT_LAYER_SHIFT: case EDIT_LAYER_SCALE: {
         const Store *from = l->store;
+        const Origin *origin = l->origin;
         int b = base ? project_find(base, c->id) : -1, bl = b < 0 ? -1 : canvas_find_layer(base->canvas.v[b], l->id);
-        if (bl >= 0) from = base->canvas.v[b]->layer.v[bl].store;
-        if (e->kind == EDIT_LAYER_SHIFT) { put_store(l, store_shift(from, e->a, e->b, c->tw, c->th)); break; }
+        if (bl >= 0) { from = base->canvas.v[b]->layer.v[bl].store; origin = base->canvas.v[b]->layer.v[bl].origin; }
+        if (e->kind == EDIT_LAYER_SHIFT) {
+            put_store(l, store_shift(from, e->a, e->b, c->tw, c->th));
+            carry(l, origin, &(Affine){ { 1, 0, e->a, 0, 1, e->b } });
+            break;
+        }
         if (!store_bounds(from, box)) break;
         Affine a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
-        put_store(l, store_affine(from, &a, e->b != 0, c->tw, c->th));
+        carry(l, origin, &a);
+        Store *again = origin ? media_draw(p, l->origin, c->tw, c->th) : NULL;
+        if (!again) put_origin(l, NULL);            /* what it came from is gone: these pixels are all there is */
+        put_store(l, again ? again : store_affine(from, &a, e->b != 0, c->tw, c->th));
         break;
     }
     default: break;
@@ -272,9 +361,16 @@ static bool on_guides(Project *p, int i, const Edit *e)
 {
     const Canvas *old = p->canvas.v[i];
     if (e->kind == EDIT_GUIDE_ADD) {
-        Guide g = { e->b != 0, e->v };
+        Guide g = { .vertical = e->b != 0, .at = e->v };
         Canvas *c = project_edit(p, i);
         vec_push(&c->guide, g);
+        return true;
+    }
+    if (e->kind == EDIT_GUIDE_PUT) {
+        Guide g = e->guide;
+        if (!guide_tidy(&g) || e->a >= old->guide.n || (e->a >= 0 && guide_same(&g, &old->guide.v[e->a]))) return false;
+        Canvas *c = project_edit(p, i);
+        if (e->a < 0) vec_push(&c->guide, g); else c->guide.v[e->a] = g;
         return true;
     }
     if (e->kind == EDIT_GUIDE_CLEAR) {
@@ -317,9 +413,19 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
     }
     else if (e->kind == EDIT_CANVAS_NAME || e->kind == EDIT_CANVAS_SIZE || e->kind == EDIT_CANVAS_PAPER || e->kind == EDIT_CANVAS_TURN) changed = on_canvas(p, i, e);
     else if (e->kind < EDIT_LAYER_ADD) changed = on_canvases(p, i, e);
+    else if (e->kind == EDIT_LAYER_ORIGIN || (e->kind == EDIT_LAYER_RASTER && e->store)) changed = on_origin(p, i, e, refused);
     else if (e->kind < EDIT_GUIDE_ADD) changed = on_layers(p, i, e, base, refused);
     else changed = on_guides(p, i, e);
+    if (changed && e->kind >= EDIT_CANVAS_ADD && e->kind < EDIT_GUIDE_ADD) leave_resources(p);
     if (changed) return p;
     project_free(p);
     return NULL;
+}
+
+void edit_free(Edit *e)
+{
+    canvas_free(e->made);
+    origin_free(e->origin);
+    store_free(e->store);
+    mem_free(e);
 }

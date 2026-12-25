@@ -28,8 +28,15 @@ const Tool *tool_current(void)
     return all.v[0];            /* the extension it came from is gone */
 }
 
+void tool_rest(void)
+{
+    const Tool *t = all.n ? tool_current() : NULL;
+    if (t && t->leave) t->leave(t->user);
+}
+
 void tool_choose(const char *id)
 {
+    if (strcmp(current, id)) tool_rest();
     snprintf(current, sizeof current, "%s", id);
     ui_dirty_all();
 }
@@ -44,5 +51,7 @@ void tools_register(void)
 {
     tool_move_register();
     tool_brushes_register();
+    tool_text_register();
+    tool_guide_register();
     tool_view_register();
 }

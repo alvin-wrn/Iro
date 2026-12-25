@@ -95,7 +95,6 @@ static void run_edit(const Edit *e)
             work_notify(true);
         }
     }
-    canvas_free(e->made);
 }
 
 static void moved(u32 canvas, Store *s, int tx, int ty)
@@ -158,7 +157,7 @@ static void run(const Op *op)
     case OP_END: stroke_end(); break;
     case OP_UNDO: case OP_REDO: step(op->kind == OP_REDO); break;
     case OP_FILTER: filter_run(op->filter, op->user); break;
-    case OP_EDIT: run_edit(op->edit); mem_free(op->edit); break;
+    case OP_EDIT: run_edit(op->edit); edit_free(op->edit); break;
     case OP_SHOW: InterlockedExchange(&showing, 0); break;      /* done below, once for all */
     case OP_BOUNDS: find_bounds(op->bounds); break;
     case OP_FREEZE: freeze(op); break;
@@ -189,7 +188,7 @@ static void loop(void *arg)
         queue.n = 0;
         ReleaseSRWLockExclusive(&lock);
         for (int i = 0; i < mine.n; i++) {
-            if (i + 1 < mine.n && overtaken(&mine.v[i], &mine.v[i + 1])) { mem_free(mine.v[i].edit); continue; }
+            if (i + 1 < mine.n && overtaken(&mine.v[i], &mine.v[i + 1])) { edit_free(mine.v[i].edit); continue; }
             run(&mine.v[i]);
         }
         stroke_flush();

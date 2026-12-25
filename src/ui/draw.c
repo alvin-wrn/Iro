@@ -138,6 +138,17 @@ float draw_text(Rect r, Align align, FontKind kind, float size, u32 color, const
     return used + line(r.x0 + used, base, kind, px, color, "\xE2\x80\xA6", 3);
 }
 
+void draw_sample(Rect r, const Font *f, u64 id, float size, u32 color, const char *s)
+{
+    if (rect_empty(rect_and(r, clip_now()))) return;
+    float px = size * ui_scale();
+    const AtlasItem *e = text_sample(f, id, px, s);
+    if (!e->w || (float)e->w > rect_w(r)) return;
+    clip_push(r);
+    mask(e, r.x1 - (float)e->w, floorf((r.y0 + r.y1) / 2 + px * .35f + .5f) + (float)e->oy, color);
+    clip_pop();
+}
+
 float draw_paragraph(Rect r, float size, u32 color, const char *s, bool draw)
 {
     float px = size * ui_scale(), step = floorf(px * 1.45f + .5f), y = r.y0, room = rect_w(r);

@@ -121,3 +121,40 @@ float text_width_n(FontKind kind, float px, const char *s, size_t bytes)
 }
 
 float text_width(FontKind kind, float px, const char *s) { return text_width_n(kind, px, s, strlen(s)); }
+
+const AtlasItem *text_sample(const Font *f, u64 id, float px, const char *s)
+{
+    u64 key = 1ULL << 62 | ((id * 0x9E3779B97F4A7C15ULL ^ (u64)(u32)(px * 8) ^ str_hash(s)) & ((1ULL << 62) - 1));
+    const AtlasItem *e = atlas_find(key);
+    if (e) return e;
+    float k = font_scale(f, px), x = 0, box[4], all[4] = { 1e9f, 1e9f, -1e9f, -1e9f };
+    int up = 0, n = 0;
+    float at[32];
+    int glyph[32];
+    Path p = { 0 };
+    for (u32 cp; *s && n < COUNT(at); n++) {
+        cp = utf8_next(&s);
+        glyph[n] = font_glyph(f, cp);
+        at[n] = x;
+        path_reset(&p, .1f / k);
+        if (font_outline(f, glyph[n], &p, box)) {
+            all[0] = fmin2(all[0], x + box[0] * k); all[1] = fmin2(all[1], -box[3] * k);
+            all[2] = fmax2(all[2], x + box[2] * k); all[3] = fmax2(all[3], -box[1] * k);
+        }
+        x += (float)font_advance(f, glyph[n]) * k;
+    }
+    if (all[2] <= all[0]) all[0] = all[1] = all[2] = all[3] = 0;
+    int left = (int)floorf(all[0]), w = iclamp((int)ceilf(all[2]) - left, 0, 400), h;
+    up = imax((int)floorf(all[1]), (int)(-2 * px));
+    h = iclamp((int)ceilf(all[3]) - up, 0, (int)(3 * px));
+    u8 *out;
+    AtlasItem *it = atlas_add(key, w, h, &out);
+    it->ox = left;
+    it->oy = up;
+    for (int i = 0; i < n && w && h; i++) {
+        path_reset(&p, .1f / k);
+        if (font_outline(f, glyph[i], &p, box)) raster_fill(&p, k, -k, at[i] - (float)left, (float)-up, (Mask){ out, w, h, atlas_width() });
+    }
+    path_free(&p);
+    return it;
+}
