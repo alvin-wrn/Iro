@@ -56,7 +56,9 @@ Pixels stay in sRGB in every color mode: the mode changes how the mix is shown, 
 
 Saving works on a frozen copy that shares its tiles with the project, so painting can go on meanwhile. The file takes the place of the old one only when it is complete.
 
-A layer may have an origin: a picture or some text. Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. It cannot be painted on until it is turned into a layer of pixels.
+A layer may have an origin: a picture or some text. Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. A picture cannot be painted on until it is turned into a layer of pixels. A text can: when a stroke ends, `src/media/retouch.c` gives each pixel of it to the letter it is on, and those retouches are part of the origin.
+
+A layer may also have effects (`src/doc/effects.h`). `store` always has its own pixels, and `shown` what the effects make of them, which is what is composed; `layer_seen` chooses. `src/doc/dress.c` keeps the second one up to date, and only where something changed when that is enough. `follow` is the layer it moves with, and texts with the same `twins` say the same.
 
 A stroke gathers its coverage apart and is mixed with the tile as it was, so opacity belongs to the whole stroke and flow to each dab.
 

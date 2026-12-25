@@ -104,6 +104,8 @@ A layer made from a picture or from text has an `origin`. Its pixels are in its 
 - `resource` is the name of a file in `resources`. With `kind` `image` there are only `width` and `height` besides, in pixels.
 - `leading` is in sizes, and 0 is what the font says; `tracking`, in thousandths of the size; `wide`, if there is one, is the width of the box where lines are cut.
 
+- `retouches` is what was painted on its letters. `at` is the byte where the letter begins; `matrix` takes a pixel of the retouch to the letter, in sizes from where it begins; `box` is where that letter had ink, also in sizes. `pixels` is DEFLATE in base64: `width` × `height` premultiplied BGRA, then a byte for each saying how much of what is under stays, and another that is 1 where the pixel is of this letter and not of its surroundings.
+
 ## Effects and links
 
 A layer may have `effects`, a list that is applied in order each time the layer is shown. The blocks keep the pixels without them.

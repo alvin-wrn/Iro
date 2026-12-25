@@ -1,4 +1,5 @@
 #include "files/project_file.h"
+#include "core/base64.h"
 #include "core/deflate.h"
 #include "core/json.h"
 #include "doc/compose.h"
@@ -94,6 +95,32 @@ static void hex(JsonOut *w, const char *key, u32 c)
     jw_str(w, key, s);
 }
 
+static void index_touches(JsonOut *w, const Origin *o)
+{
+    jw_begin(w, "retouches", '[');
+    for (int i = 0; i < o->touches; i++) {
+        const Retouch *r = o->touch[i].r;
+        StrBuf z = { 0 };
+        deflate_piece(&z, r->paint, (size_t)r->w * (size_t)r->h * 6, true);
+        char *s = base64_of(z.s, z.n);
+        jw_begin(w, NULL, '{');
+        jw_num(w, "at", o->touch[i].at);
+        jw_num(w, "width", r->w);
+        jw_num(w, "height", r->h);
+        jw_begin(w, "matrix", '[');
+        for (int k = 0; k < 6; k++) jw_num(w, NULL, r->m[k]);
+        jw_end(w, ']');
+        jw_begin(w, "box", '[');
+        for (int k = 0; k < 4; k++) jw_num(w, NULL, r->box[k]);
+        jw_end(w, ']');
+        jw_str(w, "pixels", s);
+        jw_end(w, '}');
+        mem_free(s);
+        sb_free(&z);
+    }
+    jw_end(w, ']');
+}
+
 static void index_origin(JsonOut *w, const Origin *o)
 {
     jw_begin(w, "origin", '{');
@@ -114,6 +141,7 @@ static void index_origin(JsonOut *w, const Origin *o)
         if (o->wide > 0) jw_num(w, "wide", o->wide);
         jw_str(w, "align", text_aligns[o->align]);
         hex(w, "color", o->color);
+        if (o->touches) index_touches(w, o);
     }
     jw_end(w, '}');
 }
@@ -316,6 +344,41 @@ static int number(const Json *j, const char *key, int lo, int hi, int def)
     return v < lo ? lo : v > hi ? hi : (int)v;
 }
 
+static bool numbers(const Json *j, double *v, int n)
+{
+    int i = 0;
+    json_each(m, j) { if (i < n) v[i] = m->num; i++; }
+    for (int k = 0; k < n && i == n; k++) if (!isfinite(v[k]) || fabs(v[k]) > 1e7) return false;
+    return i == n;
+}
+
+/* Those that make no sense are left out: the text is worth more than they are. */
+static Origin *read_touches(const Json *j, Origin *o)
+{
+    if (!j || o->kind != ORIGIN_TEXT) return o;
+    VEC(Touch) all = { 0 };
+    int n = (int)strlen(o->text);
+    json_each(m, j) {
+        int at = number(m, "at", 0, INT_MAX, 0), w = number(m, "width", 0, CANVAS_MOST * 2, 0), h = number(m, "height", 0, CANVAS_MOST * 2, 0);
+        size_t size;
+        if (at >= n || ((u8)o->text[at] & 0xC0) == 0x80 || !w || !h || (i64)w * h > 1 << 28) continue;
+        u8 *z = base64_read(json_str(m, "pixels", ""), &size);
+        Retouch *r = z ? retouch_new(w, h) : NULL;
+        if (r && numbers(json_get(m, "matrix"), r->m, 6) && numbers(json_get(m, "box"), r->box, 4) && inflate_exact(r->paint, (size_t)w * (size_t)h * 6, z, size))
+            vec_push(&all, ((Touch){ at, r }));
+        else retouch_free(r);
+        mem_free(z);
+    }
+    Origin like = *o;
+    like.touch = all.v;
+    like.touches = all.n;
+    Origin *out = origin_new(&like, NULL);
+    origin_free(o);
+    for (int i = 0; i < all.n; i++) retouch_free(all.v[i].r);
+    vec_free(&all);
+    return out;
+}
+
 /* NULL when it makes no sense: then the layer is a painted one. */
 static Origin *read_origin(const Json *j)
 {
@@ -338,7 +401,7 @@ static Origin *read_origin(const Json *j)
     o.wide = fmin(1e6, fmax(0, json_num(j, "wide", 0)));
     for (int i = 0; i < TEXT_ALIGNS; i++) if (!strcmp(json_str(j, "align", ""), text_aligns[i])) o.align = (TextAlign)i;
     if (!parse_hex_color(json_str(j, "color", ""), &o.color)) o.color = 0xFF000000;
-    return origin_new(&o, json_str(j, "text", ""));
+    return read_touches(json_get(j, "retouches"), origin_new(&o, json_str(j, "text", "")));
 }
 
 /* Those of a kind that is not known are left out. */

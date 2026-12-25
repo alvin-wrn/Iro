@@ -10,10 +10,11 @@ typedef struct {
     double goal;                        /* the column that up and down follow, or below 0 */
 } Caret;
 typedef VEC(Caret) Carets;
-typedef struct { char *s; Carets c; int main; } EditingStep;
+typedef struct { char *s; int *who; Carets c; int main; } EditingStep;
 typedef struct {
     char *s;                            /* never NULL once begun */
     int n;
+    int *who;                           /* where each byte was in the text it began with, or -1: it was written after */
     Carets c;                           /* one at least, in order and apart from each other */
     int main;                           /* the last one that was put */
     bool whole;                         /* what is looked for are whole words */

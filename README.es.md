@@ -16,6 +16,7 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Abre y coloca imágenes**: PNG, JPEG, TIFF, BMP, GIF, WebP y JPEG XL, abriéndolas, soltándolas o pegándolas, y teniendo en cuenta su perfil de color. Una imagen colocada sigue apuntando a su archivo: puedes escalarla y girarla otra vez sin perder nada.
 - **Texto** escrito directamente en el lienzo, que siempre se puede volver a escribir: cualquier fuente del equipo, o un archivo tuyo en TTF, OTF, WOFF o WOFF2, con kerning, interlineado, espaciado, alineación y cajas.
 - **Efectos que siempre se pueden cambiar**: desenfoque, sombra, contorno, un resplandor que puede ir de un lado a otro en fuerza y en color, y ajustes de color. Son de la capa y no de sus píxeles: un texto desenfocado sigue siendo un texto en el que puedes escribir.
+- **Pintar sobre un texto** sin perder el texto: lo que pintas o borras es de cada letra, va con ella cuando escribes alrededor, se escala con ella y se va con ella.
 - **Balance de blancos** señalando algo que deba ser blanco, o automático.
 - **Capas vinculadas**: una que siempre se mueve con otra y no responde al ratón, o textos que dicen lo mismo, cada uno en su sitio y con su estilo.
 - **Transformar** una capa o un lienzo: reflejar, girar cualquier ángulo y escalar.

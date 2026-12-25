@@ -32,7 +32,8 @@ static struct {
     bool on;
     u32 project, canvas, layer, gesture, color;
     bool born, settled;                 /* the layer was seen; and it was the active one */
-    Origin o;                           /* without its text, which is in b */
+    Origin o;                           /* without its text, which is in b, nor its retouches */
+    Origin *first;                      /* as it was when it began to be written, for its retouches; or NULL */
     char path[520];                     /* of the font, when it was chosen here */
     Source from;
     Editing b;
@@ -91,6 +92,7 @@ static void end(void)
 {
     typeset_free(&ed.t);
     editing_end(&ed.b);
+    origin_free(ed.first);
     memset(&ed, 0, sizeof ed);
     if (ui_focus() == KEYBOARD) ui_set_focus(0);
     ui_dirty_all();
@@ -113,7 +115,13 @@ static void send(void)
         if (!ed.b.n) return;
         ed.layer = doc_new_id();
     }
-    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = ed.canvas, .layer = ed.layer, .gesture = ed.gesture, .origin = origin_new(&ed.o, ed.b.s) };
+    /* what was painted goes with its letters, and those that are new come clean */
+    Origin like = ed.o;
+    int n = ed.first ? ed.first->touches : 0;
+    like.touch = mem_alloc((size_t)(n + 1) * sizeof *like.touch);
+    for (int i = 0; i < n; i++) for (int k = 0; k < ed.b.n; k++) if (ed.b.who[k] == ed.first->touch[i].at) like.touch[like.touches++] = (Touch){ k, ed.first->touch[i].r };
+    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = ed.canvas, .layer = ed.layer, .gesture = ed.gesture, .a = 1, .origin = origin_new(&like, ed.b.s) };
+    mem_free(like.touch);
     str_copy(e.path, sizeof e.path, ed.path);
     edit_do(e);
 }
@@ -131,8 +139,11 @@ static void begin(const Origin *o, const char *text, u32 layer)
     ed.color = color_rgb();
     ed.o = *o;
     ed.o.text = NULL;
+    ed.o.touch = NULL;
+    ed.o.touches = 0;
     ed.stale = true;
     editing_begin(&ed.b, text);
+    if (layer && o->touches) ed.first = origin_new(o, NULL);
     ui_set_focus(KEYBOARD);
 }
 
@@ -486,6 +497,8 @@ static void apply(const Origin *o, const FontFace *font)
     if (ed.on) {
         ed.o = *o;
         ed.o.text = NULL;
+        ed.o.touch = NULL;
+        ed.o.touches = 0;
         if (font) {
             str_copy(ed.from.where, sizeof ed.from.where, font->where);
             str_copy(ed.path, sizeof ed.path, font->where);
@@ -500,6 +513,8 @@ static void apply(const Origin *o, const FontFace *font)
     double wide = set.wide, k = l || ed.on ? hypot(o->m[1], o->m[4]) : 1;
     set = *o;
     set.text = NULL;
+    set.touch = NULL;
+    set.touches = 0;
     set.res[0] = 0;
     set.wide = wide;
     set.size = o->size * k;
@@ -514,6 +529,7 @@ static void font_chosen(const FontFace *f)
     str_copy(o.family, sizeof o.family, f->is.family);
     str_copy(o.style, sizeof o.style, f->is.style);
     o.face = f->face;
+    if (l ? o.touches : ed.first && ed.first->touches) notice_say(tr("text.touches.font"), false);
     apply(&o, f);
 }
 

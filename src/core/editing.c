@@ -3,12 +3,14 @@
 
 #define MOST_STEPS 300
 
-static void step_free(EditingStep *p) { mem_free(p->s); vec_free(&p->c); }
+static void step_free(EditingStep *p) { mem_free(p->s); mem_free(p->who); vec_free(&p->c); }
 static void forget(Editing *e, int from) { while (e->steps.n > from) step_free(&e->steps.v[--e->steps.n]); }
 
 static EditingStep now(const Editing *e)
 {
     EditingStep p = { .s = mem_strdup(e->s), .main = e->main };
+    p.who = mem_alloc((size_t)(e->n + 1) * sizeof *p.who);
+    memcpy(p.who, e->who, (size_t)e->n * sizeof *p.who);
     for (int i = 0; i < e->c.n; i++) vec_push(&p.c, e->c.v[i]);
     return p;
 }
@@ -26,6 +28,8 @@ void editing_begin(Editing *e, const char *s)
     editing_end(e);
     e->s = mem_strdup(s);
     e->n = (int)strlen(s);
+    e->who = mem_alloc((size_t)(e->n + 1) * sizeof *e->who);
+    for (int i = 0; i < e->n; i++) e->who[i] = i;
     editing_put(e, e->n, e->n);
 }
 
@@ -35,6 +39,7 @@ void editing_end(Editing *e)
     vec_free(&e->steps);
     vec_free(&e->c);
     mem_free(e->s);
+    mem_free(e->who);
     memset(e, 0, sizeof *e);
 }
 
@@ -189,6 +194,7 @@ void editing_insert(Editing *e, const char *s)
         for (int i = 0; i < n; i++) lines += in[i] == '\n';
         bool each = e->c.n > 1 && lines == e->c.n;
         StrBuf t = { 0 };
+        VEC(int) who = { 0 };
         const char *from = in;
         int last = 0;
         for (int i = 0; i < e->c.n; i++) {
@@ -196,12 +202,19 @@ void editing_insert(Editing *e, const char *s)
             const char *end = each && i + 1 < e->c.n ? strchr(from, '\n') : in + n;
             sb_add(&t, e->s + last, (size_t)(caret_from(*c) - last));
             sb_add(&t, from, (size_t)(end - from));
+            while (last < caret_from(*c)) vec_push(&who, e->who[last++]);
+            while (who.n < (int)t.n) vec_push(&who, -1);
             last = caret_to(*c);
             c->at = c->mark = (int)t.n;
             c->goal = -1;
             if (each) from = end + 1;
         }
         sb_add(&t, e->s + last, (size_t)(e->n - last));
+        while (last < e->n) vec_push(&who, e->who[last++]);
+        mem_free(e->who);
+        e->who = mem_alloc((size_t)(who.n + 1) * sizeof *e->who);
+        if (who.n) memcpy(e->who, who.v, (size_t)who.n * sizeof *e->who);
+        vec_free(&who);
         mem_free(e->s);
         e->s = mem_strdup(t.n ? t.s : "");
         e->n = (int)t.n;
@@ -216,8 +229,10 @@ static void swap(Editing *e, EditingStep *p)
 {
     EditingStep left = now(e);
     mem_free(e->s);
+    mem_free(e->who);
     vec_free(&e->c);
     e->s = p->s;
+    e->who = p->who;
     e->n = (int)strlen(p->s);
     memcpy(&e->c, &p->c, sizeof e->c);
     e->main = p->main;

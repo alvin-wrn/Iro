@@ -39,7 +39,7 @@ void typeset(const Font *f, const Origin *o, Typeset *t)
                 break;
             }
             for (int i = at; i < next; i++) t->caret[i] = x;
-            if (!blank) vec_push(&t->letter, ((Letter){ g, x, l.y }));
+            if (!blank) vec_push(&t->letter, ((Letter){ g, at, x, l.y }));
             x += wide + extra;
             if (blank) { cut = next; cut_letters = t->letter.n; cut_width = ink; }
             else ink = x - extra;

@@ -37,7 +37,8 @@ typedef enum {
     EDIT_LAYER_TURN,        /* a: one of Turn, around the middle of what it has */
     EDIT_LAYER_SCALE,       /* m: degrees, and how many times wider and higher; b: smooth; as SHIFT, from the beginning of the gesture */
     EDIT_LAYER_ORIGIN,      /* origin; path: its file, when the project may not have it yet; store: its pixels, if they
-                               are made. `layer`: the one that changes, or the id of a new one */
+                               are made. `layer`: the one that changes, or the id of a new one. a: with the
+                               retouches it brings; otherwise those that are there stay */
     EDIT_LAYER_RASTER,      /* it becomes a painted one; with `store`, a new layer with those pixels, called text */
     EDIT_LAYER_EFFECTS,     /* fx: all it has now, or NULL */
     EDIT_LAYER_BAKE,        /* its effects become its pixels */
@@ -45,6 +46,7 @@ typedef enum {
                                Goes to its colour effect, which is added when it has none */
     EDIT_LAYER_FOLLOW,      /* a: the id of the layer it moves with, or 0 */
     EDIT_LAYER_TWIN,        /* a: the id of the text that says the same, in any canvas, or 0 */
+    EDIT_LAYER_UNTOUCH,     /* nothing is painted on its letters any more */
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where */

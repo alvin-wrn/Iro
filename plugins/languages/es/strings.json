@@ -445,7 +445,7 @@
   "edit.paste": "Pegar",
   "layer.raster": "Convertir en píxeles",
   "layer.is.image": "Esta capa es una imagen colocada. Conviértela en píxeles para pintar en ella.",
-  "layer.is.text": "Esta capa es texto. Conviértela en píxeles para pintar en ella.",
+  "layer.is.text": "Esta capa es texto. Conviértela en píxeles para hacer eso.",
   "tool.text": "Texto",
   "tool.text.hint": "Haz clic para escribir, o arrastra para crear una caja donde las líneas se ajusten. Un clic sobre un texto lo vuelve a abrir.",
   "tool.text.hint.writing": "Esc, o un clic fuera, termina el texto. Mientras escribes, toma el color en uso.\n\nAlt + clic pone otro cursor. Ctrl + D selecciona también la siguiente palabra igual, y Ctrl + Mayús + L todas.",
@@ -508,5 +508,8 @@
   "links.none": "Ninguno",
   "links.follow": "Se mueve con",
   "links.text": "Mismo texto que",
-  "links.hint": "Una capa que se mueve con otra la sigue siempre y no responde al ratón. Los textos vinculados dicen lo mismo, cada uno en su sitio y con su estilo."
+  "links.hint": "Una capa que se mueve con otra la sigue siempre y no responde al ratón. Los textos vinculados dicen lo mismo, cada uno en su sitio y con su estilo.",
+  "layer.text.lost": "No hay letras sobre las que pintar, o la fuente de este texto no está aquí.",
+  "layer.untouch": "Quitar lo pintado en las letras",
+  "text.touches.font": "Lo pintado en las letras se ha ajustado a la nueva fuente. Comprueba que queda bien."
 }

@@ -16,6 +16,7 @@ Iro is young, and still being built from the ground up.
 - **Opens and places pictures**: PNG, JPEG, TIFF, BMP, GIF, WebP and JPEG XL, by opening, dropping or pasting them, with their color profile taken into account. A placed picture keeps pointing at its file, so scaling and turning it again loses nothing.
 - **Text** written straight on the canvas, that can always be written again: any font of the computer, or a file of yours in TTF, OTF, WOFF or WOFF2, with kerning, leading, tracking, alignment and boxes.
 - **Effects that can always be changed**: blur, shadow, outline, a glow that can go from one side to the other in strength and in colour, and colour adjustments. They are of the layer, not of its pixels: a blurred text is still a text you can write in.
+- **Painting on a text** without losing the text: what you paint or erase belongs to each letter, goes with it when you write around it, scales with it, and goes away with it.
 - **White balance** by pointing at something that has to be white, or by itself.
 - **Linked layers**: one that always moves with another and does not react to the mouse, or texts that say the same, each in its place and with its style.
 - **Transform** a layer or a canvas: flip, turn by any angle and scale.

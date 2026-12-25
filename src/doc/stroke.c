@@ -2,6 +2,7 @@
 #include "doc/dress.h"
 #include "doc/paint_internal.h"
 #include "jobs/jobs.h"
+#include "media/retouch.h"
 
 typedef struct { float x, y, r, alpha; } Dab;
 
@@ -15,19 +16,36 @@ static bool stroking, has_last, keep_alpha;
 static Canvas *canvas;                  /* those of `work` at the beginning of the stroke */
 static const Layer *layer;
 static Store *store;
+/* On a text, what is painted goes to its letters. Until the stroke ends it is over a copy of
+   the layer; this is the project without it. */
+static Project *unwritten;
 static float last_x, last_y, rest;
 static VEC(Touched) touched;
 static VEC(Dab) dabs;
 
-static bool can_paint(void)
+static bool can_paint(bool letters)
 {
     if (!work) return false;
     canvas = work->canvas.v[work->active];
     const Layer *l = canvas_layer(canvas);
     if (l->follow) { work_refuse("layer.follows"); return false; }
     if (l->locked) { work_refuse("layer.is.locked"); return false; }
-    if (l->origin) { work_refuse(l->origin->kind == ORIGIN_TEXT ? "layer.is.text" : "layer.is.image"); return false; }
+    bool text = l->origin && l->origin->kind == ORIGIN_TEXT;
+    if (l->origin && !text) { work_refuse("layer.is.image"); return false; }
+    if (text && !(letters && retouch_can(work, l->origin))) { work_refuse(letters ? "layer.text.lost" : "layer.is.text"); return false; }
     if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
+    if (text) {
+        unwritten = work;
+        work = project_copy(unwritten);
+        canvas = project_edit(work, work->active);
+        Layer *own = canvas_layer(canvas);
+        Store *s = store_copy(own->store), *seen = own->shown ? store_copy(own->shown) : NULL;
+        store_free(own->store);
+        store_free(own->shown);
+        own->store = s;
+        own->shown = seen;
+        l = own;
+    }
     layer = l;
     store = l->store;
     keep_alpha = l->keep_alpha;
@@ -157,13 +175,42 @@ void stroke_begin(const Brush *b)
     stroke_end();
     brush = *b;
     has_last = false;
-    stroking = can_paint();
+    stroking = can_paint(true);
+}
+
+/* The letters take what was painted on them, or nothing happened. */
+static void write_down(void)
+{
+    VEC(Inked) v = { 0 };
+    for (int i = 0; i < touched.n; i++) {
+        const Touched *t = &touched.v[i];
+        vec_push(&v, ((Inked){ t->tx, t->ty, t->cover, keep_alpha && t->before ? t->before->px : NULL }));
+    }
+    Layer *own = canvas_layer(canvas);
+    Origin *o = retouch_take(work, own->origin, &(Ink){ v.v, v.n, brush.color, brush.opacity, brush.erase });
+    for (int i = 0; i < touched.n; i++) { block_free(touched.v[i].before); free(touched.v[i].cover); }
+    vec_free(&v);
+    touched.n = 0;
+    if (o) {
+        origin_free(own->origin);
+        own->origin = o;
+        history_push_project(unwritten, work, 0);
+        work_changed();
+    } else {
+        view_mark_changes(work, unwritten);
+        project_free(work);
+        work = unwritten;
+    }
+    unwritten = NULL;
+    stroking = false;
+    work_notify(true);
 }
 
 void stroke_end(void)
 {
     if (!stroking) return;
     stroke_flush();
+    if (unwritten) { write_down(); return; }
     SavedVec v = { 0 };
     for (int i = 0; i < touched.n; i++) {
         vec_push(&v, ((Saved){ touched.v[i].tx, touched.v[i].ty, touched.v[i].before }));
@@ -204,7 +251,7 @@ static void filter_tile(int i, void *ctx)
 void filter_run(PaintFilter fn, void *user)
 {
     stroke_end();
-    if (!can_paint()) return;
+    if (!can_paint(false)) return;
     int n = canvas->tw * canvas->th;
     FilterRun f = { fn, user, mem_alloc((size_t)n * sizeof(Saved)) };
     jobs_for(n, filter_tile, &f);

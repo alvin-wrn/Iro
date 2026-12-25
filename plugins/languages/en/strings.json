@@ -445,7 +445,7 @@
   "edit.paste": "Paste",
   "layer.raster": "Turn into pixels",
   "layer.is.image": "This layer is a placed picture. Turn it into pixels to paint on it.",
-  "layer.is.text": "This layer is text. Turn it into pixels to paint on it.",
+  "layer.is.text": "This layer is text. Turn it into pixels to do that.",
   "tool.text": "Text",
   "tool.text.hint": "Click to write, or drag to make a box where lines are cut to fit. A click on a text opens it again.",
   "tool.text.hint.writing": "Esc, or a click outside, ends the text. While it is written it takes the color in use.\n\nAlt + click puts another caret. Ctrl + D also chooses the next equal word, and Ctrl + Shift + L all of them.",
@@ -508,5 +508,8 @@
   "links.none": "None",
   "links.follow": "Moves with",
   "links.text": "Same text as",
-  "links.hint": "A layer that moves with another one always follows it and does not react to the mouse. Texts that are linked say the same, each in its place and with its style."
+  "links.hint": "A layer that moves with another one always follows it and does not react to the mouse. Texts that are linked say the same, each in its place and with its style.",
+  "layer.text.lost": "There are no letters to paint on, or the font of this text is not here.",
+  "layer.untouch": "Remove what is painted on the letters",
+  "text.touches.font": "What was painted on the letters has been fitted to the new font. Check that it looks right."
 }

@@ -6,9 +6,10 @@
 #include "jobs/jobs.h"
 #include "media/fonts.h"
 #include "media/media.h"
+#include "media/retouch.h"
 #include "media/typeset.h"
 
-static Typeface *face_of(const Project *p, const Origin *o)
+Typeface *letters_face(const Project *p, const Origin *o)
 {
     char where[520];
     int face = o->face;
@@ -46,7 +47,7 @@ static void cut(int i, void *ctx)
 }
 
 typedef struct { const Shape *s; double x, y; int x0, y0, x1, y1; } Put;
-typedef struct { Store *to; const Put *put; int n; u32 color; } Fill;
+typedef struct { Store *to; const Put *put; int n; u32 color; const Placed *over; int overs; } Fill;
 
 static void fill(int i, void *ctx)
 {
@@ -72,13 +73,14 @@ static void fill(int i, void *ctx)
         s->at[i] = b;
     }
     mem_free(mask);
+    retouch_draw(f->over, f->overs, s, i);
 }
 
 static int by_glyph(const void *a, const void *b) { return ((const Shape *)a)->glyph - ((const Shape *)b)->glyph; }
 
 Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
 {
-    Typeface *face = face_of(p, o);
+    Typeface *face = letters_face(p, o);
     if (!face) return NULL;
     const Font *font = typeface_font(face);
     const double *m = o->m;
@@ -108,10 +110,20 @@ Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
         box[2] = imax(box[2], imin(q.x1, 2 * CANVAS_MOST)); box[3] = imax(box[3], imin(q.y1, 2 * CANVAS_MOST));
         put[puts++] = q;
     }
+    Placed *over = mem_alloc((size_t)(o->touches + 1) * sizeof *over);
+    int overs = 0;
+    for (int i = 0; i < o->touches; i++) {
+        const Letter *l = retouch_letter(&t, o->touch[i].at);
+        if (!l || !retouch_place(o->touch[i].r, l, font, o, &over[overs])) continue;
+        const int *b = over[overs++].box;
+        box[0] = imin(box[0], imax(b[0], -CANVAS_MOST)); box[1] = imin(box[1], imax(b[1], -CANVAS_MOST));
+        box[2] = imax(box[2], imin(b[2], 2 * CANVAS_MOST)); box[3] = imax(box[3], imin(b[3], 2 * CANVAS_MOST));
+    }
     int x0 = (int)floor(box[0] / (double)TILE), y0 = (int)floor(box[1] / (double)TILE);
     int x1 = (box[2] + TILE - 1) / TILE, y1 = (box[3] + TILE - 1) / TILE;
     Store *s = store_new(x0, y0, x1 - x0, y1 - y0);
-    if (puts) jobs_for(s->w * s->h, fill, &(Fill){ s, put, puts, o->color });
+    if (puts || overs) jobs_for(s->w * s->h, fill, &(Fill){ s, put, puts, o->color, over, overs });
+    mem_free(over);
     for (int i = 0; i < n; i++) path_free(&shape[i].path);
     mem_free(shape);
     mem_free(put);

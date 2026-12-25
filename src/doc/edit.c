@@ -251,7 +251,7 @@ static void tell_twins(Project *p, u32 twins, u32 from, const char *text)
             if (!strcmp(o->origin->text ? o->origin->text : "", text)) continue;
             Canvas *c = project_edit(p, i);
             Layer *l = &c->layer.v[k];
-            Origin *n = origin_new(l->origin, text);
+            Origin *n = origin_saying(l->origin, text);
             Store *s = media_draw(p, n, c->tw, c->th);
             char was[64], name[64];
             if (!s) { origin_free(n); continue; }               /* its font is not here: better the old text than none */
@@ -287,6 +287,19 @@ static bool on_twin(Project *p, int i, const Edit *e)
     return true;
 }
 
+/* Those of the layer, that may be newer than what the interface knew. */
+static Origin *with_touches(const Origin *o, const Origin *old)
+{
+    if (o->kind != ORIGIN_TEXT || !old || old->kind != ORIGIN_TEXT) return origin_new(o, NULL);
+    Origin like = *o;
+    Origin *now = origin_saying(old, o->text ? o->text : "");
+    like.touch = now->touch;
+    like.touches = now->touches;
+    Origin *n = origin_new(&like, NULL);
+    origin_free(now);
+    return n;
+}
+
 static bool on_origin(Project *p, int i, const Edit *e, const char **refused)
 {
     int k = canvas_find_layer(p->canvas.v[i], e->layer);
@@ -300,14 +313,15 @@ static bool on_origin(Project *p, int i, const Edit *e, const char **refused)
     if (k >= 0 && p->canvas.v[i]->layer.v[k].locked) { *refused = "layer.is.locked"; return false; }
     Canvas *c = project_edit(p, i);
     if (e->path[0]) use_resource(p, e->path, e->origin->res, sizeof e->origin->res);
-    Store *s = e->store ? fitting(c, e->store) : media_draw(p, e->origin, c->tw, c->th);
+    Origin *made = e->a || k < 0 ? origin_ref(e->origin) : with_touches(e->origin, c->layer.v[k].origin);
+    Store *s = e->store ? fitting(c, e->store) : media_draw(p, made, c->tw, c->th);
     if (!s) s = store_new(0, 0, c->tw, c->th);
     origin_name(e->origin, name, sizeof name);
     Layer *l = k < 0 ? new_layer(c, e->layer, name) : &c->layer.v[k];
     if (l->origin) origin_name(l->origin, was, sizeof was);
     if (!strcmp(l->name, was)) str_copy(l->name, sizeof l->name, name);     /* nobody gave it another */
     put_store(l, s);
-    put_origin(l, origin_ref(e->origin));
+    put_origin(l, made);
     if (e->origin->kind == ORIGIN_TEXT) tell_twins(p, l->twins, l->id, e->origin->text ? e->origin->text : "");
     return true;
 }
@@ -355,6 +369,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_LOCKED: if (was->locked == !!e->a) return false; break;
     case EDIT_LAYER_KEEP_ALPHA: if (was->keep_alpha == !!e->a) return false; break;
     case EDIT_LAYER_RASTER: if (!was->origin) return false; break;
+    case EDIT_LAYER_UNTOUCH: if (!was->origin || !was->origin->touches) return false; break;
     case EDIT_LAYER_CLEAR: if (!store_bytes(was->store)) return false; break;
     case EDIT_LAYER_SHIFT: if (!base && !e->a && !e->b) return false; break;
     case EDIT_LAYER_TURN: if (e->a < 0 || e->a >= TURN_COUNT || !store_bounds(was->store, box)) return false; break;
@@ -424,6 +439,16 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     }
     case EDIT_LAYER_CLEAR: put_store(l, store_new(0, 0, c->tw, c->th)); put_origin(l, NULL); break;
     case EDIT_LAYER_RASTER: put_origin(l, NULL); break;
+    case EDIT_LAYER_UNTOUCH: {
+        Origin like = *l->origin;
+        like.touch = NULL;
+        like.touches = 0;
+        Origin *plain = origin_new(&like, NULL);
+        Store *s = media_draw(p, plain, c->tw, c->th);
+        if (s) put_store(l, s);
+        put_origin(l, plain);
+        break;
+    }
     case EDIT_LAYER_EFFECTS: put_effects(l, effects_ref(e->fx)); break;
     case EDIT_LAYER_BAKE:
         layer_dress(c, l);

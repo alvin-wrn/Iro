@@ -445,7 +445,7 @@
   "edit.paste": "Colar",
   "layer.raster": "Converter em pixels",
   "layer.is.image": "Esta camada é uma imagem inserida. Converta-a em pixels para pintar nela.",
-  "layer.is.text": "Esta camada é texto. Converta-a em pixels para pintar nela.",
+  "layer.is.text": "Esta camada é texto. Converta-a em pixels para fazer isso.",
   "tool.text": "Texto",
   "tool.text.hint": "Clique para escrever, ou arraste para criar uma caixa onde as linhas se ajustam. Um clique sobre um texto volta a abri-lo.",
   "tool.text.hint.writing": "Esc, ou um clique fora, termina o texto. Enquanto escreve, ele usa a cor atual.\n\nAlt + clique põe outro cursor. Ctrl + D seleciona também a próxima palavra igual, e Ctrl + Shift + L todas.",
@@ -508,5 +508,8 @@
   "links.none": "Nenhum",
   "links.follow": "Se move com",
   "links.text": "Mesmo texto que",
-  "links.hint": "Uma camada que se move com outra sempre a segue e não reage ao mouse. Os textos vinculados dizem o mesmo, cada um no seu lugar e com seu estilo."
+  "links.hint": "Uma camada que se move com outra sempre a segue e não reage ao mouse. Os textos vinculados dizem o mesmo, cada um no seu lugar e com seu estilo.",
+  "layer.text.lost": "Não há letras onde pintar, ou a fonte deste texto não está aqui.",
+  "layer.untouch": "Remover o que foi pintado nas letras",
+  "text.touches.font": "O que foi pintado nas letras foi ajustado à nova fonte. Confira se ficou bom."
 }
