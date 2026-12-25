@@ -6,7 +6,7 @@
 #include "canvas/view.h"
 
 /* What of a guide the mouse holds. The body of an arc is its radius. */
-typedef enum { PART_BODY, PART_MIDDLE, PART_TURN, PART_FROM, PART_TO, PART_POINT } GuidePart;
+typedef enum { PART_BODY, PART_MIDDLE, PART_TURN, PART_FROM, PART_TO, PART_POINT, PART_KEY } GuidePart;       /* KEY: an end of a line that has them */
 /* Which ones may be moved now: none, those that are chosen, or all. */
 typedef enum { TAKE_NONE, TAKE_CHOSEN, TAKE_ALL } GuideTake;
 
@@ -16,7 +16,7 @@ bool guides_mouse(const Project *p, const Canvas *c, Rect top, Rect left, Rect c
 void guides_draw(const Project *p, const Canvas *c, bool handles);
 
 /* A new one, that is chosen. It takes its curve. */
-void guides_add(Guide g);
+u32 guides_add(Guide g);
 int guides_chosen(const Canvas *c);     /* the last one that was, or -1 */
 int guides_point(u32 guide);            /* the point of its curve that is, or -1 */
 

@@ -101,20 +101,20 @@ print(doc.pixel(10, 10), t.color.hue)
 
 | | |
 |---|---|
-| Canvas | `name width height paper index active dpi unit mode`, *`layers guides groups relations canvases project selection weight lines colors`* |
+| Canvas | `name width height paper index active dpi unit mode references`, *`layers guides groups relations canvases project selection weight lines colors`* |
 | `doc.weight` | *`x y lean_x lean_y left right top bottom spread`* |
 | `doc.lines` | *`main meet calm firm dynamic order count`* |
 | `doc.colors` | *`palette areas pulls roles better harmony fit inside dark light warm`* |
 | Project (`doc.project`) | `name dpi aspect mode unit canvas`, *`canvases`* |
-| Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask`, *`kind masked guides effects canvas palette`* |
+| Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask references`, *`kind masked guides effects canvas palette`* |
 | Picture, besides | `path`: another one goes in the same place, as high as it was |
 | Text, besides | `text size color font style align leading tracking wrap`, *`letters`* |
 | Letter (`text.letters`) | `name advance path all`, *`letter index layer nodes`* |
 | Node (`letter.nodes`) | `x y in_x in_y out_x out_y smooth`, *`index letter`* |
 | Copy or mirror, besides | `axis mirror angle scale dx dy`, *`of`* |
-| Guide | `name x y angle color visible locked parent layer`, *`kind`*; an arc, `radius sweep`; a curve, `points closed curve` |
+| Guide | `name x y angle color visible locked parent layer`, *`kind`*; a line, `length` (0: it has no ends) and, when it has ends, `x2 y2`; an arc, `radius sweep`; a curve, `points closed curve` |
 | Group | `name visible locked parent` |
-| Relation | `value`, *`kind from to`* |
+| Relation | `value`, *`kind from to from_point to_point`* |
 | Effect | `on index`, *`kind layer`*, and its own |
 
 `index` counts layers from the bottom, and `doc.layers` goes in that order. `paper` is a colour or `none`.
@@ -136,6 +136,7 @@ logo.wear(3, none)
 ```
 
 - `blend`: `normal darken multiply colorburn linearburn lighten screen colordodge add overlay softlight hardlight difference exclusion hue saturation color luminosity`
+- `references`: the ones that are seen, and pull: a list of `corners middles center sides axes diagonals`, `"all"` or `none`. Those of a layer come from what is painted on it, and turn with it
 - `symmetry`: `all both sides updown none`
 - `curve`: `through smooth bezier`; `align`: `left center right`; `tip`: `hard medium soft air ring hollow`
 - `mode`: `rgb hsb cmyk gray bitmap`; `unit`: `px mm cm in pt pc`
@@ -151,7 +152,9 @@ Any property can be given when something is made, as `name = value`, and it foll
 | `Image(path)` | A picture, as big as it fits |
 | `Guide(name)` | A straight line: vertical in the middle, if nothing else is said |
 | `Arc(x, y, radius, from, sweep)` | A circle, without the last two |
+| `Line(x, y, x2, y2)` | A guide that ends, from one place to the other |
 | `Curve([[x, y], ...])` | Through those points |
+| `Rectangle(x, y, width, height)`, `Polygon(x, y, radius, sides)` | A group of guides, tied so that they go on being that when one is moved |
 | `Group(name, [things])` | Layers, guides and other groups |
 | `Canvas(name, width, height)` | |
 
@@ -162,7 +165,7 @@ On the canvas:
 | | |
 |---|---|
 | `doc.select(kind, ...)` | `"all"`, `"none"`, `"invert"`, `"layer"`; `"rect"` or `"ellipse"`, x, y, width, height; `"lasso"`, points; `"wand"`, x, y, tolerance; `"grow"` or `"feather"`, pixels; `"move"`, x, y. And `way = "new"`, `"add"`, `"take"` or `"cross"`, `feather =`, `touching =`, `every_layer =` |
-| `doc.relate(kind, a, b, value)` | `"distance"`, `"angle"`, `"parallel"`, `"perpendicular"` or `"tangent"`, between guides, layers and `"origin"`. And `along = "x"` or `"y"`, `inside =`, and `from =` and `to =`, the point of a layer from 0 to 8, by rows |
+| `doc.relate(kind, a, b, value)` | `"distance"`, `"angle"`, `"parallel"`, `"perpendicular"`, `"tangent"`, `"coincident"` or `"equal"`, between guides, layers and the places of the canvas, below. The first one stays. And `along = "x"` or `"y"`, `inside =`, and `from =` and `to =`: by which of its places |
 | `doc.resize(width, height, x, y)` | Cuts or widens; the old corner goes to `x, y` |
 | `doc.turn(how)` | `"right"`, `"left"`, `"half"`, `"flip_x"`, `"flip_y"` |
 | `doc.export(path, quality =, alpha =)` | PNG, JPEG, TIFF or BMP, by its extension |
@@ -177,11 +180,14 @@ On a layer:
 | `fill(colour, opacity =)` | What is selected, or all of it |
 | `effect(kind, ...)` | A new one, over the others |
 | `move(x, y)`, `rotate(degrees)`, `scale(k)` or `scale(x, y)` | From where it is |
+| `skew(right, down)` | How many degrees its sides lean; the second one may be left out |
+| `distort([[x, y], ...])` | Where its four corners go, around it from the upper left one: in perspective, if it has to be |
 | `flip(how)` | `"x"`, `"y"`, `"right"`, `"left"`, `"half"` |
 | `mask(how)` | `"show"`, `"hide"`, `"invert"`, `"apply"`, `"remove"`: from what is selected |
 | `mirror(guide)`, `copy(name)` | One that always shows the same; or another one |
 | `white()`, `white(x, y)` | White balance: by itself, or that point is white |
 | `say_as(text)` | Two texts that always say the same; `none` lets go |
+| `silhouette()`, `silhouette(columns, rows)` | How much of it there is in each place, as the matrix of a brush: `paint(points, shape = layer.silhouette())`. Without numbers, as many points as it needs; with one, the rows go with the columns |
 | `letter("O")` | Of a text: a letter to be drawn by hand, that begins as the font has it. The first one for an O is for all of them |
 | `wear(place, letter)` | Only the letter in that place, or in those of a list or a range, looks like that one; `none`, as the font says |
 | `letter.split(node, t)`, `letter.circle(x, y, radius)` | One more node after that one, from 0 to 1 of the way; one more curve. A letter and a node have `delete()` too |
@@ -204,6 +210,23 @@ a = Guide("left", x = 60)
 b = Guide("right", x = 500)
 margin = doc.relate("distance", a, b, 400)
 margin.value = doc.width / 2
+```
+
+### Places to tie things by
+
+The places of the canvas are written as they are: `doc.relate("distance", guide, "bottom left", 50, along = "x")`. Those of a layer, or of a guide, go in `from` and `to`.
+
+- Of the canvas and of layers: `top left` (in the canvas it is `origin`), `top`, `top right`, `left`, `center`, `right`, `bottom left`, `bottom`, `bottom right`; and these lines: `left side`, `top side`, `right side`, `bottom side`, `vertical middle`, `horizontal middle`, `diagonal down`, `diagonal up`
+- Of a line with ends or an arc: `start end middle`; of a circle: `center right top left bottom`; of a curve, the number of its point, from 0
+
+```iro
+base = Line(100, 300, 300, 300)
+doc.relate("distance", base, "bottom left", 50, along = "x", from = "start")
+doc.relate("distance", base, "bottom left", 30, along = "y", from = "start")
+a = Text("One", x = 60, y = 60)
+b = Text("Two", x = 300, y = 200)
+doc.relate("distance", b, a, 50, along = "x", from = "bottom", to = "center")
+doc.relate("distance", b, a, 100, along = "y", from = "bottom", to = "center")
 ```
 
 ## Brushes

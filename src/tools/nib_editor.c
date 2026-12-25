@@ -35,6 +35,8 @@ static void put(int id, Nib **nib, Nib *now)
 
 static void drawn(int id) { nib_free(past[id].whole); past[id].whole = NULL; }
 
+void nib_editor_put(int id, Nib **nib, Nib *now) { put(id, nib, now); drawn(id); }
+
 static void again(int id, Nib **nib, bool redo)
 {
     Nibs *from = redo ? &past[id].redo : &past[id].undo, *to = redo ? &past[id].undo : &past[id].redo;

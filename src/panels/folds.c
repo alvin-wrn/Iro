@@ -12,7 +12,7 @@ static int find(u32 key)
 
 static u32 key_of(u32 layer, Fold f) { return layer * 4 + (u32)f; }
 
-bool fold_is_open(u32 layer, Fold f) { return (find(key_of(layer, f)) >= 0) != (f == FOLD_LAYER); }
+bool fold_is_open(u32 layer, Fold f) { return find(key_of(layer, f)) >= 0; }
 
 void fold_set(u32 layer, Fold f, bool open)
 {

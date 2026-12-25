@@ -16,7 +16,7 @@ typedef enum { TEXT_LEFT, TEXT_CENTER, TEXT_RIGHT, TEXT_ALIGNS } TextAlign;
 typedef struct {
     volatile long refs;
     int w, h;
-    double m[6];                /* from its pixels to the letter */
+    double m[9];                /* from its pixels to the letter, as in Affine */
     double box[4];              /* where the letter had ink, in sizes too; all 0 when it had none */
     u32 *paint;                 /* premultiplied, w * h; these three are in one piece */
     u8 *keep, *mine;            /* mine: those of this letter; the others are its surroundings */
@@ -33,7 +33,7 @@ typedef struct {
     volatile long refs;
     OriginKind kind;
     char res[128];              /* the resource of the project: the picture, or the font */
-    double m[6];                /* from its own pixels to the canvas, as in Affine */
+    double m[9];                /* from its own pixels to the canvas, as in Affine */
     int w, h;                   /* of the picture */
     /* text; its own pixels begin where the first line stands */
     char *text;                 /* UTF-8, lines ended by \n */

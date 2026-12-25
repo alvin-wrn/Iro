@@ -81,7 +81,7 @@ Store *placed_draw(const char *where, const Origin *o, int tw, int th)
     if (!s) return NULL;
     const double *m = o->m;
     if (w != o->w || h != o->h) { store_free(s); return NULL; }     /* the file is another one now */
-    if (m[0] == 1 && m[4] == 1 && !m[1] && !m[3] && m[2] == floor(m[2]) && m[5] == floor(m[5])) to = store_shift(s, (int)m[2], (int)m[5], tw, th);
+    if (!affine_bends(m) && m[0] == 1 && m[4] == 1 && !m[1] && !m[3] && m[2] == floor(m[2]) && m[5] == floor(m[5])) to = store_shift(s, (int)m[2], (int)m[5], tw, th);
     else {
         Affine a;
         memcpy(a.m, m, sizeof a.m);

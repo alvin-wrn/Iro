@@ -222,6 +222,35 @@ static void text(void)
     edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .b = 1, .m = { 90, 1, 1 } });
     CHECK(top()->origin && fabs((double)ink(top()->store) - (double)one) < (double)one * .002);
     paint_undo();
+    /* in perspective, and painted on: it is what is seen when all of it, drawn much bigger, goes there; and it is still a text */
+    {
+        const Origin *o0 = top()->origin;
+        double to[4][2] = { { 120, 60 }, { 420, 150 }, { 90, 420 }, { 330, 330 } };
+        const int wide[4] = { 90, 130, 320, 310 }, all[4] = { 0, 0, 1536, 1024 };
+        Affine a, b, big_ = { { 4, 0, 0, 0, 4, 0 } }, less = { { .25, 0, 0, 0, .25, 0 } };
+        CHECK(affine_corners(wide, to, &a));
+        Origin huge = *o0;
+        big_ = affine_after(&big_, o0->m);
+        memcpy(huge.m, big_.m, sizeof huge.m);
+        Store *from = letters_part(project_current(), &huge, (const int[4]){ 0, 0, 2048, 2048 }), *like = store_new(0, 0, 6, 4);
+        b = affine_after(&a, less.m);
+        store_affine_again(from, like, &b, true, all);
+        Edit e = { .kind = EDIT_LAYER_SCALE, .b = 1, .c = 1 };
+        memcpy(e.m, a.m, sizeof e.m);
+        edit_do(e);
+        l = top();
+        double sum = 0;
+        int most = 0;
+        for (int y = 0; y < 900; y++) for (int x = 0; x < 1300; x++) {
+            int d = abs((int)(pixel(like, x, y) >> 24) - (int)(pixel(l->store, x, y) >> 24));
+            sum += d;
+            most = imax(most, d);
+        }
+        CHECK(l->origin && affine_bends(l->origin->m) && ink(l->store) > one / 2 && sum < (double)ink(l->store) * .03 && most < 90);
+        printf("text in perspective: %.2f %% apart, %d at most\n", sum * 100 / (double)ink(l->store), most);
+        store_free(from);
+        store_free(like);
+    }
     /* saved with its font, and drawn from it in another place */
     const char *why;
     int missing = -1;
@@ -252,6 +281,7 @@ static void text(void)
         store_free(s);
     }
     project_free(p);
+    paint_undo();
     paint_undo();                               /* how it keeps its files */
     paint_undo();
     CHECK(now()->layer.n == was && project_current()->res.n == 1);

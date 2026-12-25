@@ -106,7 +106,7 @@ typedef struct {
     double px, py;                      /* the point that everything else is around, and goes with the other layer */
     double angle, size;                 /* degrees clockwise, and times as big */
     double x, y;                        /* how far from the other one */
-    double m[6];                        /* all that together: from there to here (live_place) */
+    double m[9];                        /* all that together: from there to here (live_place) */
 } Live;
 
 typedef struct {
@@ -124,9 +124,11 @@ typedef struct {
     u32 twins;                          /* texts with the same number, not 0, say the same */
     Cover *mask;                        /* how much of it is seen; NULL: all */
     bool mask_off, on_mask;             /* it is there but does nothing; the brush paints on it and not on the pixels */
+    double angle;                       /* of a painted one: how much what is on it was turned (refs_angle) */
+    u8 marks;                           /* which of its references are seen: REFS_CORNERS... */
     double rest[2];                     /* what is missing to where it should be: pixels only move whole ones */
     Live live;
-    struct { Store *store; Cover *mask; double m[6]; } made;    /* what its pixels were made from, if it shows another */
+    struct { Store *store; Cover *mask; double m[9]; } made;    /* what its pixels were made from, if it shows another */
 } Layer;
 
 typedef struct Canvas {
@@ -141,6 +143,7 @@ typedef struct Canvas {
     VEC(Group) group;
     VEC(Nested) tree;                     /* nest_arrange keeps it right */
     VEC(Relation) relation;             /* always true, all of them */
+    u8 marks;                           /* which of its own references are seen */
     Cover *selected;                    /* what can be touched; NULL: everything */
     Surface *surface;
 } Canvas;

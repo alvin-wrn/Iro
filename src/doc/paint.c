@@ -4,9 +4,10 @@
 #include "doc/live.h"
 #include "doc/paint_internal.h"
 #include "doc/part.h"
+#include "doc/refs.h"
 #include "jobs/jobs.h"
 
-typedef enum { OP_OPEN, OP_BEGIN, OP_TO, OP_DAB, OP_END, OP_UNDO, OP_REDO, OP_FILTER, OP_EDIT, OP_SHOW, OP_BOUNDS, OP_FREEZE, OP_RUN } Kind;
+typedef enum { OP_OPEN, OP_BEGIN, OP_TO, OP_DAB, OP_END, OP_UNDO, OP_REDO, OP_FILTER, OP_EDIT, OP_SHOW, OP_BOUNDS, OP_FREEZE, OP_RUN, OP_REFS } Kind;
 typedef struct {
     Kind kind;
     float x, y, size, alpha;
@@ -19,7 +20,7 @@ typedef struct {
     void (*then)(void *);
     void *user;
     Edit *edit;
-    u32 ticket;
+    u32 ticket, layer;
 } Op;
 
 static SRWLOCK lock = SRWLOCK_INIT;
@@ -296,13 +297,30 @@ static void dress_back(void)
     back.store = NULL;
 }
 
+void work_refit(u32 canvas)
+{
+    int i = work ? project_find(work, canvas) : -1;
+    bool any = false, moved_ = false;
+    for (int k = 0; i >= 0 && k < work->canvas.v[i]->relation.n; k++) for (int q = 0; q < 2; q++) { const End *e = q ? &work->canvas.v[i]->relation.v[k].b : &work->canvas.v[i]->relation.v[k].a; any |= e->kind == END_LAYER && e->part; }
+    if (!any) return;
+    Project *n = project_copy(work), *before = work;
+    if (!edit_refit(n, i, &moved_)) { project_free(n); return; }
+    work = n;
+    if (!quiet) view_mark_changes(before, work);
+    /* guides go back by themselves when the pixels do; layers do not */
+    if (moved_) work_step(before); else project_free(before);
+    work_notify(true);
+}
+
 static void step(bool forward)
 {
     stroke_end();
     if (!work) return;
     Project *before = project_ref(work);
     if (history_move(&work, forward, moved)) {
+        u32 canvas = back.store ? back.canvas : 0;
         dress_back();
+        if (canvas) work_refit(canvas);
         if (work != before) view_mark_changes(before, work);
         work_changed();
         work_notify(true);
@@ -312,6 +330,16 @@ static void step(bool forward)
 
 typedef struct { void (*fn)(u32, const int *); u32 layer; int box[4]; } Bounds;
 static void say_bounds(void *arg) { Bounds *b = arg; b->fn(b->layer, b->box); mem_free(b); }
+
+static void find_refs(u32 layer)
+{
+    RefFrame f;
+    for (int i = 0; work && i < work->canvas.n; i++) {
+        int k = canvas_find_layer(work->canvas.v[i], layer);
+        if (k >= 0) refs_layer(work->canvas.v[i], &work->canvas.v[i]->layer.v[k], &f);
+    }
+    work_notify(false);
+}
 
 static void find_bounds(void (*fn)(u32, const int *))
 {
@@ -352,6 +380,7 @@ static void run(const Op *op)
     case OP_RUN: run_job(op->job, op->user); if (op->then) jobs_to_ui(op->then, op->user); break;
     case OP_EDIT: do_edit(op->edit); edit_free(op->edit); break;
     case OP_SHOW: InterlockedExchange(&showing, 0); break;      /* done below, once for all */
+    case OP_REFS: find_refs(op->layer); break;
     case OP_BOUNDS: find_bounds(op->bounds); break;
     case OP_FREEZE: freeze(op); break;
     }
@@ -364,7 +393,7 @@ bool work_waiting(void) { return *(volatile int *)&queue.n != 0; }
 static bool overtaken(const Op *a, const Op *b)
 {
     return a->kind == OP_EDIT && b->kind == OP_EDIT && a->edit->gesture && a->edit->gesture == b->edit->gesture
-        && a->edit->kind == b->edit->kind && a->edit->kind != EDIT_GUIDE_ADD && a->edit->kind != EDIT_RELATION_ADD
+        && a->edit->kind == b->edit->kind && a->edit->kind != EDIT_GUIDE_ADD && !(a->edit->kind == EDIT_GUIDE_PUT && a->edit->a < 0) && a->edit->kind != EDIT_RELATION_ADD
         && a->edit->layer == b->edit->layer && a->edit->canvas == b->edit->canvas;
 }
 
@@ -474,13 +503,17 @@ void paint_dab(float x, float y, float size, float a) { push((Op){ .kind = OP_DA
 void paint_end(void) { push((Op){ .kind = OP_END }); }
 void paint_filter(PaintFilter fn, void *user) { push((Op){ .kind = OP_FILTER, .filter = fn, .user = user }); }
 void paint_show(void) { if (!InterlockedExchange(&showing, 1)) push((Op){ .kind = OP_SHOW }); }
+void paint_refs(u32 layer) { push((Op){ .kind = OP_REFS, .layer = layer }); }
 void paint_bounds(void (*fn)(u32, const int *)) { push((Op){ .kind = OP_BOUNDS, .bounds = fn }); }
 void paint_freeze(void (*job)(Project *, void *), void *user) { push((Op){ .kind = OP_FREEZE, .freeze = job, .user = user }); }
 
 void paint_run(PaintJob fn, void (*then)(void *), void *user) { push((Op){ .kind = OP_RUN, .job = fn, .then = then, .user = user }); }
 
+u32 (*edit_gesture)(void);
+
 void edit_do(Edit e)
 {
+    if (!e.gesture && edit_gesture) e.gesture = edit_gesture();
     Edit *copy = mem_alloc(sizeof *copy);
     *copy = e;
     push((Op){ .kind = OP_EDIT, .edit = copy });

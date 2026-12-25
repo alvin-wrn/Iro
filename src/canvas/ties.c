@@ -1,5 +1,6 @@
 #include "canvas/ties.h"
 #include "app/commands.h"
+#include "canvas/aims.h"
 #include "canvas/assist.h"
 #include "canvas/guides.h"
 #include "core/str.h"
@@ -12,7 +13,7 @@
 
 #define DEG (3.14159265358979323846 / 180)
 
-Ties ties = { .point = { 4, 4 } };
+Ties ties = { .slot = -1 };
 const char *const angle_units[ANGLE_UNITS] = { "\xC2\xB0", "rad", "gon", "rev" };
 
 /* Where each one was drawn the last time, to know which one the mouse is on. */
@@ -33,10 +34,12 @@ static bool same(const End *a, EndKind kind, u32 id) { return a->kind == kind &&
 
 void ties_pick(End e, bool more)
 {
-    bool was = ties_picked(e.kind, e.id);
+    int at = -1;
+    for (int i = 0; i < ties.n; i++) if (same(&ties.pick[i], e.kind, e.id) && ties.pick[i].part == e.part) at = i;
+    bool was = at >= 0;
     if (!more) ties.n = 0;
     else if (was) {
-        if (same(&ties.pick[0], e.kind, e.id)) ties.pick[0] = ties.pick[1];
+        if (!at) ties.pick[0] = ties.pick[1];
         ties.n--;
         ui_dirty_all();
         return;
@@ -59,40 +62,96 @@ static const Guide *guide_of(const Canvas *c, const End *e)
     return i < 0 ? NULL : &c->guide.v[i];
 }
 
-static bool there(const Canvas *c, const End *e) { return e->kind == END_ORIGIN || (e->kind == END_LAYER ? canvas_find_layer(c, e->id) >= 0 : guide_of(c, e) != NULL); }
+static bool there(const Canvas *c, const End *e) { return e->kind == END_ORIGIN || e->kind == END_CANVAS || (e->kind == END_LAYER ? canvas_find_layer(c, e->id) >= 0 : guide_of(c, e) != NULL); }
 
 bool ties_pair(const Canvas *c, End *a, End *b)
 {
     for (int i = ties.n - 1; i >= 0; i--) if (!there(c, &ties.pick[i])) { ties.pick[i] = ties.pick[1]; ties.n--; }
-    if (!ties.n) return false;
-    *a = ties.n == 2 ? ties.pick[0] : (End){ .kind = END_ORIGIN };
-    *b = ties.pick[ties.n - 1];
-    return a->kind != b->kind || a->id != b->id;
+    if (ties.n < 2) return false;
+    *a = ties.pick[0];
+    *b = ties.pick[1];
+    return true;
 }
 
-static bool is_point(const Canvas *c, const End *e) { const Guide *g = guide_of(c, e); return !g || g->shape != GUIDE_LINE; }
+/* A line, straight, and where it goes. */
+static bool line_of(const Canvas *c, const End *e, double *angle)
+{
+    Aim m;
+    if (!aims_find(c, project_current()->aspect, e, &m) || !m.line || m.g.shape != GUIDE_LINE) return false;
+    *angle = m.g.angle;
+    return true;
+}
+
+static bool is_point(const Canvas *c, const End *e) { double a; return !line_of(c, e, &a); }
+
+bool ties_join(const Project *p, const Canvas *c, RelationKind kind, End a, End b)
+{
+    Relation r = { .kind = kind, .a = a, .b = b, .value = NAN };
+    return !(a.kind == b.kind && a.id == b.id && a.part == b.part) && relation_tidy(c, p->aspect, &r) && (r.kind == kind || kind == REL_DISTANCE);
+}
 
 bool ties_can(const Project *p, const Canvas *c, RelationKind kind)
 {
-    Relation r = { .kind = kind, .value = NAN };
-    return c && ties_pair(c, &r.a, &r.b) && relation_tidy(c, p->aspect, &r) && (r.kind == kind || kind == REL_DISTANCE);
+    End a, b;
+    return c && ties_pair(c, &a, &b) && ties_join(p, c, kind, a, b);
 }
+
+static u32 waiting[2];          /* the relations whose values are written next, one after the other */
+static double asked;
 
 void ties_add(const Project *p, const Canvas *c, RelationKind kind)
 {
-    Edit e = { .kind = EDIT_RELATION_ADD, .relation = { .kind = kind, .value = NAN }, .b = ties.point[0], .c = ties.point[1] };
+    Edit e = { .kind = EDIT_RELATION_ADD, .relation = { .kind = kind, .value = NAN }, .b = 4, .c = 4 };
     if (!ties_can(p, c, kind) || !ties_pair(c, &e.relation.a, &e.relation.b)) return;
-    if (ties.n == 1) e.c = ties.point[0];
-    if (kind == REL_DISTANCE && !ties.straight && is_point(c, &e.relation.a) && is_point(c, &e.relation.b)) {
-        e.gesture = 0x80000000u | doc_new_id();         /* both are undone together */
-        e.relation.along = ALONG_X;
-        edit_do(e);
-        e.relation.along = ALONG_Y;
+    bool free = kind == REL_DISTANCE && is_point(c, &e.relation.a) && is_point(c, &e.relation.b);
+    bool same_ = e.relation.a.kind == END_GUIDE && same(&e.relation.b, END_GUIDE, e.relation.a.id);     /* how long it is */
+    waiting[0] = waiting[1] = 0;
+    e.gesture = 0x80000000u | doc_new_id();             /* both are undone together */
+    e.relation.id = doc_new_id();
+    if (kind == REL_DISTANCE || kind == REL_ANGLE) waiting[0] = e.relation.id;
+    double from, to;
+    if (waiting[0] && line_of(c, &e.relation.a, &from) && line_of(c, &e.relation.b, &to)) {          /* the narrow one of the two angles */
+        double v = fmod(to - from + 720, 180);
+        e.relation.inside = v > 90 && v < 179.99;
     }
+    if (free && !same_ && ties.way != TIE_STRAIGHT) e.relation.along = ties.way == TIE_Y ? ALONG_Y : ALONG_X;
     assist.guides = assist.ties = true;
     edit_do(e);
+    if (free && !same_ && ties.way == TIE_BOTH) {
+        e.relation.along = ALONG_Y;
+        waiting[1] = e.relation.id = doc_new_id();
+        edit_do(e);
+    }
+    asked = clock_now();
 }
 
+static const struct { RelationKind kind; const char *icon, *text; } kinds[] = {
+    { REL_DISTANCE, "dimension", "relation.distance" }, { REL_ANGLE, "angle", "relation.angle" },
+    { REL_JOIN, "coincident", "relation.coincident" }, { REL_EQUAL, "equal", "relation.equal" },
+    { REL_PARALLEL, "parallel", "relation.parallel" }, { REL_SQUARE, "perpendicular", "relation.perpendicular" },
+    { REL_TANGENT, "tangent", "relation.tangent" },
+};
+
+int ties_buttons(Rect *c, int on)
+{
+    int hit = -1;
+    for (int i = 0; i < COUNT(kinds); i += 2) {
+        Rect row = cut_top(c, dp(BUTTON_H));
+        float half = floorf((rect_w(row) - dp(4)) / 2);
+        for (int k = i; k < i + 2 && k < COUNT(kinds); k++) {
+            Rect r = cut_left(&row, half);
+            bool now = on == (int)kinds[k].kind;
+            if (button(ui_id("tie", k), r, "", BUTTON_PLAIN, true)) hit = (int)kinds[k].kind;
+            if (now) draw_rect(r, dp(3), theme.press);
+            cut_left(&r, dp(4));
+            draw_icon(cut_left(&r, dp(22)), kinds[k].icon, 14, theme.accent);
+            draw_text(r, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, now ? theme.accent : theme.text, tr(kinds[k].text));
+            cut_left(&row, dp(4));
+        }
+        cut_top(c, dp(ROW_GAP));
+    }
+    return hit;
+}
 static const Relation *find(const Canvas *c, u32 id)
 {
     for (int i = 0; c && i < c->relation.n; i++) if (c->relation.v[i].id == id) return &c->relation.v[i];
@@ -118,15 +177,27 @@ const char *ties_name(const Canvas *c, const End *e, char *out, size_t cap)
     if (e->kind == END_LAYER) {
         int i = canvas_find_layer(c, e->id);
         str_copy(out, cap, i < 0 ? "" : c->layer.v[i].name);
-    } else if (!g) str_copy(out, cap, tr("relation.origin"));
+    } else if (e->kind != END_GUIDE) str_copy(out, cap, tr("paper"));
+    else if (!g) str_copy(out, cap, "");
     else if (g->name[0]) str_copy(out, cap, g->name);
     else snprintf(out, cap, "%s %d", tr(guides_kind(g)), canvas_find_guide(c, e->id) + 1);
+    char key[24] = "", part[64];
+    if (e->kind == END_GUIDE && e->part >= KEY_POINT) snprintf(part, sizeof part, "%s %d", tr("key.point"), e->part - KEY_POINT + 1);
+    else {
+        if (e->kind == END_GUIDE && e->part) snprintf(key, sizeof key, "key.%d", e->part);
+        if (e->kind == END_LAYER && e->part) snprintf(key, sizeof key, "spot.%d", e->part - 1);
+        if (e->kind == END_CANVAS || e->kind == END_ORIGIN) snprintf(key, sizeof key, "spot.%d", e->kind == END_ORIGIN ? 0 : e->part);
+        if (!key[0]) return out;
+        str_copy(part, sizeof part, tr(key));
+    }
+    size_t n = strlen(out);
+    snprintf(out + n, cap - n, " \xC2\xB7 %s", part);
     return out;
 }
 
 const char *ties_icon(const Canvas *c, const Relation *r)
 {
-    static const char *const names[REL_KINDS] = { "dimension", "angle", "parallel", "perpendicular", "tangent" };
+    static const char *const names[REL_KINDS] = { "dimension", "angle", "parallel", "perpendicular", "tangent", "coincident", "equal" };
     const Guide *g = guide_of(c, &r->a);
     return r->kind == REL_PARALLEL && g && g->shape == GUIDE_ARC ? "concentric" : names[r->kind];
 }
@@ -231,6 +302,11 @@ bool ties_mouse(const Project *p, const Canvas *c, bool free)
 {
     (void)p;
     if (writing && !find(c, writing)) writing = 0;
+    if (waiting[0] && !writing) {
+        if (find(c, waiting[0])) { ties.chosen = waiting[0]; waiting[0] = waiting[1]; waiting[1] = 0; ties_edit(); }
+        else if (clock_now() - asked > 3) waiting[0] = waiting[1] = 0;          /* it could not be */
+        else ui_wake_after(.03);
+    }
     if (!free || !ui_over(view_now.box)) return false;
     for (int i = labels.n - 1; i >= 0; i--) {
         const Label *l = &labels.v[i];
@@ -305,13 +381,15 @@ static void one(const Project *p, const Canvas *c, const Relation *r, int turn)
     float mx = (v.x0 + v.x1) / 2, my = (v.y0 + v.y1) / 2;
     u32 color = ties_blamed(r->id) ? theme.danger : ties.chosen == r->id ? theme.accent : 0xFF9FB8C4u;
     const Guide *a = guide_of(c, &r->a), *b = guide_of(c, &r->b);
-    bool line_a = a && a->shape == GUIDE_LINE, line_b = b && b->shape == GUIDE_LINE;
+    double angle_a = 0, angle_b = 0;
+    bool line_a = line_of(c, &r->a, &angle_a), line_b = line_of(c, &r->b, &angle_b), number_ = r->kind == REL_DISTANCE || r->kind == REL_ANGLE;
+    /* those without a number are many: only what they tie shows them */
+    if (!number_ && !ties.relating && ties.chosen != r->id && !ties_blamed(r->id) && !ties_picked(r->a.kind, r->a.id) && !ties_picked(r->b.kind, r->b.id)) return;
+    if ((a && guide_unseen(a)) || (b && guide_unseen(b))) return;
     if (r->kind == REL_ANGLE) {
-        const Guide *g = a ? a : b;
-        double from = (a ? a->angle : 0) - view_now.angle;            /* as it is seen */
+        double from = (r->inside ? angle_b : angle_a) - view_now.angle;                         /* as it is seen */
         float radius = dp(34);
-        if (!a && b) { x0 = view_x(at[0][0], at[0][1]); y0 = view_y(at[0][0], at[0][1]); }
-        if (g && rect_has(v, x0, y0)) draw_arc(x0, y0, radius, dp(1.5f), (float)(fmod(450 + 720 - from - r->value, 360) * DEG), (float)(r->value * DEG), color);
+        if (rect_has(v, x0, y0)) draw_arc(x0, y0, radius, dp(1.5f), (float)(fmod(450 + 720 - from - r->value, 360) * DEG), (float)(r->value * DEG), color);
         double mid = (from + r->value / 2) * DEG;
         label(p, c, r, x0 + (float)cos(mid) * dp(62), y0 - (float)sin(mid) * dp(52), 0, step, color);
         return;
@@ -328,8 +406,7 @@ static void one(const Project *p, const Canvas *c, const Relation *r, int turn)
     float len = hypotf(x1 - x0, y1 - y0), ux = view_now.c, uy = view_now.s;
     if (len > .5f) { ux = (x1 - x0) / len; uy = (y1 - y0) / len; }
     else if (line_a || line_b) {
-        const Guide *g = line_a ? a : b;
-        double t = (g->angle - view_now.angle) * DEG;
+        double t = ((line_a ? angle_a : angle_b) - view_now.angle) * DEG;
         ux = -(float)sin(t);
         uy = -(float)cos(t);
     } else if (r->along == ALONG_Y) { ux = -view_now.s; uy = view_now.c; }

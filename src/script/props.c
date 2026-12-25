@@ -1,5 +1,7 @@
 #include "script/host.h"
+#include "doc/transform.h"
 #include "doc/halo.h"
+#include "doc/refs.h"
 #include "color/palette.h"
 #include "files/resources.h"
 #include "media/fonts.h"
@@ -82,6 +84,28 @@ static bool set_project(Script *s, const Project *p, const char *name, const Val
     return host_edit(s, e, false);
 }
 
+/* Which references are seen: "all", or a list of ref_ids; none hides them. */
+static bool get_refs(Script *s, int marks, Value *out)
+{
+    *out = v_list(script_arena(s));
+    for (int i = 0; i < REF_GROUPS; i++) if (marks >> i & 1) v_push(out, v_text(script_arena(s), ref_ids[i]));
+    return true;
+}
+
+static bool set_refs(Script *s, const Spot *o, u32 node, int now, const Value *v)
+{
+    int marks = 0, many = v->kind == V_LIST ? v->as.list->n : 1;
+    for (int i = 0; i < many; i++) {
+        const Value *a = v->kind == V_LIST ? &v->as.list->v[i] : v;
+        if (a->kind == V_NONE || a->kind == V_BOOL) { marks |= v_true(a) ? REFS_ALL : 0; continue; }
+        if (a->kind == V_TEXT && !strcmp(a->as.s, "all")) { marks = REFS_ALL; continue; }
+        int k = which_of(s, a, ref_ids, REF_GROUPS, "references");
+        if (k < 0) return false;
+        marks |= 1 << k;
+    }
+    return marks == now || host_edit(s, (Edit){ .kind = EDIT_NODE_REFS, .canvas = o->c->id, .node = node, .a = marks }, true);
+}
+
 static bool get_canvas(Script *s, Thing t, const Spot *o, const char *name, Value *out)
 {
     const Canvas *c = o->c;
@@ -98,6 +122,7 @@ static bool get_canvas(Script *s, Thing t, const Spot *o, const char *name, Valu
     if (IS("guides")) LIST(T_GUIDES);
     if (IS("groups")) LIST(T_GROUPS);
     if (IS("relations")) LIST(T_RELATIONS);
+    if (IS("references")) return get_refs(s, c->marks, out);
     if (IS("weight")) LIST(T_WEIGHT);
     if (IS("lines")) LIST(T_LINES);
     if (IS("colors")) LIST(T_COLORS);
@@ -119,6 +144,7 @@ static bool set_canvas(Script *s, const Spot *o, const char *name, const Value *
     Edit e = { .canvas = c->id };
     const char *t;
     double n;
+    if (IS("references")) return set_refs(s, o, 0, c->marks, v);
     if (IS("name")) { e.kind = EDIT_CANVAS_NAME; if (!script_text(s, v, name, &t)) return false; str_copy(e.text, sizeof e.text, t); }
     else if (IS("width") || IS("height")) {
         if (!script_number(s, v, name, &n)) return false;
@@ -229,15 +255,16 @@ static bool set_image(Script *s, const Spot *o, const char *path)
     str_copy(full, sizeof full, u);
     mem_free(u);
     if (image_where(o->p, &like, now, sizeof now) && !_stricmp(now, full)) return true;
-    double cx = like.m[0] * like.w / 2 + like.m[1] * like.h / 2 + like.m[2], cy = like.m[3] * like.w / 2 + like.m[4] * like.h / 2 + like.m[5];
-    int high = like.h;
+    int wide = like.w, high = like.h;
     if (strlen(full) >= sizeof ((Edit *)0)->path) return script_fail(s, "script.no.name", path);
     if (!placed_load(full, &like.w, &like.h, &dpi, &why)) return script_fail(s, why, path);
     double k = (double)high / like.h;
-    like.m[0] *= k; like.m[1] *= k; like.m[3] *= k; like.m[4] *= k;
-    like.m[2] = cx - like.m[0] * like.w / 2 - like.m[1] * like.h / 2;
-    like.m[5] = cy - like.m[3] * like.w / 2 - like.m[4] * like.h / 2;
-    if (!like.m[1] && !like.m[3]) { like.m[2] = floor(like.m[2] + .5); like.m[5] = floor(like.m[5] + .5); }
+    const double to[9] = { k, 0, (wide - k * like.w) / 2, 0, k, (high - k * like.h) / 2 };     /* with its middle where it was */
+    Affine was;
+    memcpy(was.m, like.m, sizeof was.m);
+    was = affine_after(&was, to);
+    memcpy(like.m, was.m, sizeof like.m);
+    if (!like.m[1] && !like.m[3] && !affine_bends(like.m)) { like.m[2] = floor(like.m[2] + .5); like.m[5] = floor(like.m[5] + .5); }
     like.res[0] = 0;
     Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = o->c->id, .layer = o->l->id, .a = 1, .origin = origin_new(&like, NULL) };
     e.store = placed_draw(full, e.origin, o->c->tw, o->c->th);
@@ -263,6 +290,7 @@ static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value
     if (IS("follow")) THING(T_LAYER, l->follow);
     if (IS("kind")) WORDS(l->live.of ? "mirror" : w ? "text" : l->origin ? "image" : "painted");
     if (IS("masked")) YES(l->mask != NULL);
+    if (IS("references")) return get_refs(s, l->marks, out);
     if (IS("palette")) return get_palette(s, l, out);
     if (IS("path") && l->origin && l->origin->kind == ORIGIN_IMAGE) {
         char where[1024];
@@ -353,6 +381,7 @@ static bool set_layer(Script *s, const Spot *o, const char *name, const Value *v
     int k;
     if (IS("name") || IS("visible") || IS("hidden") || IS("locked") || IS("parent")) return set_node(s, o, l->id, name, v);
     if (IS("x") || IS("y") || IS("width") || IS("height")) return script_number(s, v, name, &n) && set_place(s, o, name, n);
+    if (IS("references")) return set_refs(s, o, l->id, l->marks, v);
     if (IS("path") && l->origin && l->origin->kind == ORIGIN_IMAGE) { const char *t; return script_text(s, v, name, &t) && set_image(s, o, t); }
     if (IS("index")) { if (!script_number(s, v, name, &n)) return false; if (n < 0) n += o->c->layer.n; e.kind = EDIT_LAYER_ORDER; e.a = (int)fmin(1e6, fmax(0, n)); }
     else if (IS("opacity")) { if (!script_number(s, v, name, &n)) return false; e.kind = EDIT_LAYER_OPACITY; e.a = (int)floor(fmin(100, fmax(0, n)) + .5); }
@@ -396,6 +425,12 @@ static bool get_guide(Script *s, Thing t, const Spot *o, const char *name, Value
     if (IS("layer")) THING(T_LAYER, g->layer);
     if (IS("color")) { *out = g->color ? v_color(g->color) : v_none(); return true; }
     if (g->shape != GUIDE_CURVE && IS("angle")) NUMBER(g->angle);
+    if (g->shape == GUIDE_LINE && IS("length")) NUMBER(g->length);
+    if (g->shape == GUIDE_LINE && g->length && (IS("x2") || IS("y2"))) {
+        double x, y;
+        guide_key(g, o->p->aspect, KEY_END, &x, &y);
+        NUMBER(name[0] == 'x' ? x : y);
+    }
     if (g->shape == GUIDE_ARC && IS("radius")) NUMBER(g->radius);
     if (g->shape == GUIDE_ARC && IS("sweep")) NUMBER(g->sweep);
     if (g->shape == GUIDE_CURVE && IS("closed")) YES(g->curve->closed);
@@ -433,6 +468,19 @@ static bool set_guide(Script *s, const Spot *o, const char *name, const Value *v
         else if (ok) *(*name == 'x' ? &g->x : &g->y) = n;
     }
     else if (IS("angle") && g->shape != GUIDE_CURVE) { ok = script_number(s, v, name, &n); g->angle = n; }
+    else if (IS("length") && g->shape == GUIDE_LINE) {
+        ok = script_number(s, v, name, &n);
+        const Relation *said = relation_length(o->c, g->id);
+        if (ok && said && n > 0) { guide_leave(g); return host_edit(s, (Edit){ .kind = EDIT_RELATION_VALUE, .canvas = o->c->id, .a = (int)said->id, .v = n }, false); }
+        g->length = n;
+    }
+    else if ((IS("x2") || IS("y2")) && g->shape == GUIDE_LINE && g->length) {
+        double x, y;
+        ok = script_number(s, v, name, &n);
+        guide_key(g, o->p->aspect, KEY_END, &x, &y);
+        guide_drag_key(g, o->p->aspect, KEY_END, name[0] == 'x' ? n : x, name[0] == 'x' ? y : n);
+        e.b = KEY_END;
+    }
     else if (IS("radius") && g->shape == GUIDE_ARC) { ok = script_number(s, v, name, &n); g->radius = n; }
     else if (IS("sweep") && g->shape == GUIDE_ARC) { ok = script_number(s, v, name, &n); g->sweep = n; }
     else if (IS("color")) { g->color = 0; ok = v->kind == V_NONE || is_color(s, v, name, &g->color); }
@@ -639,7 +687,16 @@ static bool get_relation(Script *s, const Spot *o, const char *name, Value *out)
     if (IS("from") || IS("to")) {
         const End *e = *name == 'f' ? &r->a : &r->b;
         if (e->kind == END_ORIGIN) WORDS("origin");
+        if (e->kind == END_CANVAS) WORDS(spot_ids[e->part]);
         THING(e->kind == END_GUIDE ? T_GUIDE : T_LAYER, e->id);
+    }
+    if (IS("from_point") || IS("to_point")) {           /* none: it is tied by all of it, or by a place that has no name */
+        const End *e = *name == 'f' ? &r->a : &r->b;
+        if (e->kind == END_LAYER && e->part) WORDS(e->part == 1 ? "top left" : spot_ids[e->part - 1]);
+        if (e->kind == END_GUIDE && e->part >= KEY_POINT) NUMBER(e->part - KEY_POINT);
+        if (e->kind == END_GUIDE && e->part) WORDS(key_ids[e->part]);
+        *out = v_none();
+        return true;
     }
     return false;
 }
@@ -701,7 +758,7 @@ const char *host_properties(const Project *p, u32 id)
         if (o.l->live.of) return "x y opacity angle scale dx dy mirror visible name blend";
         if (o.l->origin && o.l->origin->kind == ORIGIN_IMAGE) return "path x y width height opacity visible name blend";
         return o.l->origin && o.l->origin->kind == ORIGIN_TEXT ? "x y text size color width height opacity leading tracking wrap align font style visible name blend" : "x y width height opacity visible name blend";
-    case T_GUIDE: return o.g->shape == GUIDE_LINE ? "x y angle color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
+    case T_GUIDE: return o.g->shape == GUIDE_LINE ? o.g->length ? "x y x2 y2 length angle color visible name" : "x y angle length color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
     case T_GROUP: return "visible locked name";
     case T_RELATION: return "value";
     case T_LETTER: return "advance path name";

@@ -41,6 +41,7 @@ typedef struct {
     double x, y;                        /* a point of the line, the middle of the arc, or the first point of the curve */
     double angle;                       /* of the line, from 0 to 180, or where the arc begins */
     double radius, sweep;               /* of the arc: 360 is the whole circle */
+    double length;                      /* of the line: 0, it has no end; otherwise it begins at x, y, and its angle goes up to 360 */
     Curve *curve;                       /* or NULL. See guide_hold */
     u32 id;                             /* not repeated in its canvas */
     u32 layer;                          /* the one it goes with, or 0 */
@@ -59,8 +60,9 @@ static inline bool guide_unseen(const Guide *g) { return g->hidden || g->veiled;
 static inline bool guide_still(const Guide *g) { return g->locked || g->barred; }
 
 /* A line straight up or across, and where: 'x', 'y', or 0 for any other thing. */
-char guide_axis(const Guide *g, double *at);
+char guide_axis(const Guide *g, double *at);    /* only of those without end */
 Guide guide_line(double x, double y, double angle);
+Guide guide_between(double aspect, double x0, double y0, double x1, double y1);         /* a line from one to the other */
 /* The one through three points; false when they are in a line. `whole`: the circle; otherwise from
    the first to the last through the second. */
 bool guide_arc_through(double p[3][2], double aspect, bool whole, Guide *g);
@@ -76,6 +78,15 @@ bool guide_cross(const Guide *a, const Guide *b, double aspect, double x, double
 /* The point of an arc at that angle, of a line at a distance from its own, or of a curve, from 0 to its pieces. */
 void guide_point(const Guide *g, double aspect, double v, double *px, double *py);
 double guide_angle_to(double cx, double cy, double aspect, double x, double y);         /* 0 to 360 */
+
+/* The places of a guide that matter: its ends, its middle, those at the four sides of a circle, the
+   points of a curve. The magnet pulls to them, and relations hold them. */
+enum { KEY_NONE, KEY_START, KEY_END, KEY_MIDDLE, KEY_CENTER, KEY_RIGHT, KEY_TOP, KEY_LEFT, KEY_BOTTOM, KEYS, KEY_POINT = 16 };        /* and from there on, each point */
+extern const char *const key_ids[KEYS];
+bool guide_key(const Guide *g, double aspect, int key, double *x, double *y);   /* false when it has no such place */
+int guide_next_key(const Guide *g, int key);    /* the one after it, from KEY_NONE; again KEY_NONE after the last */
+/* Takes one of them there, and the others only when they have to. */
+void guide_drag_key(Guide *g, double aspect, int key, double x, double y);
 
 /* After moving everything with x' = m[0] x + m[1] y + m[2], y' = m[3] x + m[4] y + m[5]. A circle stays one. */
 void guide_move(Guide *g, const double m[6], double aspect);

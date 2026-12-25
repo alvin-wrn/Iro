@@ -44,7 +44,7 @@ static void placed(void *arg)
 }
 
 /* As it is, or as big as it fits when it is bigger than the canvas. */
-static void lay(const Place *p, int w, int h, double m[6])
+static void lay(const Place *p, int w, int h, double m[9])
 {
     double k = fmin(1, fmin(p->w * p->aspect / w, (double)p->h / h)), x = k / p->aspect;
     m[0] = x;
@@ -76,7 +76,7 @@ static void place_job(void *arg)
         const char *why = "picture.error.broken";
         if (p->kind == CLIP_PNG ? picture_read(p->data, p->n, &q, &why) : picture_read_dib(p->data, p->n, &q)) {
             Store *all = placed_from(q.px, q.w, q.h);
-            double m[6];
+            double m[9] = { 0 };
             picture_free(&q);
             /* there is no file to make it again from: it is not made smaller */
             Place whole = *p;

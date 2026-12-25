@@ -30,9 +30,9 @@ bool page_size(Rect *c, Page *p)
     cut_right(&r, dp(2));
     float half = floorf((rect_w(r) - dp(ROW_H + 8)) / 2);
     Rect x = cut_left(&r, half), link = cut_left(&r, dp(ROW_H + 8)), y = r;
-    draw_text(cut_left(&x, dp(18)), ALIGN_LEFT, FONT_STRONG, TEXT_BODY, theme.muted, "X");
-    draw_text(cut_left(&y, dp(18)), ALIGN_LEFT, FONT_STRONG, TEXT_BODY, theme.muted, "Y");
+    field_name(cut_left(&x, dp(18)), "X");
     if (number_field(ui_id("w", 0), x, &w, least(p), most(p), d, unit_names[p->unit])) { p->w = w; if (p->keep) p->h = fmin(most(p), w / p->ratio); hit = true; }
+    field_name(cut_left(&y, dp(18)), "Y");
     if (number_field(ui_id("h", 0), y, &h, least(p), most(p), d, unit_names[p->unit])) { p->h = h; if (p->keep) p->w = fmin(most(p), h * p->ratio); hit = true; }
     if (icon_button(ui_id("keep", 0), rect_inset(link, dp(4)), "link", tr("size.keep"), p->keep)) { p->keep = !p->keep; p->ratio = p->w / p->h; }
     if (icon_button(ui_id("turn", 0), turn, "swap", tr("size.swap"), false)) {

@@ -1,13 +1,16 @@
 #include "script/host.h"
 #include "color/modes.h"
 #include "doc/compose.h"
+#include "doc/part.h"
+#include "doc/rig.h"
+#include "doc/shade.h"
 #include "doc/transform.h"
 #include "files/export.h"
 #include "media/media.h"
 #include "platform/win.h"
 #include "script/brushes.h"
 
-static const char *const makers[] = { "Layer", "Text", "Image", "Guide", "Arc", "Curve", "Group", "Canvas", "command" };
+static const char *const makers[] = { "Layer", "Text", "Image", "Guide", "Arc", "Curve", "Line", "Rectangle", "Polygon", "Group", "Canvas", "command" };
 
 bool make_is(const char *name)
 {
@@ -19,7 +22,7 @@ const char *make_verbs(int kind)
 {
     switch (kind) {
     case T_CANVAS: return " select relate param forget pixel export turn resize flatten delete copy ";
-    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear ";
+    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear skew distort silhouette ";
     case T_LETTER: return " delete split circle ";
     case T_GUIDE: case T_EFFECT: case T_RELATION: case T_NODE: return " delete ";
     case T_GROUP: return " delete ungroup ";
@@ -135,7 +138,14 @@ static bool make_guide(Script *s, const char *what, const Value *arg, int n, int
     Guide g = guide_line(c->w / 2., c->h / 2., 90);
     const char *name = NULL;
     double v[5] = { 0, 0, 0, 0, 360 };
-    if (*what == 'G') { if (plain > 1 || (plain && !script_text(s, arg, what, &name))) return false; }
+    if (*what == 'G') {
+        double length = 0;              /* before its angle: only one with ends goes all around */
+        if (plain > 1 || (plain && !script_text(s, arg, what, &name)) || !option(s, arg, n, "length", &length)) return false;
+        g.length = length > 0 ? length : 0;
+    } else if (*what == 'L') {
+        if (plain != 4 || !numbers(s, arg, plain, what, v)) return false;
+        g = guide_between(run_project()->aspect, v[0], v[1], v[2], v[3]);
+    }
     else if (*what == 'A') {
         if (plain < 3 || plain > 5 || !numbers(s, arg, plain, what, v)) return false;
         g = (Guide){ .shape = GUIDE_ARC, .x = v[0], .y = v[1], .radius = v[2], .angle = v[3], .sweep = v[4] };
@@ -157,7 +167,30 @@ static bool make_guide(Script *s, const char *what, const Value *arg, int n, int
         static const char *const props[] = { "x", "y", "radius", "angle", "sweep" };
         for (int i = 0; i < plain; i++) if (arg[i].live && !script_set(s, out->as.thing, props[i], arg[i])) return false;
     }
+    if (*what == 'L') {
+        static const char *const props[] = { "x", "y", "x2", "y2" };
+        for (int i = 0; i < plain; i++) if (arg[i].live && !script_set(s, out->as.thing, props[i], arg[i])) return false;
+    }
     if (*what == 'C' && !script_set(s, out->as.thing, "points", arg[0])) return false;
+    return dress_up(s, *out, arg, n);
+}
+
+/* Rectangle(x, y, width, height) and Polygon(x, y, radius, sides): the group that has their guides. */
+static bool make_rig(Script *s, const char *what, const Value *arg, int n, int plain, Value *out)
+{
+    double v[4];
+    Rig rig = { 0 };
+    const Project *p = run_project();
+    if (plain != 4 || !numbers(s, arg, plain, what, v)) return false;
+    bool made = *what == 'R' ? rig_rectangle(&rig, p, what, v[0], v[1], v[0] + v[2], v[1] + v[3], true) : rig_polygon(&rig, p, what, v[0], v[1], v[0], v[1] - v[2], (int)fmin(1e6, fmax(0, v[3])));
+    if (!made) return script_fail(s, "script.arguments", what);
+    const u32 canvas = here()->id;
+    int before = here()->group.n;
+    bool ok = true;
+    for (int i = 0; i < rig.n; i++) { rig.v[i].canvas = canvas; if (ok) ok = host_edit(s, rig.v[i], false); else mem_free(rig.v[i].ids); }
+    vec_free(&rig);
+    if (!ok) return false;
+    *out = v_thing(T_GROUP, here()->group.v[before].id, 0);
     return dress_up(s, *out, arg, n);
 }
 
@@ -224,13 +257,29 @@ static bool on_select(Script *s, const Canvas *c, const Value *arg, int n, int p
     return host_edit(s, (Edit){ .kind = EDIT_SELECT, .canvas = c->id, .select = own }, false);
 }
 
-static bool end_of(Script *s, const Value *v, End *e)
+/* part: the point or the line of it, or NULL. */
+static bool end_of(Script *s, const Value *v, const Value *part, End *e)
 {
-    if (v->kind == V_TEXT && !strcmp(v->as.s, "origin")) { e->kind = END_ORIGIN; return true; }
+    double n = 0;
+    const char *word = part && part->kind == V_TEXT ? part->as.s : NULL;
+    if (part && !word && !script_number(s, part, "relate", &n)) return false;
+    if (v->kind == V_TEXT) {
+        for (int i = 0; i < SPOTS; i++) if (!strcmp(v->as.s, spot_ids[i])) { *e = (End){ .kind = i ? END_CANVAS : END_ORIGIN, .part = i }; return true; }
+        return script_fail(s, "script.one.of", v->as.s);
+    }
     if (v->kind != V_THING || (v->as.thing.kind != T_GUIDE && v->as.thing.kind != T_LAYER)) return script_fail(s, "script.need.thing", "relate");
     e->kind = v->as.thing.kind == T_GUIDE ? END_GUIDE : END_LAYER;
     e->id = v->as.thing.id;
-    return true;
+    if (!part) return true;
+    if (e->kind == END_LAYER) {
+        int spot = word || !(n >= 0 && n < SPOTS) ? SPOTS : (int)n;
+        for (int i = 0; word && i < SPOTS; i++) if (!strcmp(word, i ? spot_ids[i] : "top left")) spot = i;
+        e->part = 1 + spot;
+        return spot < SPOTS || script_fail(s, "script.one.of", word ? word : "relate");
+    }
+    if (!word) { e->part = KEY_POINT + imax(0, (int)n); return true; }
+    for (int i = 1; i < KEYS; i++) if (!strcmp(word, key_ids[i])) e->part = i;
+    return e->part || script_fail(s, "script.one.of", word);
 }
 
 static bool on_relate(Script *s, const Canvas *c, const Value *arg, int n, int plain, Value *out)
@@ -238,16 +287,15 @@ static bool on_relate(Script *s, const Canvas *c, const Value *arg, int n, int p
     static const char *const alongs[ALONG_KINDS] = { "line", "x", "y" };
     const Value *along = script_labelled(arg, n, "along"), *in_ = script_labelled(arg, n, "inside");
     Relation r = { .value = NAN };
-    double from = 4, to = 4;
     int k;
     if (plain < 3 || plain > 4 || !only(s, arg, n, " along inside from to ") || (k = which_of(s, arg, relation_ids, REL_KINDS, "relate")) < 0) return false;
     r.kind = (RelationKind)k;
-    if (!end_of(s, &arg[1], &r.a) || !end_of(s, &arg[2], &r.b) || (plain == 4 && !script_number(s, &arg[3], "relate", &r.value))) return false;
+    if (!end_of(s, &arg[1], script_labelled(arg, n, "from"), &r.a) || !end_of(s, &arg[2], script_labelled(arg, n, "to"), &r.b) || (plain == 4 && !script_number(s, &arg[3], "relate", &r.value))) return false;
     if (along) { if ((k = which_of(s, along, alongs, ALONG_KINDS, "along")) < 0) return false; r.along = (Along)k; }
     if (in_) r.inside = v_true(in_);
-    if (!option(s, arg, n, "from", &from) || !option(s, arg, n, "to", &to)) return false;
+
     const u32 id = c->id;
-    if (!host_edit(s, (Edit){ .kind = EDIT_RELATION_ADD, .canvas = id, .relation = r, .b = (int)from, .c = (int)to }, false)) return false;
+    if (!host_edit(s, (Edit){ .kind = EDIT_RELATION_ADD, .canvas = id, .relation = r, .b = 4, .c = 4 }, false)) return false;
     Spot o;
     if (!host_find(run_project(), id, &o)) return false;
     *out = v_thing(T_RELATION, o.c->relation.v[o.c->relation.n - 1].id, 0);
@@ -454,6 +502,58 @@ static bool on_letter(Script *s, const Spot *o, const char *f, const Value *arg,
     return false;
 }
 
+/* skew(right, down): how many degrees its sides lean; distort([[x, y], ...]): where its corners go, around it from the upper left one. */
+static bool on_bend(Script *s, const Spot *o, bool skew, const Value *arg, int n)
+{
+    const Layer *l = o->l;
+    double v[2] = { 0 }, (*pt)[3], to[4][2];
+    int box[4], count;
+    Affine a;
+    if (script_plain(arg, n) != n || n < 1 || n > (skew ? 2 : 1)) return false;
+    if (skew ? !numbers(s, arg, n, "skew", v) : !points_of(s, arg, 4, &pt, &count)) return false;
+    if (!skew && count != 4) return script_fail(s, "script.need.points", "distort");
+    if (skew && (fabs(v[0]) > 89 || fabs(v[1]) > 89)) return script_fail(s, "script.arguments", "skew");
+    Store *part = o->c->selected && !l->origin && !l->live.of ? part_take(l->store, o->c->selected, false) : NULL;
+    bool any = store_bounds(part ? part : l->store, box);
+    store_free(part);
+    if (!any) return true;              /* an empty one is nowhere */
+    double x = (box[0] + box[2]) / 2., y = (box[1] + box[3]) / 2., k = run_project()->aspect, r = tan(v[0] * IRO_PI / 180) / k, d = tan(v[1] * IRO_PI / 180) * k;
+    for (int i = 0; i < 4 && !skew; i++) { int q = i ^ (i >> 1); to[q][0] = pt[i][0]; to[q][1] = pt[i][1]; }
+    if (skew) a = (Affine){ { 1, -r, r * y, d, 1, -d * x } };
+    else if (!affine_corners(box, to, &a)) return script_fail(s, "script.arguments", "distort");
+    Edit e = { .kind = EDIT_LAYER_SCALE, .canvas = o->c->id, .layer = l->id, .b = 1, .c = 1 };
+    memcpy(e.m, a.m, sizeof e.m);
+    return host_edit(s, e, false);
+}
+
+/* Its silhouette as the matrix of a brush, by rows: silhouette(), silhouette(columns) or silhouette(columns, rows). */
+static bool on_silhouette(Script *s, const Spot *o, const Value *arg, int n, Value *out)
+{
+    double v[2] = { 0 };
+    Shade shade;
+    int columns, rows;
+    if (n > 2 || !numbers(s, arg, n, "silhouette", v)) return false;
+    for (int i = 0; i < n; i++) if (!(v[i] >= 1 && v[i] <= NIB_MOST)) return script_fail(s, "script.arguments", "silhouette");
+    const u32 id = o->l->id;
+    Spot now;
+    run_dress();
+    if (!host_find(run_project(), id, &now)) return false;
+    *out = v_list(script_arena(s));
+    if (!shade_take(now.c, now.l, run_project()->aspect, &shade)) { shade_free(&shade); return true; }
+    shade_points(&shade, &columns, &rows);
+    if (n) rows = n > 1 ? (int)v[1] : iclamp((int)(v[0] * (shade.box[3] - shade.box[1]) / ((shade.box[2] - shade.box[0]) * shade.aspect) + .5), 1, NIB_MOST);
+    if (n) columns = (int)v[0];
+    Nib *nib = shade_nib(&shade, columns, rows);
+    for (int y = 0; y < nib->h; y++) {
+        Value row = v_list(script_arena(s));
+        for (int x = 0; x < nib->w; x++) v_push(&row, v_number(nib->at[y * nib->w + x] / 255.));
+        v_push(out, row);
+    }
+    nib_free(nib);
+    shade_free(&shade);
+    return true;
+}
+
 static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
 {
     const Layer *l = o->l;
@@ -485,6 +585,8 @@ static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, 
         return (!name || script_set(s, out->as.thing, "name", arg[0])) && dress_up(s, *out, arg, n);
     }
     if (!only(s, arg, n, "")) return false;
+    if (!strcmp(f, "skew") || !strcmp(f, "distort")) return on_bend(s, o, *f == 's', arg, n);
+    if (!strcmp(f, "silhouette")) return on_silhouette(s, o, arg, n, out);
     if (!strcmp(f, "mask")) {
         static const char *const ways[] = { "remove", "show", "hide", "invert", "apply" };
         if ((k = n == 1 ? which_of(s, arg, ways, COUNT(ways), f) : -1) < 0) return false;
@@ -571,6 +673,7 @@ bool make_call(Script *s, const Thing *on, const char *f, const Value *arg, int 
     if (!strcmp(f, "Layer")) return make_layer(s, arg, n, plain, out);
     if (!strcmp(f, "Text")) return make_text(s, arg, n, plain, out);
     if (!strcmp(f, "Image")) return make_image(s, arg, n, plain, out);
+    if (!strcmp(f, "Rectangle") || !strcmp(f, "Polygon")) return make_rig(s, f, arg, n, plain, out);
     if (!strcmp(f, "Group")) return make_group(s, arg, n, plain, out);
     if (!strcmp(f, "Canvas")) return make_canvas(s, arg, n, plain, out);
     return make_guide(s, f, arg, n, plain, out);

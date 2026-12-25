@@ -80,13 +80,14 @@ A block without paint is not written.
 - `pixelAspect` is the width of a pixel for a height of 1. Without it, 1.
 - `preview` says where the small picture for the list of projects is, so the list does not read the layers.
 - Without `background`, the canvas is transparent.
-- `freeGuides` are the slanted ones, which go through `x`, `y` at `angle` degrees, and the arcs, with their center there: `sweep` degrees from `angle` on. They are apart so that an earlier Iro reads the others.
+- `freeGuides` are the slanted ones, which go through `x`, `y` at `angle` degrees, and the arcs, with their center there: `sweep` degrees from `angle` on. One that is straight and has a `length` ends there, in pixels high. They are apart so that an earlier Iro reads the others.
 - A guide has a `layer` when it goes with one, which is its place in `layers`, and an `id` when something of the project names it.
 - `curves` are the guides that are curves: their points, one after another, and what the curve does with them.
 - A guide may have a `name`, a `color`, and be `hidden` or `locked`.
 - `tree` is how layers, guides and groups are arranged, from the top down. Each one has a `layer`, which is its place in `layers`, a `guide`, which is its `id`, or a `group`, which is its name; and what is inside another one goes after it with one more of `depth`. Without a tree, as in earlier projects, guides go over the layers and there are no groups.
-- `relations` are what ties two things: `kind` is one of `relation_ids`, and `from` and `to` are a guide, a point of a layer or, when they say nothing, the origin. `value` is in pixels or degrees, and `along` says whether a distance is only sideways or downwards. One that is not true when the project is opened is left out.
+- `relations` are what ties two things: `kind` is one of `relation_ids`, and `from` and `to` are a guide, a layer, or, with `canvas`, one of the places of the canvas; when they say nothing, its origin. `part` is by which of its places, as in [the language](scripting.md#places-to-tie-things-by); without it, by all of it, or by the point `x`, `y`. `inside` says that an angle goes from the second one to the first, or that of two circles that touch one is in the other. `value` is in pixels or degrees, and `along` says whether a distance is only sideways or downwards. One that is not true when the project is opened is left out.
 - A layer with `shows` is a live one: it shows another `layer`, mirrored in a `guide`, or moved, turned and scaled. Its pixels are in its blocks too, for a program that does not know about it.
+- `references`, of a canvas or of a layer, are the ones that are seen: `corners`, `middles`, `center`, `sides`, `axes`, `diagonals`.
 - `restX` and `restY` are the part of a pixel that a tied layer is away from where its relations want it.
 - Layers go from the bottom to the top. `firstBlock` and `blocks` say which rows of the table are theirs.
 - The names of `mode` are in `color_mode_ids`, those of `print` in `print_ids`, those of `blend` in `blend_ids`, and those of `media` in `media_ids`.
@@ -107,7 +108,7 @@ A layer made from a picture or from text has an `origin`. Its pixels are in its 
 }
 ```
 
-- `matrix` takes a point of the picture, or of the text, to the canvas: `x' = m0 x + m1 y + m2`, `y' = m3 x + m4 y + m5`. The text begins where its first line stands.
+- `matrix` takes a point of the picture, or of the text, to the canvas: `x' = m0 x + m1 y + m2`, `y' = m3 x + m4 y + m5`. The text begins where its first line stands. When it has nine numbers it is seen in perspective: both are divided by `m6 x + m7 y + 1 + m8`.
 - `resource` is the name of a file in `resources`. With `kind` `image` there are only `width` and `height` besides, in pixels.
 - `leading` is in sizes, and 0 is what the font says; `tracking`, in thousandths of the size; `wide`, if there is one, is the width of the box where lines are cut.
 

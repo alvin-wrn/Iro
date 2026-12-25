@@ -5,6 +5,7 @@
 #include "doc/compose.h"
 #include "doc/dress.h"
 #include "doc/live.h"
+#include "doc/refs.h"
 #include "files/effects_json.h"
 #include "files/rules_json.h"
 #include "files/resources.h"
@@ -146,7 +147,7 @@ static void index_touches(JsonOut *w, const Origin *o)
         jw_num(w, "width", r->w);
         jw_num(w, "height", r->h);
         jw_begin(w, "matrix", '[');
-        for (int k = 0; k < 6; k++) jw_num(w, NULL, r->m[k]);
+        for (int k = 0; k < (affine_bends(r->m) ? 9 : 6); k++) jw_num(w, NULL, r->m[k]);
         jw_end(w, ']');
         jw_begin(w, "box", '[');
         for (int k = 0; k < 4; k++) jw_num(w, NULL, r->box[k]);
@@ -165,7 +166,7 @@ static void index_origin(JsonOut *w, const Origin *o)
     jw_str(w, "kind", o->kind == ORIGIN_TEXT ? "text" : "image");
     jw_str(w, "resource", o->res);
     jw_begin(w, "matrix", '[');
-    for (int i = 0; i < 6; i++) jw_num(w, NULL, o->m[i]);
+    for (int i = 0; i < (affine_bends(o->m) ? 9 : 6); i++) jw_num(w, NULL, o->m[i]);
     jw_end(w, ']');
     if (o->kind == ORIGIN_IMAGE) { jw_num(w, "width", o->w); jw_num(w, "height", o->h); }
     else {
@@ -256,8 +257,13 @@ static void index_end(JsonOut *w, const char *key, const Canvas *c, const End *e
 {
     jw_begin(w, key, '{');
     if (e->kind == END_GUIDE) jw_num(w, "guide", guide_name(c, e->id));
+    if (e->kind == END_GUIDE && e->part >= KEY_POINT) jw_num(w, "point", e->part - KEY_POINT);
+    else if (e->kind == END_GUIDE && e->part) jw_str(w, "part", key_ids[e->part]);
+    if (e->kind == END_CANVAS) jw_str(w, "canvas", spot_ids[e->part]);
     if (e->kind == END_LAYER) {
         jw_num(w, "layer", canvas_find_layer(c, e->id));
+        if (e->part) jw_str(w, "part", spot_ids[e->part - 1]);
+        if (e->part > SPOT_LEFT) jw_num(w, "angle", e->angle);
         jw_num(w, "x", e->x);
         jw_num(w, "y", e->y);
     }
@@ -299,6 +305,21 @@ static void index_live(JsonOut *w, const Canvas *c, const Live *v)
     jw_end(w, '}');
 }
 
+static void index_refs(JsonOut *w, u8 refs)
+{
+    if (!refs) return;
+    jw_begin(w, "references", '[');
+    for (int i = 0; i < REF_GROUPS; i++) if (refs >> i & 1) jw_str(w, NULL, ref_ids[i]);
+    jw_end(w, ']');
+}
+
+static u8 read_refs(const Json *j)
+{
+    int refs = 0;
+    json_each(v, json_get(j, "references")) for (int i = 0; i < REF_GROUPS; i++) if (v->type == JSON_STR && !strcmp(v->str, ref_ids[i])) refs |= 1 << i;
+    return (u8)refs;
+}
+
 static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const int *counts)
 {
     jw_begin(w, NULL, '{');
@@ -333,6 +354,7 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         jw_num(w, "x", g->x);
         jw_num(w, "y", g->y);
         jw_num(w, "angle", g->angle);
+        if (g->length) jw_num(w, "length", g->length);
         if (g->shape == GUIDE_ARC) { jw_num(w, "radius", g->radius); jw_num(w, "sweep", g->sweep); }
         index_guide(w, c, g);
         jw_end(w, '}');
@@ -352,6 +374,7 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         jw_end(w, '}');
     }
     if (many[2]) jw_end(w, ']');
+    index_refs(w, c->marks);
     index_tree(w, c);
     index_relations(w, c);
     jw_begin(w, "layers", '[');
@@ -369,6 +392,8 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         if (l->origin) index_origin(w, l->origin);
         if (l->fx && l->fx->n) effects_write(w, l->fx);
         if (l->mask) index_mask(o, w, l);
+        index_refs(w, l->marks);
+        if (l->angle) jw_num(w, "angle", l->angle);
         if (l->follow) jw_num(w, "follows", canvas_find_layer(c, l->follow));
         if (l->twins) jw_num(w, "sameText", l->twins);
         if (l->live.of) index_live(w, c, &l->live);
@@ -520,6 +545,15 @@ static bool numbers(const Json *j, double *v, int n)
     return i == n;
 }
 
+/* Six numbers, or nine when it is seen in perspective. */
+static bool matrix(const Json *j, double m[static 9])
+{
+    memset(m, 0, 9 * sizeof *m);
+    if (numbers(j, m, 9)) return true;
+    memset(m, 0, 9 * sizeof *m);
+    return numbers(j, m, 6);
+}
+
 /* Those that make no sense are left out: the text is worth more than they are. */
 static Origin *read_touches(const Json *j, Origin *o)
 {
@@ -532,7 +566,7 @@ static Origin *read_touches(const Json *j, Origin *o)
         if (at >= n || ((u8)o->text[at] & 0xC0) == 0x80 || !w || !h || (i64)w * h > 1 << 28) continue;
         u8 *z = base64_read(json_str(m, "pixels", ""), &size);
         Retouch *r = z ? retouch_new(w, h) : NULL;
-        if (r && numbers(json_get(m, "matrix"), r->m, 6) && numbers(json_get(m, "box"), r->box, 4) && inflate_exact(r->paint, (size_t)w * (size_t)h * 6, z, size))
+        if (r && matrix(json_get(m, "matrix"), r->m) && numbers(json_get(m, "box"), r->box, 4) && inflate_exact(r->paint, (size_t)w * (size_t)h * 6, z, size))
             vec_push(&all, ((Touch){ at, r }));
         else retouch_free(r);
         mem_free(z);
@@ -602,11 +636,11 @@ static Origin *read_forms(const Json *letters, const Json *picks, Origin *o)
 static Origin *read_origin(const Json *j)
 {
     Origin o = { .kind = !strcmp(json_str(j, "kind", ""), "text") ? ORIGIN_TEXT : ORIGIN_IMAGE };
-    int n = 0;
+    Affine a, back;
     if (!j || (o.kind == ORIGIN_IMAGE && strcmp(json_str(j, "kind", ""), "image"))) return NULL;
-    json_each(m, json_get(j, "matrix")) { if (n < 6) o.m[n] = m->num; n++; }
-    for (int i = 0; i < 6; i++) if (!isfinite(o.m[i]) || fabs(o.m[i]) > 1e7) return NULL;
-    if (n != 6 || fabs(o.m[0] * o.m[4] - o.m[1] * o.m[3]) < 1e-12) return NULL;
+    if (!matrix(json_get(j, "matrix"), o.m) || fabs(o.m[0] * o.m[4] - o.m[1] * o.m[3]) < 1e-12) return NULL;
+    memcpy(a.m, o.m, sizeof a.m);
+    if (!affine_invert(&a, &back)) return NULL;
     str_copy(o.res, sizeof o.res, json_str(j, "resource", ""));
     o.w = number(j, "width", 0, CANVAS_MOST, 0);
     o.h = number(j, "height", 0, CANVAS_MOST, 0);
@@ -682,10 +716,22 @@ static double far_num(const Json *j, const char *key) { return fmin(1e6, fmax(-1
 
 static End read_end(const Json *j, const Canvas *c)
 {
-    if (json_get(j, "guide")) return (End){ .kind = END_GUIDE, .id = (u32)number(j, "guide", 0, INT_MAX, 0) };
+    if (json_get(j, "guide")) {
+        End e = { .kind = END_GUIDE, .id = (u32)number(j, "guide", 0, INT_MAX, 0) };
+        for (int i = 1; i < KEYS; i++) if (!strcmp(json_str(j, "part", ""), key_ids[i])) e.part = i;
+        if (json_get(j, "point")) e.part = KEY_POINT + number(j, "point", 0, 1 << 30, 0);
+        return e;
+    }
+    if (json_get(j, "canvas")) {
+        End e = { .kind = END_CANVAS, .part = SPOTS };
+        for (int i = 0; i < SPOTS; i++) if (!strcmp(json_str(j, "canvas", ""), spot_ids[i])) e.part = i;
+        return e;
+    }
     if (!json_get(j, "layer")) return (End){ .kind = END_ORIGIN };
     int k = number(j, "layer", -1, 1 << 30, -1);
-    return (End){ .kind = END_LAYER, .id = k >= 0 && k < c->layer.n ? c->layer.v[k].id : 0, .x = far_num(j, "x"), .y = far_num(j, "y") };
+    End e = { .kind = END_LAYER, .id = k >= 0 && k < c->layer.n ? c->layer.v[k].id : 0, .x = far_num(j, "x"), .y = far_num(j, "y"), .angle = remainder(json_num(j, "angle", 0), 360) };
+    for (int i = 0; i < SPOTS; i++) if (!strcmp(json_str(j, "part", ""), spot_ids[i])) e.part = i + 1;
+    return e;
 }
 
 /* How they are arranged. The guides still go by their numbers. */
@@ -767,6 +813,9 @@ static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, L
     a.origin = read_origin(json_get(j, "origin"));
     a.fx = effects_read(json_get(j, "effects"));
     a.follow = (u32)number(j, "follows", -1, 1 << 30, -1) + 1;      /* its place, until all are read */
+    a.marks = read_refs(j);
+    a.angle = json_num(j, "angle", 0);
+    if (!(fabs(a.angle) <= 45)) a.angle = 0;
     a.rest[0] = fmin(1, fmax(-1, json_num(j, "restX", 0)));
     a.rest[1] = fmin(1, fmax(-1, json_num(j, "restY", 0)));
     const Json *v = json_get(j, "shows");
@@ -823,6 +872,7 @@ static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l,
         if (s && !parse_hex_color(s, &paper)) paper = 0xFFFFFFFF;
         Canvas *c = canvas_make(json_str(cj, "name", ""), w, h, paper, NULL);
         project_add(p, c, p->canvas.n);
+        c->marks = read_refs(cj);
         json_each(g, json_get(cj, "guides")) {
             bool up = json_bool(g, "vertical", false);
             double at = json_num(g, "at", 0), along = json_num(g, "along", (up ? h : w) / 2.);
@@ -832,7 +882,7 @@ static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l,
         }
         json_each(g, json_get(cj, "freeGuides")) {
             Guide a = { .shape = json_get(g, "radius") ? GUIDE_ARC : GUIDE_LINE, .x = json_num(g, "x", 0), .y = json_num(g, "y", 0), .angle = json_num(g, "angle", 0),
-                        .radius = json_num(g, "radius", 0), .sweep = json_num(g, "sweep", 360) };
+                        .length = fmax(0, json_num(g, "length", 0)), .radius = json_num(g, "radius", 0), .sweep = json_num(g, "sweep", 360) };
             name_guide(g, &a);
             if (guide_tidy(&a)) vec_push(&c->guide, a);
         }

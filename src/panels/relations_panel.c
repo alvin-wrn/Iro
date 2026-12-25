@@ -7,6 +7,7 @@
 #include "i18n/lang.h"
 #include "panels/panel.h"
 #include "script/session.h"
+#include "tools/tool.h"
 #include "ui/widgets.h"
 
 static Scroll scroll;
@@ -18,89 +19,60 @@ static void title(Rect *c, const char *key)
 }
 
 typedef VEC(const char *) Names;
-typedef VEC(End) Ends;
 
 /* ---- tying two ---- */
 
-/* Which point of a layer: a corner, the middle of a side or that of all of it. */
+/* Which of its nine points: a corner, the middle of a side or that of all of it. */
 static void point_of(Rect r, int which)
 {
+    End *e = &ties.pick[which];
+    int base = e->kind == END_LAYER, now = e->kind == END_ORIGIN ? 0 : e->part - base;
     float s = floorf(rect_h(r) / 3);
     for (int i = 0; i < 9; i++) {
         Rect b = rect(r.x0 + s * (float)(i % 3), r.y0 + s * (float)(i / 3), s, s);
         Act a = ui_act(ui_id("point", which * 9 + i), b);
-        bool on = ties.point[which] == i;
-        draw_rect(rect_inset(b, dp(on ? 1 : 2)), dp(1), on ? theme.accent : a.hot ? theme.text : theme.press);
-        if (a.pressed) { ties.point[which] = i; ui_dirty_all(); }
+        draw_rect(rect_inset(b, dp(now == i ? 1 : 2)), dp(1), now == i ? theme.accent : a.hot ? theme.text : theme.press);
+        if (!a.pressed) continue;
+        if (!base) e->kind = i ? END_CANVAS : END_ORIGIN;
+        e->part = i + base;
+        ui_dirty_all();
     }
     ui_tip(ui_id("points", which), r, tr("relation.point"));
 }
 
-static void choose(Rect *c, int which, const End *now, const Names *names, const Ends *ends)
+/* What is tied is picked on the canvas: with hundreds of guides no list would do. */
+static void slot(Rect *c, const Canvas *cv, int which)
 {
-    int at = -1;
-    for (int i = 0; i < ends->n; i++) if (now && ends->v[i].kind == now->kind && (now->kind == END_ORIGIN || ends->v[i].id == now->id)) at = i;
+    char s[120] = "";
     Rect row = labelled(c, tr(which ? "relation.to" : "relation.from"), 56);
-    if (at >= 0 && ends->v[at].kind == END_LAYER) { point_of(cut_right(&row, dp(ROW_H)), which); cut_right(&row, dp(4)); }
-    if (!dropdown(ui_id("end", which), row, names->v, names->n, NULL, &at)) return;
-    if (ties.n == 1) {                  /* the other one was the origin, that is not chosen on the canvas */
-        ties.pick[1] = ties.pick[0];
-        ties.pick[0] = (End){ .kind = END_ORIGIN };
-    } else if (!ties.n) ties.pick[0] = ties.pick[1] = (End){ .kind = END_ORIGIN };
-    ties.n = 2;
-    ties.pick[which] = ends->v[at];
+    bool full = ties.n > which, on = ties.slot == which && ties.relating;
+    if (full && ties.pick[which].kind != END_GUIDE) { point_of(cut_right(&row, dp(ROW_H)), which); cut_right(&row, dp(4)); }
+    Act a = ui_act(ui_id("slot", which), row);
+    draw_rect(row, dp(3), on ? theme.press : a.hot ? theme.hover : theme.raised);
+    draw_icon(cut_right(&row, dp(22)), "aim", 14, on ? theme.accent : theme.muted);
+    cut_left(&row, dp(7));
+    if (full) ties_name(cv, &ties.pick[which], s, sizeof s);
+    draw_text(row, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, full && !on ? theme.text : theme.muted, on || !full ? tr("relate.choose") : s);
+    if (a.clicked) tool_relate(-1, on ? -1 : which);
 }
 
 static void tying(Rect *c, const Project *p, const Canvas *cv)
 {
-    static const struct { RelationKind kind; const char *icon, *text; } all[] = {
-        { REL_DISTANCE, "dimension", "relation.distance" }, { REL_PARALLEL, "parallel", "relation.parallel" },
-        { REL_SQUARE, "perpendicular", "relation.perpendicular" }, { REL_TANGENT, "tangent", "relation.tangent" },
-    };
-    Names names = { 0 };
-    Ends ends = { 0 };
-    End a = { 0 }, b = { 0 };
-    ties_pair(cv, &a, &b);
-    char (*text)[80] = mem_alloc((size_t)(cv->guide.n + 1) * sizeof *text);
-    vec_push(&names, tr("relation.origin"));
-    vec_push(&ends, ((End){ .kind = END_ORIGIN }));
-    for (int i = 0; i < cv->guide.n; i++) {
-        End e = { .kind = END_GUIDE, .id = cv->guide.v[i].id };
-        vec_push(&names, ties_name(cv, &e, text[i], sizeof text[i]));
-        vec_push(&ends, e);
-    }
-    for (int i = cv->layer.n - 1; i >= 0; i--) {
-        vec_push(&names, cv->layer.v[i].name);
-        vec_push(&ends, ((End){ .kind = END_LAYER, .id = cv->layer.v[i].id }));
-    }
-    choose(c, 0, &a, &names, &ends);
-    choose(c, 1, ties.n ? &b : NULL, &names, &ends);
-    mem_free(text);
-    vec_free(&names);
-    vec_free(&ends);
-    for (int i = 0; i < COUNT(all); i += 2) {
-        Rect row = cut_top(c, dp(BUTTON_H));
-        float half = floorf((rect_w(row) - dp(4)) / 2);
-        for (int k = i; k < i + 2; k++) {
-            Rect r = cut_left(&row, half);
-            bool can = ties_can(p, cv, all[k].kind);
-            if (button(ui_id("tie", k), r, "", BUTTON_PLAIN, can)) ties_add(p, cv, all[k].kind);
-            cut_left(&r, dp(4));
-            draw_icon(cut_left(&r, dp(22)), all[k].icon, 14, can ? theme.accent : theme.muted);
-            draw_text(r, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, can ? theme.text : theme.muted, tr(all[k].text));
-            cut_left(&row, dp(4));
-        }
-        cut_top(c, dp(ROW_GAP));
-    }
-    toggle(ui_id("straight", 0), cut_top(c, dp(20)), tr("relation.straight"), &ties.straight);
-    cut_top(c, dp(ROW_GAP));
+    End a, b;
+    ties_pair(cv, &a, &b);              /* those that are not there any more go */
+    slot(c, cv, 0);
+    slot(c, cv, 1);
+    int hit = ties_buttons(c, -1);
+    if (hit < 0) return;
+    /* with both, at once; otherwise they are asked for on the canvas */
+    if (ties_can(p, cv, (RelationKind)hit)) { ties.slot = -1; ties_add(p, cv, (RelationKind)hit); }
+    else { if (ties.n == 2) ties.n = 0; tool_relate(hit, -1); }
 }
-
 /* ---- those there are ---- */
 
 static void one(Rect *c, const Project *p, const Canvas *cv, const Relation *r)
 {
-    char a[80], b[80], both[180], s[256], to[256];
+    char a[120], b[120], both[260], s[256], to[256];
     Rect all = cut_top(c, dp(ROW_H * 2)), row = all;
     cut_top(c, dp(4));
     Act act = ui_act(ui_id("row", (int)r->id), (Rect){ all.x0, all.y0, all.x1 - dp(ROW_H), all.y0 + dp(ROW_H) });
@@ -114,15 +86,22 @@ static void one(Rect *c, const Project *p, const Canvas *cv, const Relation *r)
     draw_text(top, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, bad ? theme.danger : theme.text, both);
     cut_left(&row, dp(ROW_H));
     if (r->kind != REL_DISTANCE && r->kind != REL_ANGLE) {
-        static const char *const keys[REL_KINDS] = { "", "", "relation.parallel", "relation.perpendicular", "relation.tangent" };
+        static const char *const keys[REL_KINDS] = { "", "", "relation.parallel", "relation.perpendicular", "relation.tangent", "relation.coincident", "relation.equal" };
         draw_text(row, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, tr(strcmp(ties_icon(cv, r), "concentric") ? keys[r->kind] : "relation.concentric"));
         return;
     }
     cut_right(&row, dp(ROW_H));
     if (r->along) { draw_text(cut_left(&row, dp(16)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, r->along == ALONG_X ? "X" : "Y"); }
     snprintf(a, sizeof a, "d%d", host_dimension(p, r->id));
-    draw_text(cut_left(&row, dp(26)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.accent, a);
+    Rect name = cut_left(&row, dp(26));
+    field_name(name, a);
+    draw_text(name, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.accent, a);
     ties_written(p, r, s, sizeof s);
+    /* a formula is not dragged */
+    if (rules_bind(p->rules, r->id, "value") < 0) {
+        double v = r->value, step = r->kind == REL_ANGLE ? 1 : field_step(unit_decimals(p->unit)) * unit_px(p->unit, p->dpi);
+        if (field_drag(ui_id("value", (int)r->id), row, &v, 0, r->kind == REL_ANGLE ? 180 : 1e6, step)) edit_do((Edit){ .kind = EDIT_RELATION_VALUE, .a = (int)r->id, .v = v });
+    }
     str_copy(to, sizeof to, s);
     if (text_field(ui_id("value", (int)r->id), rect_inset(row, dp(1)), to, sizeof to, ALIGN_LEFT) && strcmp(s, to)) ties_write(p, r, to);
 }

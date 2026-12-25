@@ -5,6 +5,7 @@
 #include "doc/dress.h"
 #include "doc/live.h"
 #include "doc/part.h"
+#include "doc/refs.h"
 #include "doc/transform.h"
 #include "doc/white.h"
 #include "fx/fx.h"
@@ -90,6 +91,7 @@ static void put_store(Layer *l, Store *s) { store_free(l->store); l->store = s; 
 static void put_effects(Layer *l, Effects *e) { effects_free(l->fx); l->fx = e; put_shown(l, NULL); }
 static void put_mask(Layer *l, Cover *m) { cover_free(l->mask); l->mask = m; if (!m) l->mask_off = l->on_mask = false; }
 static void put_origin(Layer *l, Origin *o) { origin_free(l->origin); l->origin = o; }
+static void drop_origin(const Canvas *c, Layer *l) { l->angle = refs_angle(c, l); put_origin(l, NULL); }          /* it goes on as turned as it was */
 
 /* What moved the layer moves also what it comes from. */
 static void carry(Layer *l, const Origin *from, const Affine *a)
@@ -109,32 +111,46 @@ static void shift(const Canvas *c, Layer *l, const Layer *from, int dx, int dy)
     bool all = s && effects_same(l->fx, from->fx) && store_bounds(from->store, box)
         && box[0] - reach >= s->x0 * TILE && box[1] - reach >= s->y0 * TILE && box[2] + reach <= (s->x0 + s->w) * TILE && box[3] + reach <= (s->y0 + s->h) * TILE;
     Store *shown = all ? store_shift(s, dx, dy, c->tw, c->th) : NULL;
-    if (from->mask) put_mask(l, cover_move(from->mask, (const double[6]){ 1, 0, dx, 0, 1, dy }, false, c->tw, c->th));
+    if (from->mask) put_mask(l, cover_move(from->mask, (const double[9]){ 1, 0, dx, 0, 1, dy }, false, c->tw, c->th));
     put_store(l, store_shift(from->store, dx, dy, c->tw, c->th));
     put_shown(l, shown);
     carry(l, from->origin, &(Affine){ { 1, 0, dx, 0, 1, dy } });
 }
 
 /* What is selected of it goes where that says. */
-static void select_again(Canvas *c, const Cover *from, const double m[6])
+static void select_again(Canvas *c, const Cover *from, const double m[static 9])
 {
-    Cover *n = NULL, *moved = cover_move(from, m, m[0] != 1 || m[4] != 1, c->tw, c->th);
+    bool plain = m[0] == 1 && m[4] == 1 && !m[1] && !m[3] && !affine_bends(m);
+    Cover *n = NULL, *moved = cover_move(from, m, !plain, c->tw, c->th);
     if (moved) n = select_make(c, moved, &(Selection){ .kind = SELECT_SHIFT });       /* cuts it at the edges of the canvas */
     cover_free(moved);
     cover_free(c->selected);
     c->selected = n;
 }
 
-/* All the canvas went there: the points of layers, and what is measured from the origin. */
+/* The canvas was turned that way: what was one of its spots is another one now. */
+static void turn_spot(End *e, const double m[6])
+{
+    if (e->kind != END_CANVAS && e->kind != END_ORIGIN) return;
+    int spot = refs_turn(e->kind == END_ORIGIN ? 0 : e->part, 0, m);
+    e->kind = spot ? END_CANVAS : END_ORIGIN;
+    e->part = spot;
+}
+
+/* All the canvas went there: the points of layers, and its own ones when it was turned. */
 static void ties_with(Canvas *c, const double m[6], double aspect)
 {
+    bool turned = m[0] != 1 || m[4] != 1;
     bool side = m[0] == 0;
     for (int i = 0; i < c->relation.n; i++) {
         Relation *r = &c->relation.v[i];
         for (int q = 0; q < 2; q++) {
             End *n = q ? &r->b : &r->a;
             double x = n->x, y = n->y;
+            if (turned) turn_spot(n, m);
             if (n->kind != END_LAYER) continue;
+            /* the layers are there already: those that follow a turn have an angle that is the same one, or its opposite */
+            if (turned && n->part) n->part = 1 + refs_turn(n->part - 1, refs_turned(refs_angle(c, &c->layer.v[canvas_find_layer(c, n->id)]), (const double[6]){ m[0], m[3], 0, m[1], m[4], 0 }), m);
             n->x = m[0] * x + m[1] * y + m[2];
             n->y = m[3] * x + m[4] * y + m[5];
         }
@@ -145,7 +161,7 @@ static void ties_with(Canvas *c, const double m[6], double aspect)
         rest[0] = m[0] * x + m[1] * y;
         rest[1] = m[3] * x + m[4] * y;
     }
-    relations_measure(c, aspect);
+    if (turned) relations_measure(c, aspect);
 }
 
 static void resize(Canvas *c, int w, int h, int dx, int dy, double aspect)
@@ -158,7 +174,7 @@ static void resize(Canvas *c, int w, int h, int dx, int dy, double aspect)
     for (int i = 0; i < c->layer.n; i++) {
         if (c->layer.v[i].live.of) live_carry(&c->layer.v[i].live, &a); else shift(c, &c->layer.v[i], &c->layer.v[i], dx, dy);
     }
-    select_again(c, c->selected, (const double[6]){ 1, 0, dx, 0, 1, dy });
+    select_again(c, c->selected, (const double[9]){ 1, 0, dx, 0, 1, dy });
     for (int i = 0; i < c->guide.n; i++) guide_move(&c->guide.v[i], a.m, aspect);
     ties_with(c, a.m, aspect);
     surface_free(c->surface);
@@ -181,6 +197,7 @@ static void turn_canvas(Canvas *c, Turn t, double aspect)
     }
     for (int i = 0; i < c->layer.n; i++) {
         if (c->layer.v[i].live.of) { live_carry(&c->layer.v[i].live, &a); continue; }
+        c->layer.v[i].angle = refs_turned(c->layer.v[i].angle, a.m);
         if (c->layer.v[i].mask) put_mask(&c->layer.v[i], cover_move(c->layer.v[i].mask, a.m, false, c->tw, c->th));
         put_store(&c->layer.v[i], store_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
         carry(&c->layer.v[i], c->layer.v[i].origin, &a);
@@ -278,6 +295,8 @@ static bool on_canvases(Project *p, int i, const Edit *e)
     }
 }
 
+static void refit(Project *p, Canvas *c, const Canvas *was);
+
 static bool on_canvas(Project *p, int i, const Edit *e)
 {
     const Canvas *old = p->canvas.v[i];
@@ -297,7 +316,9 @@ static bool on_canvas(Project *p, int i, const Edit *e)
         return true;
     }
     if (old->w == e->a && old->h == e->b && !e->c && !e->d) return false;
-    resize(project_edit(p, i), e->a, e->b, e->c, e->d, p->aspect);
+    Canvas *c = project_edit(p, i);
+    resize(c, e->a, e->b, e->c, e->d, p->aspect);
+    refit(p, c, old);
     return true;
 }
 
@@ -510,7 +531,7 @@ static void transform_part(Canvas *c, Layer *l, const Canvas *was, const Layer *
 typedef enum { GO_NOWHERE, GO_MOVE, GO_TURN, GO_FREE } Go;      /* by whole pixels, by quarters or in a mirror, or in any way */
 typedef struct { Affine a; Go how; bool smooth; } Way;
 
-static Way way_after(const Way *w, const double m[6], bool turns)
+static Way way_after(const Way *w, const double m[static 9], bool turns)
 {
     Way n = *w;
     if (w->how == GO_NOWHERE) memcpy(n.a.m, m, sizeof n.a.m);
@@ -534,6 +555,9 @@ static void go(Project *p, Canvas *c, Layer *l, const Layer *from, const Way *w)
     } else rest[0] = rest[1] = 0;
     if (w->how == GO_MOVE) { shift(c, l, from, (int)fmax(-1e8, fmin(1e8, a.m[2])), (int)fmax(-1e8, fmin(1e8, a.m[5]))); return; }
     bool free_ = w->how == GO_FREE, had = from->origin != NULL;
+    int box[4] = { 0 };
+    if (affine_bends(a.m)) store_bounds(from->store, box);
+    l->angle = refs_turned(refs_angle(c, from), affine_near(a.m, (box[0] + box[2]) / 2., (box[1] + box[3]) / 2.).m);
     if (from->mask) put_mask(l, cover_move(from->mask, a.m, free_ && w->smooth, c->tw, c->th));
     const Store *store = from->store;
     if (!free_) {
@@ -574,6 +598,7 @@ static void rewind_to(Canvas *c, const Canvas *from)
         n.made.mask = o->made.mask;
         memcpy(n.made.m, o->made.m, sizeof n.made.m);
         memcpy(n.rest, o->rest, sizeof n.rest);
+        n.angle = o->angle;
         layer_hold(&n);
         layer_leave(l);
         *l = n;
@@ -603,14 +628,20 @@ static bool cannot(const Canvas *c, const Canvas *was, double aspect, u32 id, co
 
 /* Everything tied to what changed takes its place. way: where each layer goes already, or NULL. id: the
    relation that is new, or 0. False when that cannot be, and then the canvas is not good for anything. */
-static bool settle(Project *p, Canvas *c, const Canvas *was, End held, u32 id, Way *way, const char **refused)
+static bool settle_at(Project *p, Canvas *c, const Canvas *was, End held, const End *pin, u32 id, Way *way, const char **refused)
 {
     LayerMoves moves = { 0 };
     Way *own = way ? way : mem_alloc((size_t)c->layer.n * sizeof *own);
-    bool good = !c->relation.n || relations_solve(c, was, p->aspect, &held, held.kind != END_ORIGIN, &moves);
-    if (!good) cannot(c, was, p->aspect, id, refused);
+    bool good = !c->relation.n || relations_solve(c, was, p->aspect, &held, held.kind != END_ORIGIN, pin, &moves);
+    if (pin && !c->relation.n) good = relations_solve(c, was, p->aspect, &held, 0, pin, &moves);
+    if (!good && refused) cannot(c, was, p->aspect, id, refused);
     for (int i = 0; i < moves.n; i++)
         for (int k = 0; k < c->layer.n; k++) if (relation_root(c, c->layer.v[k].id) == moves.v[i].layer) own[k] = way_after(&own[k], moves.v[i].m, moves.v[i].turns);
+    for (int k = 0; good && k < c->relation.n; k++) for (int q = 0; q < 2; q++) {              /* the same corner has another name once it is turned */
+        End *e = q ? &c->relation.v[k].b : &c->relation.v[k].a;
+        int l = e->kind == END_LAYER && e->part ? canvas_find_layer(c, e->id) : -1;
+        if (l >= 0 && own[l].how > GO_MOVE) e->part = 1 + refs_turn(e->part - 1, refs_angle(c, &c->layer.v[l]), own[l].a.m);
+    }
     for (int k = 0; good && k < c->layer.n; k++) {
         Layer *l = &c->layer.v[k];
         if (own[k].how == GO_NOWHERE || l->live.of) continue;
@@ -632,6 +663,53 @@ static bool settle(Project *p, Canvas *c, const Canvas *was, End held, u32 id, W
     return good;
 }
 
+static bool settle(Project *p, Canvas *c, const Canvas *was, End held, u32 id, Way *way, const char **refused) { return settle_at(p, c, was, held, NULL, id, way, refused); }
+
+/* What is measured from its corners and its sides goes with them, and when that cannot be it is measured again. */
+static void refit(Project *p, Canvas *c, const Canvas *was)
+{
+    if (c->relation.n && !settle(p, c, was, (End){ .kind = END_ORIGIN }, 0, NULL, NULL)) relations_measure(c, p->aspect);
+}
+
+/* The references of layers are where what is painted is now, and what is tied to them goes with them. */
+static bool follow_refs(Project *p, int i, bool *moved)
+{
+    const Canvas *old = p->canvas.v[i];
+    Canvas *c = NULL, *was = NULL;
+    End held = { .kind = END_ORIGIN };
+    *moved = false;
+    for (int k = 0; k < old->relation.n; k++) for (int q = 0; q < 2; q++) {
+        End e = q ? old->relation.v[k].b : old->relation.v[k].a;
+        RefFrame f;
+        int l = e.kind == END_LAYER && e.part ? canvas_find_layer(old, e.id) : -1;
+        if (l < 0 || !refs_layer(old, &old->layer.v[l], &f)) continue;
+        const double x = e.x, y = e.y, angle = e.angle;
+        refs_place(&f, p->aspect, e.part - 1, &e.x, &e.y, &e.angle);
+        if (fabs(e.x - x) < 1e-5 && fabs(e.y - y) < 1e-5 && (e.part <= SPOT_LEFT || fabs(remainder(e.angle - angle, 180)) < 1e-7)) continue;
+        if (!c) { was = canvas_ref(p->canvas.v[i]); c = project_edit(p, i); old = was; held = e; }
+        if (q) c->relation.v[k].b = e; else c->relation.v[k].a = e;
+    }
+    if (!c) return false;
+    if (!settle(p, c, was, held, 0, NULL, NULL)) relations_measure(c, p->aspect);
+    for (int k = 0; k < c->layer.n; k++) *moved |= c->layer.v[k].store != was->layer.v[k].store || memcmp(c->layer.v[k].live.m, was->layer.v[k].live.m, sizeof was->layer.v[k].live.m);
+    canvas_free(was);
+    return true;
+}
+
+/* What is worked out from the rest of the canvas. */
+static void work_out(Project *p, int i)
+{
+    live_place(p->canvas.v[i], p->aspect);
+    if (undressed) live_make(p->canvas.v[i]); else canvas_dress(p->canvas.v[i]);
+}
+
+bool edit_refit(Project *p, int i, bool *moved)
+{
+    if (!follow_refs(p, i, moved)) return false;
+    work_out(p, i);
+    return true;
+}
+
 /* That layer goes there, and with it those that follow it and what is tied to them. */
 static bool move_layer(Project *p, Canvas *c, const Canvas *was, int k, Way w, const char **refused)
 {
@@ -643,7 +721,9 @@ static bool move_layer(Project *p, Canvas *c, const Canvas *was, int k, Way w, c
         which[q] = q == k || (canvas_follows(c, c->layer.v[q].id, id) && relation_root(c, c->layer.v[q].id) == root);
         if (which[q]) way[q] = w;
     }
-    relations_carry(c, which, w.a.m, p->aspect);
+    int box[4] = { 0 };
+    if (affine_bends(w.a.m)) store_bounds(was->layer.v[k].store, box);
+    relations_carry(c, which, affine_near(w.a.m, (box[0] + box[2]) / 2., (box[1] + box[3]) / 2.).m, p->aspect);
     bool good = settle(p, c, was, (End){ .kind = END_LAYER, .id = id }, 0, way, refused);
     mem_free(way);
     mem_free(which);
@@ -722,6 +802,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     int box[4];
     if (was->live.of && was->live.axis && moves) { *refused = "live.on.guide"; return false; }
     if (was->live.of && e->kind == EDIT_LAYER_FOLLOW && e->a) { *refused = "live.goes"; return false; }
+    if (was->live.of && e->kind == EDIT_LAYER_SCALE && e->c) { *refused = "live.shape"; return false; }
     if (was->follow && moves) { *refused = "layer.follows"; return false; }
     if (touches && (layer_still(was) || (e->kind == EDIT_LAYER_MERGE && k > 0 && layer_still(&old->layer.v[k - 1])))) { *refused = "layer.is.locked"; return false; }
     /* first what would change nothing */
@@ -803,7 +884,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_KEEP_ALPHA: l->keep_alpha = e->a != 0; break;
     case EDIT_LAYER_MERGE:
         put_store(&c->layer.v[k - 1], join(c, k - 1, k, true));
-        put_origin(&c->layer.v[k - 1], NULL);
+        drop_origin(c, &c->layer.v[k - 1]);
         c->layer.v[k - 1].live.of = 0;
         put_effects(&c->layer.v[k - 1], NULL);
         put_mask(&c->layer.v[k - 1], NULL);
@@ -828,7 +909,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     }
     case EDIT_LAYER_CLEAR:
         put_store(l, c->selected ? part_take(l->store, c->selected, true) : store_new(0, 0, c->tw, c->th));
-        put_origin(l, NULL);
+        if (c->selected) drop_origin(c, l); else { put_origin(l, NULL); l->angle = 0; }
         break;
     case EDIT_LAYER_MASK: {
         Cover *m = NULL;
@@ -842,10 +923,10 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         l->mask_off = false;
         break;
     }
-    case EDIT_LAYER_MASK_BAKE: put_store(l, part_take(l->store, l->mask, false)); put_mask(l, NULL); put_origin(l, NULL); break;
+    case EDIT_LAYER_MASK_BAKE: put_store(l, part_take(l->store, l->mask, false)); put_mask(l, NULL); drop_origin(c, l); break;
     case EDIT_LAYER_MASK_OFF: l->mask_off = e->a != 0; break;
     case EDIT_LAYER_ON_MASK: l->on_mask = e->a != 0; break;
-    case EDIT_LAYER_RASTER: put_origin(l, NULL); l->live.of = 0; break;
+    case EDIT_LAYER_RASTER: drop_origin(c, l); l->live.of = 0; break;
     case EDIT_LAYER_LIVE:
         if (!e->a) return new_live(c, k, e);
         l->live.axis = e->live.axis && canvas_find_guide(c, e->live.axis) >= 0 ? e->live.axis : 0;
@@ -868,7 +949,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_EFFECTS: put_effects(l, effects_ref(e->fx)); break;
     case EDIT_LAYER_BAKE:
         layer_dress(c, l);
-        if (l->shown) { put_store(l, store_flat(l->shown)); put_origin(l, NULL); }
+        if (l->shown) { put_store(l, store_flat(l->shown)); drop_origin(c, l); }
         put_effects(l, NULL);
         break;
     case EDIT_LAYER_WHITE: put_effects(l, white_effects(c, l, e->a, e->b, e->c)); break;
@@ -891,6 +972,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
             a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
             a.m[2] += e->m[3];
             a.m[5] += e->m[4];
+            if (e->c) memcpy(a.m, e->m, sizeof a.m);
         }
         if (part) { transform_part(c, l, from, whole, e, &a); break; }
         if (bk >= 0) rewind_to(c, from);
@@ -899,6 +981,30 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     default: break;
     }
     return true;
+}
+
+/* What was tied to a point of a curve goes on tied to the one that is there now, whatever its number. */
+static void keep_points(Canvas *c, const Guide *old, const Guide *now)
+{
+    if (old->curve->n == now->curve->n) return;
+    for (int i = 0; i < c->relation.n; i++) for (int q = 0; q < 2; q++) {
+        End *e = q ? &c->relation.v[i].b : &c->relation.v[i].a;
+        int k = e->part - KEY_POINT, to = -1;
+        if (e->kind != END_GUIDE || e->id != old->id || k < 0 || k >= old->curve->n) continue;
+        for (int j = 0; j < now->curve->n; j++) if (!memcmp(now->curve->pt[j], old->curve->pt[k], sizeof *old->curve->pt)) to = j;
+        e->part = to < 0 ? KEY_POINT + now->curve->n : KEY_POINT + to;
+    }
+}
+
+/* Relations with a place that is not there any more. */
+static void drop_loose(const Project *p, Canvas *c)
+{
+    double x, y;
+    for (int i = c->relation.n - 1; i >= 0; i--) for (int q = 0; q < 2; q++) {
+        const End *e = q ? &c->relation.v[i].b : &c->relation.v[i].a;
+        int g = e->kind == END_GUIDE && e->part ? canvas_find_guide(c, e->id) : -1;
+        if (g >= 0 && !guide_key(&c->guide.v[g], p->aspect, e->part, &x, &y)) { vec_remove(&c->relation, i); break; }
+    }
 }
 
 static bool on_guides(Project *p, int i, const Edit *e, const Project *base, const char **refused)
@@ -942,22 +1048,38 @@ static bool on_guides(Project *p, int i, const Edit *e, const Project *base, con
     if (!guide_tidy(&g) || guide_same(&g, &old->guide.v[e->a])) return false;
     Canvas *c = project_edit(p, i);
     rewind_to(c, from);
+    Guide *own = &c->guide.v[e->a];
+    End pin = { .kind = END_GUIDE, .id = g.id, .part = e->b };
+    /* one of its ends was dragged: the rest of it goes as little as it can */
+    if (e->b && g.shape == GUIDE_LINE && g.length && own->length && !g.layer && guide_key(&g, p->aspect, e->b, &pin.x, &pin.y)) return settle_at(p, c, old, (End){ .kind = END_ORIGIN }, &pin, 0, NULL, refused);
+    if (own->curve && g.curve) keep_points(c, own, &g);
     guide_hold(&g);
-    guide_leave(&c->guide.v[e->a]);
-    c->guide.v[e->a] = g;
+    guide_leave(own);
+    *own = g;
+    drop_loose(p, c);
     return settle(p, c, old, (End){ .kind = END_GUIDE, .id = g.id }, 0, NULL, refused);
 }
 
 /* ---- what ties them ---- */
 
-static void point_of(const Canvas *c, End *n, int which)
+static void point_of(const Canvas *c, double aspect, End *n, int which)
 {
-    int k = canvas_find_layer(c, n->id), box[4];
+    int k = canvas_find_layer(c, n->id);
+    RefFrame f;
     if (n->kind != END_LAYER || k < 0) return;
-    if (!store_bounds(c->layer.v[k].store, box)) { box[0] = box[1] = 0; box[2] = c->w; box[3] = c->h; }
-    which = iclamp(which, 0, 8);
-    n->x = box[0] + (box[2] - box[0]) * (which % 3) / 2.0 + c->layer.v[k].rest[0];
-    n->y = box[1] + (box[3] - box[1]) * (which / 3) / 2.0 + c->layer.v[k].rest[1];
+    if (!n->part) n->part = 1 + iclamp(which, 0, SPOTS - 1);
+    n->part = iclamp(n->part, 1, SPOTS);
+    if (!refs_layer(c, &c->layer.v[k], &f)) refs_canvas(c, &f);        /* nothing yet: all it could have */
+    refs_place(&f, aspect, n->part - 1, &n->x, &n->y, &n->angle);
+}
+
+/* The first one stays; of the length of a line, the end it begins at. */
+static bool settle_tie(Project *p, Canvas *c, const Canvas *old, const Relation *r, const char **refused)
+{
+    End pin = r->a;
+    int g = r->a.kind == END_GUIDE && r->b.kind == END_GUIDE && r->a.id == r->b.id ? canvas_find_guide(c, r->a.id) : -1;
+    if (g < 0 || !guide_key(&c->guide.v[g], p->aspect, pin.part, &pin.x, &pin.y)) return settle(p, c, old, r->a, r->id, NULL, refused);
+    return settle_at(p, c, old, (End){ .kind = END_ORIGIN }, &pin, r->id, NULL, refused);
 }
 
 static bool on_relations(Project *p, int i, const Edit *e, const char **refused)
@@ -966,14 +1088,15 @@ static bool on_relations(Project *p, int i, const Edit *e, const char **refused)
     int k = 0;
     if (e->kind == EDIT_RELATION_ADD) {
         Relation r = e->relation;
-        r.id = doc_new_id();
-        point_of(old, &r.a, e->b);
-        point_of(old, &r.b, e->c);
+        if (r.id) for (int q = 0; q < old->relation.n; q++) if (old->relation.v[q].id == r.id) r.id = 0;
+        if (!r.id) r.id = doc_new_id();
+        point_of(old, p->aspect, &r.a, e->b);
+        point_of(old, p->aspect, &r.b, e->c);
         if (!relation_tidy(old, p->aspect, &r)) { *refused = "relation.senseless"; return false; }
         for (int q = 0; q < old->relation.n; q++) if (relation_same(&r, &old->relation.v[q])) { *refused = "relation.already"; return false; }
         Canvas *c = project_edit(p, i);
         vec_push(&c->relation, r);
-        return settle(p, c, old, r.a, r.id, NULL, refused);
+        return settle_tie(p, c, old, &r, refused);
     }
     while (k < old->relation.n && old->relation.v[k].id != (u32)e->a) k++;
     if (e->kind == EDIT_RELATION_DELETE) {
@@ -988,7 +1111,7 @@ static bool on_relations(Project *p, int i, const Edit *e, const char **refused)
     Relation *r = &c->relation.v[k];
     bool angle = r->kind == REL_ANGLE;
     r->value = angle ? fmod(fmod(e->v, 180) + 180, 180) : e->v;
-    if (!settle(p, c, old, r->a, r->id, NULL, refused)) return false;
+    if (!settle_tie(p, c, old, r, refused)) return false;
     r->value = fabs(r->value);
     return true;
 }
@@ -1008,6 +1131,13 @@ static bool on_tree(Project *p, int i, const Edit *e, const char **refused)
     const u32 *id = e->ids ? e->ids : &e->node;
     int n = e->ids ? e->nids : e->node != 0;
     for (int k = 0; k < n; k++) if (nest_find(old, id[k]) < 0) return false;
+    if (e->kind == EDIT_NODE_REFS) {
+        int l = e->node ? canvas_find_layer(old, e->node) : -1;
+        if ((e->node && l < 0) || (l >= 0 ? old->layer.v[l].marks : old->marks) == (e->a & REFS_ALL)) return false;
+        Canvas *c = project_edit(p, i);
+        *(l >= 0 ? &c->layer.v[l].marks : &c->marks) = (u8)(e->a & REFS_ALL);
+        return true;
+    }
     if (e->kind == EDIT_GROUP_ADD) return nest_group(project_edit(p, i), doc_new_id(), e->text, id, n);
     if (!n) return false;
     if (e->kind == EDIT_NODE_MOVE) {
@@ -1102,9 +1232,10 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
         int o = project_find(now, p->canvas.v[k]->id);
         if (o >= 0 && now->canvas.v[o] == p->canvas.v[k]) continue;
         nest_arrange(p->canvas.v[k]);
-        live_place(p->canvas.v[k], p->aspect);
         for (int q = 0; q < p->canvas.v[k]->layer.n; q++) number_effects(&p->canvas.v[k]->layer.v[q], false);
-        if (undressed) live_make(p->canvas.v[k]); else canvas_dress(p->canvas.v[k]);
+        work_out(p, k);
+        bool moved;
+        edit_refit(p, k, &moved);
     }
     if (changed) return p;
     project_free(p);

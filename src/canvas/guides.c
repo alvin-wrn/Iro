@@ -1,5 +1,6 @@
 #include "canvas/guides.h"
 #include "app/commands.h"
+#include "canvas/aims.h"
 #include "canvas/assist.h"
 #include "canvas/snap.h"
 #include "canvas/ties.h"
@@ -34,13 +35,14 @@ int guides_chosen(const Canvas *c)
 
 int guides_point(u32 guide) { return point_of == guide ? point_at : -1; }
 
-void guides_add(Guide g)
+u32 guides_add(Guide g)
 {
     g.id = doc_new_id();
     assist.guides = true;           /* to make one is to want to see them */
     edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = g });
     ties_pick((End){ .kind = END_GUIDE, .id = g.id }, false);
     ui_dirty_all();
+    return g.id;
 }
 
 /* Out of the picture area a guide is not wanted, unless it is its size that goes there. */
@@ -91,12 +93,28 @@ static void follow(const Project *p, const Canvas *c)
         if (drag.part == PART_TURN) g.angle = a;
         else if (drag.part == PART_TO) g.sweep = between(g.angle, a);
         else { g.sweep = between(a, g.angle + g.sweep); g.angle = a; }
+    } else if (drag.part == PART_BODY && g.shape == GUIDE_LINE && g.length) {
+        /* any of its three places is pulled */
+        double pt[3][2], dx = floor(x - drag.x + .5), dy = floor(y - drag.y + .5);
+        for (int i = 0; i < 3; i++) guide_key(&g, aspect, KEY_START + i, &pt[i][0], &pt[i][1]);
+        if (in.shift) { if (fabs(dx) > fabs(dy)) dy = 0; else dx = 0; }
+        if (!in.alt) snap_points(c, view_reach(assist.range), (const double (*)[2])pt, 3, &dx, &dy);
+        g.x += dx;
+        g.y += dy;
     } else {
         if (!in.alt) snap_point(c, view_reach(assist.range), &mx, &my);
         bool held = mx != view_back_x(in.x, in.y) || my != view_back_y(in.x, in.y);
         x = held ? mx : floor(x + .5);
         y = held ? my : floor(y + .5);
-        if (drag.part == PART_POINT) guide_drag_point(&g, drag.point, x, y, in.alt);
+        if (drag.part == PART_KEY && in.shift) {
+            double ox, oy;
+            guide_key(&g, aspect, drag.point == KEY_START ? KEY_END : KEY_START, &ox, &oy);
+            Guide way = guide_line(ox, oy, floor(guide_angle_to(ox, oy, aspect, x, y) / 15 + .5) * 15);
+            guide_closest(&way, aspect, x, y, &x, &y);
+            snap_release();
+        }
+        if (drag.part == PART_KEY) guide_drag_key(&g, aspect, drag.point, x, y);
+        else if (drag.part == PART_POINT) guide_drag_point(&g, drag.point, x, y, in.alt);
         else if (drag.part == PART_MIDDLE) { g.x = x; g.y = y; }
         else if (g.shape == GUIDE_ARC) {
             double r = hypot((x - g.x) * aspect, y - g.y);
@@ -108,7 +126,7 @@ static void follow(const Project *p, const Canvas *c)
     now_is(&g);
     if (!drag.made || thrown()) return;
     guide_hold(&g);
-    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = drag.which, .guide = g, .gesture = drag.gesture });
+    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = drag.which, .b = drag.part == PART_KEY ? drag.point : 0, .guide = g, .gesture = drag.gesture });
 }
 
 static void end(void)
@@ -151,7 +169,7 @@ static Guide centred(const Guide *g, double aspect)
 {
     Guide n = *g;
     const Rect b = view_now.box;
-    if (g->shape == GUIDE_LINE && !rect_has(rect_inset(b, dp(ARM)), view_x(g->x, g->y), view_y(g->x, g->y))) guide_closest(g, aspect, view_back_x((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), view_back_y((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), &n.x, &n.y);
+    if (g->shape == GUIDE_LINE && !g->length && !rect_has(rect_inset(b, dp(ARM)), view_x(g->x, g->y), view_y(g->x, g->y))) guide_closest(g, aspect, view_back_x((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), view_back_y((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), &n.x, &n.y);
     return n;
 }
 
@@ -166,6 +184,10 @@ static bool handle(const Guide *g, double aspect, int i, Handle *h)
         h->x = g->curve->pt[i][0];
         h->y = g->curve->pt[i][1];
         return true;
+    }
+    if (g->shape == GUIDE_LINE && g->length) {
+        *h = (Handle){ PART_KEY, i ? KEY_END : KEY_START, 0, 0 };
+        return i < 2 && guide_key(g, aspect, h->point, &h->x, &h->y);
     }
     if (g->shape == GUIDE_LINE) {
         Guide n = centred(g, aspect);
@@ -220,6 +242,7 @@ static Cursor cursor_of(const Guide *g, GuidePart part)
 {
     double at;
     char axis = guide_axis(g, &at);
+    if (part == PART_KEY) return CURSOR_CROSS;
     if (part == PART_TURN || part == PART_FROM || part == PART_TO) return CURSOR_HAND;
     if (part != PART_BODY || g->shape == GUIDE_CURVE || (g->shape == GUIDE_LINE && !axis)) return CURSOR_MOVE;
     if (axis) return axis == 'x' ? view_cursor(1, 0) : view_cursor(0, 1);
@@ -346,6 +369,11 @@ void guides_shape(const Guide *g, double aspect, u32 color)
     char axis = guide_axis(g, &at);
     if (axis) { straight(axis == 'x', at, color); return; }
     if (g->shape == GUIDE_CURVE) { for (int i = 0; i < g->curve->pieces; i++) piece(g->curve->cubic[i], color); return; }
+    if (g->shape == GUIDE_LINE && g->length) {
+        guide_key(g, aspect, KEY_END, &x1, &y1);
+        segment(g->x, g->y, x1, y1, color);
+        return;
+    }
     if (g->shape == GUIDE_LINE) { endless(g, aspect, color); return; }
     double r = fmax(1, g->radius * view_now.zoom * fmax(1, view_now.ax / aspect)), step = 2 * acos(1 - fmin(.5, .1 / r)) * 180 / 3.14159265358979;
     int n = (int)fmin(20000, ceil(g->sweep / step));
@@ -394,6 +422,7 @@ static const char *label(const Project *p)
     double at, x = g->x, y = g->y;
     if (drag.part == PART_TURN || drag.part == PART_FROM) snprintf(s, sizeof s, "%.1f\xC2\xB0", g->angle);
     else if (drag.part == PART_TO) snprintf(s, sizeof s, "%.1f\xC2\xB0", g->sweep);
+    else if (drag.part == PART_KEY) snprintf(s, sizeof s, "%s   %.1f\xC2\xB0", guides_text(p, g->length), g->angle);
     else if (guide_axis(g, &at)) return guides_text(p, at);
     else if (g->shape == GUIDE_ARC && drag.part == PART_BODY) snprintf(s, sizeof s, "R %s", guides_text(p, g->radius));
     else {
@@ -414,6 +443,7 @@ void guides_label(const char *s)
 
 void guides_draw(const Project *p, const Canvas *c, bool handles)
 {
+    aims_draw(c, p->aspect);
     int held = drag.on && drag.made ? drag.which : over;
     if (assist.guides)
         for (int i = 0; i < c->guide.n; i++) {
@@ -426,8 +456,10 @@ void guides_draw(const Project *p, const Canvas *c, bool handles)
     SnapHold h = snap_hold();
     for (int k = 0; k < 2; k++) {
         if (h.on[k]) straight(k == 0, h.at[k], theme.accent);
-        if (h.free_[k] && h.free_[k] <= c->guide.n) guides_shape(&c->guide.v[h.free_[k] - 1], p->aspect, theme.accent);
+        if (h.free_[k] > 0 && h.free_[k] <= c->guide.n) guides_shape(&c->guide.v[h.free_[k] - 1], p->aspect, theme.accent);
+        if (h.free_[k] < 0) guides_shape(&h.line[k], p->aspect, theme.accent);
     }
+    if (h.point) guides_dot(h.x, h.y, 5, theme.accent);
     if (!drag.on || thrown()) return;
     if (!drag.made && drag.moved) guides_shape(&drag.now, p->aspect, theme.accent);
     if (drag.moved || !drag.made) guides_label(label(p));

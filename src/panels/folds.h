@@ -1,12 +1,12 @@
-/* What of a layer is open in the list of layers: itself, and in it the folder of its guides and
-   that of its effects. Folders are closed until they are opened, or until something in them is
-   chosen; it is of the panel, and not of the project. */
+/* What of a layer is open in the list of layers: itself, and in it the folders of its guides, of
+   its effects and of its references. All of it is closed until it is opened, or until something
+   in it is chosen; it is of the panel, and not of the project. Layer 0 is the background. */
 #ifndef IRO_PANELS_FOLDS_H
 #define IRO_PANELS_FOLDS_H
 
 #include "doc/document.h"
 
-typedef enum { FOLD_LAYER, FOLD_GUIDES, FOLD_EFFECTS } Fold;
+typedef enum { FOLD_LAYER, FOLD_GUIDES, FOLD_EFFECTS, FOLD_REFS } Fold;
 
 bool fold_is_open(u32 layer, Fold f);           /* that one by itself: it may be in a layer that is closed */
 void fold_set(u32 layer, Fold f, bool open);

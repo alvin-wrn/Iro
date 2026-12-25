@@ -17,7 +17,7 @@ bool retouch_can(const Project *p, const Origin *o);                    /* its f
 Origin *retouch_take(const Project *p, const Origin *o, const Ink *ink);        /* NULL when it touched nothing */
 
 /* For letters.c. */
-typedef struct { const Retouch *r; double back[6]; int box[4], dx, dy, fine; bool exact; } Placed;
+typedef struct { const Retouch *r; double back[9]; int box[4], dx, dy, fine; bool exact; } Placed;
 const Letter *retouch_letter(const Typeset *t, int at);
 bool retouch_place(const Retouch *r, const Letter *l, const Font *f, const Origin *o, Placed *out);
 void retouch_draw(const Placed *p, int n, Store *s, int tile);          /* over what that block has */

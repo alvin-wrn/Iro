@@ -27,7 +27,7 @@ static void ink_box(const Font *f, const Letter *l, double box[4])
 static Affine letter_to_canvas(const Letter *l, const Origin *o)
 {
     Affine m;
-    const double s[6] = { o->size, 0, l->x, 0, o->size, l->y };
+    const double s[9] = { o->size, 0, l->x, 0, o->size, l->y };
     memcpy(m.m, o->m, sizeof m.m);
     return affine_after(&m, s);
 }
@@ -51,7 +51,8 @@ bool retouch_place(const Retouch *r, const Letter *l, const Font *f, const Origi
     if (!affine_invert(&to, &back)) return false;
     double x0 = 1e300, y0 = 1e300, x1 = -1e300, y1 = -1e300;
     for (int i = 0; i < 4; i++) {
-        double x = i & 1 ? r->w : 0, y = i >> 1 ? r->h : 0, u = to.m[0] * x + to.m[1] * y + to.m[2], v = to.m[3] * x + to.m[4] * y + to.m[5];
+        double x = i & 1 ? r->w : 0, y = i >> 1 ? r->h : 0, u, v;
+        if (!affine_at(to.m, x, y, &u, &v)) return false;
         x0 = fmin(x0, u); x1 = fmax(x1, u);
         y0 = fmin(y0, v); y1 = fmax(y1, v);
     }
@@ -61,9 +62,16 @@ bool retouch_place(const Retouch *r, const Letter *l, const Font *f, const Origi
     memcpy(out->back, back.m, sizeof out->back);
     out->dx = (int)floor(to.m[2] + .5);
     out->dy = (int)floor(to.m[5] + .5);
-    out->exact = fabs(to.m[0] - 1) * r->w < .01 && fabs(to.m[4] - 1) * r->h < .01 && fabs(to.m[1]) * r->h < .01 && fabs(to.m[3]) * r->w < .01
+    out->exact = !affine_bends(to.m) && fabs(to.m[0] - 1) * r->w < .01 && fabs(to.m[4] - 1) * r->h < .01 && fabs(to.m[1]) * r->h < .01 && fabs(to.m[3]) * r->w < .01
         && fabs(to.m[2] - out->dx) < .02 && fabs(to.m[5] - out->dy) < .02;
-    out->fine = iclamp((int)ceil(fmax(hypot(back.m[0], back.m[3]), hypot(back.m[1], back.m[4])) - .25), 1, 8);
+    double most_ = 0;
+    for (int i = 0; i < 4; i++) {
+        double u, v;
+        if (!affine_at(to.m, i & 1 ? r->w : 0, i >> 1 ? r->h : 0, &u, &v)) continue;
+        Affine there = affine_near(back.m, u, v);
+        most_ = fmax(most_, fmax(hypot(there.m[0], there.m[3]), hypot(there.m[1], there.m[4])));
+    }
+    out->fine = iclamp((int)ceil(most_ - .25), 1, 8);
     if (out->exact) { out->box[0] = out->dx; out->box[1] = out->dy; out->box[2] = out->dx + r->w; out->box[3] = out->dy + r->h; }
     else { out->box[0] = (int)floor(fmax(x0, -most)); out->box[1] = (int)floor(fmax(y0, -most)); out->box[2] = (int)ceil(fmin(x1, most)); out->box[3] = (int)ceil(fmin(y1, most)); }
     return true;
@@ -125,10 +133,11 @@ void retouch_draw(const Placed *list, int n, Store *s, int tile)
                     o[x] = over(o[x], sum, 1);
                     continue;
                 }
-                if (!owns(r, m[0] * (x + .5) + m[1] * (y + .5) + m[2], m[3] * (x + .5) + m[4] * (y + .5) + m[5])) continue;
+                double a, b;
+                if (!affine_at(m, x + .5, y + .5, &a, &b) || !owns(r, a, b)) continue;
                 for (int q = 0; q < p->fine * p->fine; q++) {
                     double u = x + (q % p->fine + .5) / p->fine, v = y + (q / p->fine + .5) / p->fine;
-                    look(r, m[0] * u + m[1] * v + m[2], m[3] * u + m[4] * v + m[5], sum);
+                    if (affine_at(m, u, v, &a, &b)) look(r, a, b, sum);
                 }
                 o[x] = over(o[x], sum, 1.f / (float)(p->fine * p->fine));
             }
@@ -175,7 +184,8 @@ static void whose(int i, void *ctx)
     for (int k = 0; k < TILE * TILE; k++) {
         who[k] = -1;
         if (!in->cover[k]) continue;
-        double x = in->tx * TILE + k % TILE + .5, y = in->ty * TILE + k / TILE + .5, u = m[0] * x + m[1] * y + m[2], v = m[3] * x + m[4] * y + m[5];
+        double x = in->tx * TILE + k % TILE + .5, y = in->ty * TILE + k / TILE + .5, u, v;
+        if (!affine_at(m, x, y, &u, &v)) continue;
         int r = 0;
         while (r + 1 < t->rows && v > (t->row[r].y + t->row[r + 1].y - high) / 2) r++;
         const Letter *l = t->t->letter.v + t->row[r].first;
@@ -215,7 +225,7 @@ static void make(int i, void *ctx)
     }
     Affine to = letter_to_canvas(l, t->o), back;
     if (!affine_invert(&to, &back)) { retouch_free(r); return; }
-    const double from[6] = { 1, 0, x0, 0, 1, y0 };
+    const double from[9] = { 1, 0, x0, 0, 1, y0 };
     back = affine_after(&back, from);
     memcpy(r->m, back.m, sizeof r->m);
     ink_box(t->font, l, r->box);
@@ -232,7 +242,7 @@ static Retouch *join(const Take *t, const Retouch *a, const Retouch *b, const Le
     Retouch *r = retouch_new(w, h);
     if (!r) return NULL;
     memcpy(r->box, b->box, sizeof r->box);
-    const double from[6] = { 1, 0, x0 - q.dx, 0, 1, y0 - q.dy };
+    const double from[9] = { 1, 0, x0 - q.dx, 0, 1, y0 - q.dy };
     Affine m;
     memcpy(m.m, b->m, sizeof m.m);
     m = affine_after(&m, from);

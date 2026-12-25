@@ -3,8 +3,11 @@
    Each relation gives one or two numbers that have to be zero, and each thing that can move
    has a few that can change. Newton's method finds the smallest change that makes them all
    zero. First what was moved by hand stays where it was put and nothing turns; only when that
-   is not possible lines may turn, then layers, and at last what was put there gives way. */
+   is not possible lines may turn, then those with two ends become longer or shorter, then layers
+   turn, and at last what was put there gives way. A line whose end is joined to something is its
+   two ends from the beginning: so the sides of a rectangle grow instead of going away with it. */
 #include "doc/document.h"
+#include "doc/refs.h"
 #include "doc/relation.h"
 
 #define RAD (3.14159265358979323846 / 180)
@@ -12,19 +15,22 @@
 #define GOOD 1e-6
 #define STEPS 40
 
-const char *const relation_ids[REL_KINDS] = { "distance", "angle", "parallel", "perpendicular", "tangent" };
+const char *const spot_ids[SPOTS] = { "origin", "top", "top right", "left", "center", "right", "bottom left", "bottom", "bottom right", "left side", "top side", "right side", "bottom side", "vertical middle", "horizontal middle", "diagonal down", "diagonal up" };
+const char *const relation_ids[REL_KINDS] = { "distance", "angle", "parallel", "perpendicular", "tangent", "coincident", "equal" };
 
 /* With y upwards, and as wide as high. A curve is its first point, except for what touches it. */
 typedef enum { GEO_NONE, GEO_POINT, GEO_LINE, GEO_CIRCLE, GEO_CURVE } GeoKind;
-typedef struct { GeoKind kind; double x, y, angle, r; const Guide *g; } Geo;
+typedef struct { GeoKind kind; double x, y, angle, r, length; const Guide *g; } Geo;
 
 /* One thing that moves. */
 typedef struct {
     EndKind kind;
     u32 id;
     double x, y;                        /* what it turns around */
-    double move[3];                     /* right, up, and to the left in radians times LEVER */
-    bool fixed, held;
+    double move[4];                     /* right, up, and to the left in radians times LEVER; or how far each end goes, right and up */
+    int guide;                          /* with two ends: which one it is, or -1 */
+    bool fixed, held, joined;           /* joined: one of its ends is */
+    bool bends;                         /* now it is its two ends */
 } Body;
 
 typedef struct {
@@ -52,26 +58,48 @@ u32 relation_root(const Canvas *c, u32 layer)
     return layer;
 }
 
+void relation_spot(const Canvas *c, int spot, double *x, double *y)
+{
+    RefFrame f;
+    double angle;
+    refs_canvas(c, &f);
+    refs_place(&f, 1, spot, x, y, &angle);
+}
+
 static Geo guide_geo(const Guide *g, double aspect)
 {
     static const GeoKind kinds[GUIDE_SHAPES] = { GEO_LINE, GEO_CIRCLE, GEO_CURVE };
-    return (Geo){ kinds[g->shape], g->x * aspect, -g->y, g->shape == GUIDE_LINE ? g->angle * RAD : 0, g->radius, g };
+    return (Geo){ kinds[g->shape], g->x * aspect, -g->y, g->shape == GUIDE_LINE ? g->angle * RAD : 0, g->radius, g->length, g };
 }
 
 static Geo end_geo(const Canvas *c, double aspect, const End *e)
 {
+    double x, y, angle;
     if (e->kind == END_ORIGIN) return (Geo){ .kind = GEO_POINT };
-    if (e->kind == END_LAYER) return (Geo){ canvas_find_layer(c, e->id) < 0 ? GEO_NONE : GEO_POINT, e->x * aspect, -e->y, 0, 0, NULL };
+    if (e->kind == END_LAYER || e->kind == END_KINDS) {
+        bool line = e->kind == END_LAYER && e->part > SPOT_LEFT;
+        if (e->kind == END_LAYER && (e->part < 0 || e->part > SPOTS || canvas_find_layer(c, e->id) < 0)) return (Geo){ 0 };
+        return (Geo){ .kind = line ? GEO_LINE : GEO_POINT, .x = e->x * aspect, .y = -e->y, .angle = line ? e->angle * RAD : 0 };
+    }
+    if (e->kind == END_CANVAS) {
+        if (e->part < 0 || e->part >= SPOTS) return (Geo){ 0 };
+        RefFrame f;
+        refs_canvas(c, &f);
+        refs_place(&f, aspect, e->part, &x, &y, &angle);
+        return (Geo){ .kind = refs_is_line(e->part) ? GEO_LINE : GEO_POINT, .x = x * aspect, .y = -y, .angle = angle * RAD };
+    }
     int i = canvas_find_guide(c, e->id);
-    return i < 0 ? (Geo){ 0 } : guide_geo(&c->guide.v[i], aspect);
+    if (i < 0) return (Geo){ 0 };
+    if (!e->part) return guide_geo(&c->guide.v[i], aspect);
+    return guide_key(&c->guide.v[i], aspect, e->part, &x, &y) ? (Geo){ .kind = GEO_POINT, .x = x * aspect, .y = -y } : (Geo){ 0 };
 }
 
 /* The horizontal through the origin, for what needs a direction. */
 static void as_line(const Relation *r, Geo *a, Geo *b)
 {
-    if (r->kind == REL_DISTANCE || r->kind == REL_TANGENT) return;
-    if (r->a.kind == END_ORIGIN && b->kind == GEO_LINE) a->kind = GEO_LINE;
-    if (r->b.kind == END_ORIGIN && a->kind == GEO_LINE) b->kind = GEO_LINE;
+    if (r->kind == REL_DISTANCE || r->kind == REL_TANGENT || r->kind >= REL_JOIN) return;
+    if ((r->a.kind == END_ORIGIN || r->a.kind == END_CANVAS) && b->kind == GEO_LINE) a->kind = GEO_LINE;
+    if ((r->b.kind == END_ORIGIN || r->b.kind == END_CANVAS) && a->kind == GEO_LINE) b->kind = GEO_LINE;
 }
 
 static double fold(double a)            /* the same direction, from -90 to 90 */
@@ -155,11 +183,20 @@ static int rows(const Relation *r, Geo a, Geo b, double side, bool flat, double 
         if (!lines) return 1;
         out[1] = fold(b.angle - a.angle) * LEVER;
         return 2;
-    case REL_ANGLE: out[0] = fold(b.angle - a.angle - r->value * RAD) * LEVER; return 1;
+    case REL_ANGLE: out[0] = fold(r->inside ? a.angle - b.angle - r->value * RAD : b.angle - a.angle - r->value * RAD) * LEVER; return 1;
     case REL_PARALLEL:
         if (circles) { out[0] = b.x - a.x; out[1] = b.y - a.y; return 2; }
         out[0] = fold(b.angle - a.angle) * LEVER;
         return 1;
+    case REL_JOIN:
+        if (a.kind == GEO_CURVE || b.kind == GEO_CURVE) { double at[2]; out[0] = touch(a.kind == GEO_CURVE ? &a : &b, &(Geo){ .kind = GEO_CIRCLE, .x = a.kind == GEO_CURVE ? b.x : a.x, .y = a.kind == GEO_CURVE ? b.y : a.y }, 1, aspect, at); return 1; }
+        if (lines) { out[0] = off_line(&a, &b); out[1] = fold(b.angle - a.angle) * LEVER; return 2; }
+        if (a.kind == GEO_LINE || b.kind == GEO_LINE) { out[0] = off; return 1; }
+        if (a.kind != b.kind) { out[0] = off - a.r - b.r; return 1; }
+        out[0] = r->along == ALONG_Y ? b.y - a.y : b.x - a.x;
+        out[1] = b.y - a.y;
+        return r->along ? 1 : 2;
+    case REL_EQUAL: out[0] = b.length - a.length; return 1;
     case REL_SQUARE: out[0] = lines ? fold(b.angle - a.angle - 90 * RAD) * LEVER : circles ? off - hypot(a.r, b.r) : off; return 1;
     default:
         if (a.kind == GEO_CURVE || b.kind == GEO_CURVE) { double at[2]; out[0] = touch(a.kind == GEO_CURVE ? &a : &b, a.kind == GEO_CURVE ? &b : &a, side, aspect, at); return 1; }
@@ -170,15 +207,19 @@ static int rows(const Relation *r, Geo a, Geo b, double side, bool flat, double 
 
 static bool makes_sense(const Relation *r, Geo a, Geo b)
 {
-    if (!a.kind || !b.kind || (r->a.kind == r->b.kind && r->a.id == r->b.id)) return false;
+    bool still_a = r->a.kind == END_ORIGIN || r->a.kind == END_CANVAS, still_b = r->b.kind == END_ORIGIN || r->b.kind == END_CANVAS;
+    if (!a.kind || !b.kind || (still_a && still_b)) return false;
+    /* of the same guide, only how long it is */
+    if (r->a.kind == r->b.kind && r->a.id == r->b.id) return r->a.kind == END_GUIDE && r->kind == REL_DISTANCE && r->a.part && r->b.part && r->a.part != r->b.part && r->a.part <= KEY_END && r->b.part <= KEY_END;
+    if (r->kind == REL_EQUAL) return a.kind == GEO_LINE && b.kind == GEO_LINE && a.length > 0 && b.length > 0;
     if (a.kind == GEO_CURVE || b.kind == GEO_CURVE) {
         GeoKind other = a.kind == GEO_CURVE ? b.kind : a.kind;
-        return r->kind == REL_DISTANCE || (r->kind == REL_TANGENT && (other == GEO_LINE || other == GEO_CIRCLE));
+        return r->kind == REL_DISTANCE || (r->kind == REL_JOIN && other == GEO_POINT) || (r->kind == REL_TANGENT && (other == GEO_LINE || other == GEO_CIRCLE));
     }
     as_line(r, &a, &b);
     bool lines = a.kind == GEO_LINE && b.kind == GEO_LINE, circles = a.kind == GEO_CIRCLE && b.kind == GEO_CIRCLE;
     bool both = (a.kind == GEO_LINE && b.kind == GEO_CIRCLE) || (a.kind == GEO_CIRCLE && b.kind == GEO_LINE);
-    return r->kind == REL_DISTANCE || (r->kind == REL_ANGLE ? lines : r->kind == REL_PARALLEL ? lines || circles : r->kind == REL_SQUARE ? lines || circles || both : circles || both);
+    return r->kind == REL_DISTANCE || r->kind == REL_JOIN || (r->kind == REL_ANGLE ? lines : r->kind == REL_PARALLEL ? lines || circles : r->kind == REL_SQUARE ? lines || circles || both : circles || both);
 }
 
 bool relation_measure(const Canvas *c, double aspect, const Relation *r, double *value)
@@ -187,7 +228,7 @@ bool relation_measure(const Canvas *c, double aspect, const Relation *r, double 
     if (!makes_sense(r, a, b)) return false;
     double v = r->value;
     if (r->kind == REL_DISTANCE) v = fabs(distance(r, &a, &b, false)) / columns(r, &a, &b, aspect);
-    if (r->kind == REL_ANGLE) { v = fold(b.angle - a.angle) / RAD; if (v < 0) v += 180; }
+    if (r->kind == REL_ANGLE) { v = fold(r->inside ? a.angle - b.angle : b.angle - a.angle) / RAD; if (v < 0) v += 180; }
     *value = floor(v * 1e6 + .5) / 1e6;
     return true;
 }
@@ -207,7 +248,7 @@ bool relation_tidy(const Canvas *c, double aspect, Relation *r)
     return fabs(r->value) <= 1e6;
 }
 
-static bool end_same(const End *a, const End *b) { return a->kind == b->kind && a->id == b->id && (a->kind != END_LAYER || (a->x == b->x && a->y == b->y)); }
+static bool end_same(const End *a, const End *b) { return a->kind == b->kind && a->id == b->id && a->part == b->part && (a->kind != END_LAYER || a->part || (a->x == b->x && a->y == b->y)); }
 
 bool relation_same(const Relation *a, const Relation *b)
 {
@@ -219,6 +260,12 @@ bool relation_place(const Canvas *c, double aspect, const Relation *r, double at
     Geo a = end_geo(c, aspect, &r->a), b = end_geo(c, aspect, &r->b);
     if (!makes_sense(r, a, b)) return false;
     as_line(r, &a, &b);
+    for (int q = 0; q < 2; q++) {       /* one with ends is seen in its middle */
+        Geo *g = q ? &b : &a;
+        if (g->kind == GEO_LINE && g->length) { g->x += cos(g->angle) * g->length / 2; g->y += sin(g->angle) * g->length / 2; }
+    }
+    if (r->kind == REL_EQUAL) { at[0][0] = a.x / aspect; at[0][1] = -a.y; at[1][0] = b.x / aspect; at[1][1] = -b.y; return true; }
+    if (r->kind == REL_JOIN && (a.kind == GEO_CURVE || b.kind == GEO_CURVE)) { if (a.kind == GEO_CURVE) a = b; else b = a; }
     if (r->kind == REL_TANGENT && (a.kind == GEO_CURVE || b.kind == GEO_CURVE)) {
         Geo *q = a.kind == GEO_CURVE ? &a : &b, *to = q == &a ? &b : &a;
         double p[2];
@@ -253,13 +300,22 @@ bool relation_place(const Canvas *c, double aspect, const Relation *r, double at
     return true;
 }
 
+const Relation *relation_length(const Canvas *c, u32 guide)
+{
+    for (int i = 0; i < c->relation.n; i++) {
+        const Relation *r = &c->relation.v[i];
+        if (r->kind == REL_DISTANCE && !r->along && r->a.kind == END_GUIDE && r->b.kind == END_GUIDE && r->a.id == guide && r->b.id == guide) return r;
+    }
+    return NULL;
+}
+
 /* ---- things that move ---- */
 
 static int body_of(const Knot *k, const End *e)
 {
     EndKind kind = e->kind;
     u32 id = e->id;
-    if (kind == END_ORIGIN) return -1;
+    if (kind != END_GUIDE && kind != END_LAYER) return -1;
     if (kind == END_GUIDE) {
         int i = canvas_find_guide(k->c, id);
         if (i < 0) return -1;
@@ -272,15 +328,19 @@ static int body_of(const Knot *k, const End *e)
 
 static void add_body(Knot *k, const End *e)
 {
-    if (e->kind == END_ORIGIN || body_of(k, e) >= 0) return;
+    if ((e->kind != END_GUIDE && e->kind != END_LAYER) || body_of(k, e) >= 0) return;
     const Canvas *c = k->c;
-    Body b = { .kind = e->kind, .id = e->id };
+    Body b = { .kind = e->kind, .id = e->id, .guide = -1 };
     Geo g = end_geo(c, k->aspect, e);
     if (!g.kind) return;
     if (b.kind == END_GUIDE) {
         u32 l = c->guide.v[canvas_find_guide(c, b.id)].layer;
         if (l && canvas_find_layer(c, l) >= 0) { b.kind = END_LAYER; b.id = l; }
-        else b.fixed = guide_still(&c->guide.v[canvas_find_guide(c, b.id)]);
+        else {
+            int i = canvas_find_guide(c, b.id);
+            b.fixed = guide_still(&c->guide.v[i]);
+            if (c->guide.v[i].shape == GUIDE_LINE && c->guide.v[i].length) b.guide = i;
+        }
     }
     if (b.kind == END_LAYER) {
         b.id = relation_root(c, b.id);
@@ -292,10 +352,33 @@ static void add_body(Knot *k, const End *e)
     k->body[k->bodies++] = b;
 }
 
+/* Where its two ends are now: x, y, x, y. */
+static void both_ends(const Knot *k, const Body *b, double at[4])
+{
+    Geo g = guide_geo(&k->c->guide.v[b->guide], k->aspect);
+    at[0] = g.x + b->move[0];
+    at[1] = g.y + b->move[1];
+    at[2] = g.x + cos(g.angle) * g.length + b->move[2];
+    at[3] = g.y + sin(g.angle) * g.length + b->move[3];
+}
+
+static Geo bent(const Knot *k, const End *e, const Body *b)
+{
+    double v[4];
+    both_ends(k, b, v);
+    if (e->part == KEY_START) return (Geo){ .kind = GEO_POINT, .x = v[0], .y = v[1] };
+    if (e->part == KEY_END) return (Geo){ .kind = GEO_POINT, .x = v[2], .y = v[3] };
+    if (e->part) return (Geo){ .kind = GEO_POINT, .x = (v[0] + v[2]) / 2, .y = (v[1] + v[3]) / 2 };
+    const Guide *g = &k->c->guide.v[b->guide];
+    double turn = remainder(atan2(v[3] - v[1], v[2] - v[0]) - g->angle * RAD, 360 * RAD);
+    return (Geo){ GEO_LINE, v[0], v[1], (g->angle + k->turned[b->guide]) * RAD + turn, 0, hypot(v[2] - v[0], v[3] - v[1]), g };
+}
+
 static Geo moved(const Knot *k, const End *e, int body)
 {
+    if (body >= 0 && k->body[body].bends) return bent(k, e, &k->body[body]);
     Geo g = end_geo(k->c, k->aspect, e);
-    if (e->kind == END_GUIDE) g.angle += k->turned[canvas_find_guide(k->c, e->id)] * RAD;
+    if (e->kind == END_GUIDE && !e->part) g.angle += k->turned[canvas_find_guide(k->c, e->id)] * RAD;
     if (body < 0) return g;
     const Body *b = &k->body[body];
     double t = b->move[2] / LEVER, co = cos(t), si = sin(t), x = g.x - b->x, y = g.y - b->y;
@@ -314,14 +397,16 @@ static double worst(const Knot *k, const Tie *t, int n)
     return w;
 }
 
-/* How easily each part moves; 0: not at all. */
+/* How easily each part moves; 0: not at all. turns: 0, nothing does; 1, lines; 2, and they are as long as needed; 3, and layers. */
 static double ease(const Knot *k, const Body *b, int part, int turns, bool light)
 {
     if (b->fixed || (b->held && !light)) return 0;
     double e = b->held ? 1e-6 : 1;
+    if (b->bends) return e;
+    if (part > 2) return 0;
     if (part < 2) return e;
     if (b->kind == END_GUIDE) return turns > 0 && k->c->guide.v[canvas_find_guide(k->c, b->id)].shape == GUIDE_LINE ? e * 1e-5 : 0;
-    return turns > 1 ? e * 1e-6 : 0;
+    return turns > 2 ? e * 1e-6 : 0;
 }
 
 /* A x = b, with A symmetric. */
@@ -343,12 +428,16 @@ static void solve(double *a, double *x, int n)
 
 static bool attempt(Knot *k, Tie *tie, int n, int turns, bool light)
 {
-    int vars = k->bodies * 3, m = n * 2;
+    int vars = k->bodies * 4, m = n * 2;
     double *w = mem_alloc((size_t)vars * sizeof *w), *j = mem_alloc((size_t)(m * vars) * sizeof *j), *a = mem_alloc((size_t)(m * m) * sizeof *a), *e = mem_alloc((size_t)m * sizeof *e);
     double best = 1e300;
     int stuck = 0;
     bool good = false;
-    for (int i = 0; i < k->bodies; i++) for (int q = 0; q < 3; q++) { k->body[i].move[q] = 0; w[i * 3 + q] = ease(k, &k->body[i], q, turns, light); }
+    for (int i = 0; i < k->bodies; i++) {
+        Body *b = &k->body[i];
+        b->bends = b->guide >= 0 && (b->joined || turns > 1);
+        for (int q = 0; q < 4; q++) { b->move[q] = 0; w[i * 4 + q] = ease(k, b, q, turns, light); }
+    }
     for (int s = 0; s < STEPS; s++) {
         double now = worst(k, tie, n);
         if (now < GOOD) { good = true; if (now < 1e-9 || s > STEPS / 2) break; }
@@ -362,8 +451,8 @@ static bool attempt(Knot *k, Tie *tie, int n, int turns, bool light)
             t->flat = hypot(ga.x - gb.x, ga.y - gb.y) < 1e-3;
             int got = look(k, t, e + m);
             const int who[2] = { t->a, t->b == t->a ? -1 : t->b };
-            for (int q = 0; q < 2; q++) for (int v = 0; who[q] >= 0 && v < 3; v++) {
-                int at = who[q] * 3 + v;
+            for (int q = 0; q < 2; q++) for (int v = 0; who[q] >= 0 && v < 4; v++) {
+                int at = who[q] * 4 + v;
                 double up[2], down[2], *x = &k->body[who[q]].move[v], keep = *x;
                 if (!w[at]) continue;
                 *x = keep + 1e-3; look(k, t, up);
@@ -382,11 +471,46 @@ static bool attempt(Knot *k, Tie *tie, int n, int turns, bool light)
         for (int v = 0; v < vars; v++) {
             double sum = 0;
             if (w[v]) for (int r = 0; r < m; r++) sum += j[r * vars + v] * e[r];
-            if (w[v] && isfinite(sum)) k->body[v / 3].move[v % 3] -= sum * w[v];
+            if (w[v] && isfinite(sum)) k->body[v / 4].move[v % 4] -= sum * w[v];
         }
     }
     mem_free(w); mem_free(j); mem_free(a); mem_free(e);
+    for (int i = 0; i < k->bodies; i++) if (k->body[i].bends) {         /* it cannot be nothing */
+        double v[4];
+        both_ends(k, &k->body[i], v);
+        good &= hypot(v[2] - v[0], v[3] - v[1]) >= .01;
+    }
     return good && worst(k, tie, n) < GOOD;
+}
+
+/* What was moved keeps its form, and all that is tied to it, with sides as long as each other,
+   goes the same way: a regular shape does not have to be made again. */
+static bool together(Knot *k, const Tie *tie, int n)
+{
+    double dx = 0, dy = 0;
+    bool regular = false, any = false;
+    for (int i = 0; i < n; i++) regular |= tie[i].r->kind == REL_EQUAL;
+    for (int i = 0; regular && i < k->bodies; i++) {
+        const Body *b = &k->body[i];
+        if (!b->held || b->kind != END_GUIDE) continue;
+        int now = canvas_find_guide(k->c, b->id), was = canvas_find_guide(k->was, b->id);
+        if (any || now < 0 || was < 0) return false;
+        const Guide *g = &k->c->guide.v[now], *o = &k->was->guide.v[was];
+        if (g->shape != o->shape || g->angle != o->angle || g->length != o->length || g->radius != o->radius || g->curve != o->curve) return false;
+        dx = (g->x - o->x) * k->aspect;
+        dy = o->y - g->y;
+        any = true;
+    }
+    if (!any) return false;
+    for (int i = 0; i < k->bodies; i++) {
+        Body *b = &k->body[i];
+        bool stays = b->fixed || b->held;
+        b->bends = false;
+        b->move[0] = stays ? 0 : dx;
+        b->move[1] = stays ? 0 : dy;
+        b->move[2] = b->move[3] = 0;
+    }
+    return worst(k, tie, n) < GOOD;
 }
 
 /* ---- all together ---- */
@@ -411,7 +535,8 @@ void relations_carry(Canvas *c, const bool *which, const double m[6], double asp
         End *e = q ? &c->relation.v[i].b : &c->relation.v[i].a;
         int l = e->kind == END_LAYER ? canvas_find_layer(c, e->id) : -1;
         if (l < 0 || !which[l]) continue;
-        double x = e->x, y = e->y;
+        double x = e->x, y = e->y, dx = cos(e->angle * RAD) / aspect, dy = -sin(e->angle * RAD);
+        if (e->part > SPOT_LEFT && (m[1] || m[3] || m[0] != 1 || m[4] != 1)) e->angle = atan2(-(m[3] * dx + m[4] * dy), (m[0] * dx + m[1] * dy) * aspect) / RAD;
         e->x = m[0] * x + m[1] * y + m[2];
         e->y = m[3] * x + m[4] * y + m[5];
     }
@@ -423,6 +548,18 @@ static void write_down(Canvas *c, const Knot *k, LayerMoves *moves)
 {
     for (int i = 0; i < k->bodies; i++) {
         const Body *b = &k->body[i];
+        if (b->bends) {
+            double v[4];
+            Guide *g = &c->guide.v[b->guide];
+            if (fabs(b->move[0]) + fabs(b->move[1]) + fabs(b->move[2]) + fabs(b->move[3]) < 1e-6) continue;
+            both_ends(k, b, v);
+            Guide to = guide_between(1, v[0], -v[1], v[2], -v[3]);
+            if (fabs(b->move[0]) + fabs(b->move[1]) > 1e-6) { g->x = floor(v[0] / k->aspect * 1e7 + .5) / 1e7; g->y = floor(-v[1] * 1e7 + .5) / 1e7; }
+            g->angle = floor(to.angle * 1e9 + .5) / 1e9;
+            g->length = floor(to.length * 1e7 + .5) / 1e7;
+            guide_tidy(g);
+            continue;
+        }
         bool turns = fabs(b->move[2]) > 1e-7;
         if (!turns && fabs(b->move[0]) < 1e-5 && fabs(b->move[1]) < 1e-5) continue;
         LayerMove mv = { .layer = b->id, .turns = turns };
@@ -444,12 +581,12 @@ static void write_down(Canvas *c, const Knot *k, LayerMoves *moves)
     }
 }
 
-/* without: a relation that is not looked at, or 0. */
-static bool work_out(const Canvas *c, const Canvas *was, double aspect, const End *held, int n, u32 without, Knot *k)
+/* without: a relation that is not looked at, or 0. pin: one more, that lasts only now, or NULL. */
+static bool work_out(const Canvas *c, const Canvas *was, double aspect, const End *held, int n, const Relation *pin, u32 without, Knot *k)
 {
     Tie *tie = mem_alloc((size_t)(c->relation.n + 1) * sizeof *tie);
     int ties = 0, used = 0;
-    *k = (Knot){ .c = c, .was = was, .aspect = aspect, .body = mem_alloc((size_t)(c->relation.n * 2 + 1) * sizeof(Body)), .turned = mem_alloc((size_t)(c->guide.n + 1) * sizeof(double)) };
+    *k = (Knot){ .c = c, .was = was, .aspect = aspect, .body = mem_alloc((size_t)(c->relation.n * 2 + 2) * sizeof(Body)), .turned = mem_alloc((size_t)(c->guide.n + 1) * sizeof(double)) };
     for (int i = 0; i < c->guide.n; i++) {
         const Guide *g = &c->guide.v[i];
         int w = canvas_find_guide(was, g->id);
@@ -471,6 +608,14 @@ static bool work_out(const Canvas *c, const Canvas *was, double aspect, const En
         add_body(k, &r->a);
         add_body(k, &r->b);
         tie[ties++] = (Tie){ r, d < -1e-6 ? -1 : 1, body_of(k, &r->a), body_of(k, &r->b), false };
+    }
+    if (pin) {
+        add_body(k, &pin->a);
+        tie[ties++] = (Tie){ pin, 1, body_of(k, &pin->a), -1, false };
+    }
+    for (int i = 0; i < ties; i++) for (int q = 0; q < 2 && tie[i].r->kind == REL_JOIN; q++) {
+        int b = q ? tie[i].b : tie[i].a;
+        if (b >= 0 && (q ? &tie[i].r->b : &tie[i].r->a)->part) k->body[b].joined = true;
     }
     for (int i = 0; i < n; i++) { int b = body_of(k, &held[i]); if (b >= 0) k->body[b].held = true; }
     /* only what is tied to something that is not true has to move */
@@ -494,8 +639,8 @@ static bool work_out(const Canvas *c, const Canvas *was, double aspect, const En
         if (b >= 0 && in_[b]) tie[used++] = tie[i];
     }
     for (int i = 0; i < k->bodies; i++) if (!in_[i]) k->body[i].fixed = true;
-    bool done = possible && !used;
-    for (int p = 0; possible && !done && p < 6; p++) done = attempt(k, tie, used, p % 3, p > 2);
+    bool done = possible && (!used || together(k, tie, used));
+    for (int p = 0; possible && !done && p < 8; p++) done = attempt(k, tie, used, p % 4, p > 3);
     mem_free(in_);
     mem_free(tie);
     return done;
@@ -503,10 +648,27 @@ static bool work_out(const Canvas *c, const Canvas *was, double aspect, const En
 
 static void leave(Knot *k) { mem_free(k->body); mem_free(k->turned); }
 
-bool relations_solve(Canvas *c, const Canvas *was, double aspect, const End *held, int n, LayerMoves *moves)
+bool relations_solve(Canvas *c, const Canvas *was, double aspect, const End *held, int n, const End *pin, LayerMoves *moves)
 {
     Knot k;
-    bool done = work_out(c, was, aspect, held, n, 0, &k);
+    Relation at = { .kind = REL_JOIN };
+    if (pin) {
+        at.a = at.b = *pin;
+        at.b.kind = END_KINDS;
+    }
+    bool done = work_out(c, was, aspect, held, n, pin ? &at : NULL, 0, &k);
+    if (!done && pin) {                 /* as near as it can go one way or the other */
+        double best = 1e300;
+        for (int i = ALONG_X; i <= ALONG_Y; i++) {
+            Knot one;
+            at.along = (Along)i;
+            bool good = work_out(c, was, aspect, held, n, &at, 0, &one);
+            Geo now = good ? moved(&one, &at.a, body_of(&one, &at.a)) : (Geo){ 0 };
+            double off = hypot(now.x - at.b.x * aspect, now.y + at.b.y);
+            bool better = good && off < best;
+            if (better) { leave(&k); k = one; best = off; done = true; } else leave(&one);
+        }
+    }
     if (done) write_down(c, &k, moves);
     leave(&k);
     return done;
@@ -518,7 +680,7 @@ int relations_against(const Canvas *c, const Canvas *was, double aspect, u32 id,
     for (int i = 0; i < c->relation.n && n < most; i++) {
         Knot k;
         if (c->relation.v[i].id == id) continue;
-        if (work_out(c, was, aspect, NULL, 0, c->relation.v[i].id, &k)) out[n++] = c->relation.v[i].id;
+        if (work_out(c, was, aspect, NULL, 0, NULL, c->relation.v[i].id, &k)) out[n++] = c->relation.v[i].id;
         leave(&k);
     }
     return n;

@@ -35,6 +35,6 @@ u64 cover_bytes(const Cover *c);
 /* n pixels, premultiplied, as much of each as k says. */
 void cover_row(u32 *out, const u32 *px, const u8 *k, int n);
 /* After that affine (as in transform.h), over a canvas of tw by th tiles. NULL gives NULL. */
-Cover *cover_move(const Cover *c, const double m[6], bool smooth, int tw, int th);
+Cover *cover_move(const Cover *c, const double m[static 9], bool smooth, int tw, int th);
 
 #endif

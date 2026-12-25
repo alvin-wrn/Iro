@@ -159,7 +159,8 @@ static int moved(u8 *v, int tx, int ty, void *ctx)
     const double *m = w->back.m;
     double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
     for (int q = 0; q < 4; q++) {
-        double x = (tx + (q & 1)) * (double)TILE, y = (ty + (q >> 1)) * (double)TILE, a = m[0] * x + m[1] * y + m[2], b = m[3] * x + m[4] * y + m[5];
+        double x = (tx + (q & 1)) * (double)TILE, y = (ty + (q >> 1)) * (double)TILE, a, b;
+        if (!affine_at(m, x, y, &a, &b)) { x0 = y0 = -1e18; x1 = y1 = 1e18; continue; }
         x0 = fmin(x0, a); x1 = fmax(x1, a);
         y0 = fmin(y0, b); y1 = fmax(y1, b);
     }
@@ -181,7 +182,10 @@ static int moved(u8 *v, int tx, int ty, void *ctx)
         return -1;
     }
     for (int y = 0; y < TILE; y++) for (int x = 0; x < TILE; x++) {
-        double px = tx * (double)TILE + x + .5, py = ty * (double)TILE + y + .5, a = m[0] * px + m[1] * py + m[2], b = m[3] * px + m[4] * py + m[5];
+        double px = tx * (double)TILE + x + .5, py = ty * (double)TILE + y + .5, a, b;
+        if (!affine_at(m, px, py, &a, &b)) a = b = -1e8;
+        a = fmax(-1e8, fmin(1e8, a));
+        b = fmax(-1e8, fmin(1e8, b));
         if (!w->smooth) { v[y * TILE + x] = (u8)cover_at(f, (int)floor(a), (int)floor(b)); continue; }
         a -= .5;
         b -= .5;
@@ -192,17 +196,20 @@ static int moved(u8 *v, int tx, int ty, void *ctx)
     return -1;
 }
 
-Cover *cover_move(const Cover *c, const double m[6], bool smooth, int tw, int th)
+Cover *cover_move(const Cover *c, const double m[static 9], bool smooth, int tw, int th)
 {
     if (!c) return NULL;
     Moving w = { .from = c, .smooth = smooth };
     Affine a;
     memcpy(a.m, m, sizeof a.m);
     if (!affine_invert(&a, &w.back)) return cover_new(0, 0, tw, th, false);
-    w.straight = m[0] == 1 && m[4] == 1 && !m[1] && !m[3] && m[2] == floor(m[2]) && m[5] == floor(m[5]);
+    w.straight = !affine_bends(m) && m[0] == 1 && m[4] == 1 && !m[1] && !m[3] && m[2] == floor(m[2]) && m[5] == floor(m[5]);
     double x0 = 0, y0 = 0, x1 = tw, y1 = th;
     for (int q = 0; q < 4; q++) {
-        double x = (c->x0 + (q & 1) * c->w) * (double)TILE, y = (c->y0 + (q >> 1) * c->h) * (double)TILE, u = (m[0] * x + m[1] * y + m[2]) / TILE, v = (m[3] * x + m[4] * y + m[5]) / TILE;
+        double x = (c->x0 + (q & 1) * c->w) * (double)TILE, y = (c->y0 + (q >> 1) * c->h) * (double)TILE, u, v;
+        if (!affine_at(m, x, y, &u, &v)) { u = q & 1 ? 1e6 : -1e6; v = q >> 1 ? 1e6 : -1e6; }
+        u /= TILE;
+        v /= TILE;
         x0 = fmin(x0, u); x1 = fmax(x1, u);
         y0 = fmin(y0, v); y1 = fmax(y1, v);
     }

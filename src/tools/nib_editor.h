@@ -10,4 +10,6 @@
 void nib_editor(Rect *r, int id, Nib **nib, float high);
 void nib_editor_open(int id, Nib **nib);        /* the same, large, in a window of its own */
 
+void nib_editor_put(int id, Nib **nib, Nib *now);        /* takes it, in the place of the one there was: that can be undone */
+
 #endif

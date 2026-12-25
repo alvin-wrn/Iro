@@ -208,6 +208,16 @@ static float options(Rect r, void *user)
     return r.y0 - y;
 }
 
+void tool_brush_shape(Nib *n, double reach, const char *name)
+{
+    int k = !strcmp(tool_current()->id, "eraser");
+    nib_editor_put(k, &sets[k].nib, n);
+    sets[k].size = fmin(1000, fmax(.5, floor(reach * 10 + .5) / 10));
+    str_copy(sets[k].name, sizeof sets[k].name, name);
+    tool_choose(k ? "eraser" : "brush");
+    ui_dirty_all();
+}
+
 void tool_brushes_keep(void) { if (sets[0].nib) book_leave(sets); }
 
 void tool_brushes_register(void)

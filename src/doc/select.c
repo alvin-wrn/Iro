@@ -223,7 +223,7 @@ Cover *select_make(const Canvas *c, const Cover *old, const Selection *s)
     case SELECT_LAYER: m = cover_make(0, 0, c->tw, c->th, false, drawn, layer_seen(canvas_layer(c))); break;
     case SELECT_GROW: m = old ? edged(c, old, 0, s->by) : NULL; break;
     case SELECT_FEATHER: m = old ? edged(c, old, s->by, 0) : NULL; break;
-    case SELECT_SHIFT: m = cover_move(old, (const double[6]){ 1, 0, s->box[0], 0, 1, s->box[1] }, false, c->tw, c->th); break;
+    case SELECT_SHIFT: m = cover_move(old, (const double[9]){ 1, 0, s->box[0], 0, 1, s->box[1] }, false, c->tw, c->th); break;
     }
     if (m && s->feather > 0 && s->kind >= SELECT_RECT && s->kind <= SELECT_LAYER) { Cover *f = edged(c, m, s->feather, 0); cover_free(m); m = f; }
     bool joins = s->kind >= SELECT_RECT && s->kind <= SELECT_LAYER && s->way != WAY_NEW;

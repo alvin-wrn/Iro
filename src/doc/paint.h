@@ -88,6 +88,9 @@ void paint_show(void);
    interface thread. An empty layer gives an empty box. */
 void paint_bounds(void (*fn)(u32 layer, const int box[4]));
 
+/* Where the references of that layer are has to be looked for again (refs.h). */
+void paint_refs(u32 layer);
+
 /* A copy of the project that will not change, given to a job of its own, which
    has to free it. */
 void paint_freeze(void (*job)(Project *p, void *user), void *user);

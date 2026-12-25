@@ -327,6 +327,7 @@ static void settle(bool any)
     mask = NULL;
     stroking = false;
     work_notify(true);
+    if (any) work_refit(canvas->id);
 }
 
 static void write_mask(void)
@@ -383,6 +384,7 @@ void stroke_end(void)
     if (any) work_changed();
     stroking = false;
     work_notify(false);
+    if (any) work_refit(canvas->id);
 }
 
 /* ---- filters ---- */
@@ -426,4 +428,5 @@ void filter_run(PaintFilter fn, void *user)
     work_step_blocks(canvas->id, store, &v);
     if (any) work_changed();
     work_notify(false);
+    if (any) work_refit(canvas->id);
 }

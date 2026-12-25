@@ -21,6 +21,7 @@
 #include "ui/dialog.h"
 #include "ui/menu.h"
 #include "ui/ui.h"
+#include "ui/widgets.h"
 #include "window/window.h"
 
 #define SETUP_W 760
@@ -226,6 +227,7 @@ int app_run(const char *data, const char *project)
     addons_set_folder(config_addons());
     setup = !config.ready;
     tools_register();
+    edit_gesture = field_gesture;
     panel_canvas_register();
     panel_layers_register();
     panel_canvases_register();

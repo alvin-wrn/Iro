@@ -124,14 +124,14 @@ static void magnet(void)
 {
     Canvas *c = canvas_make("c", 1000, 600, 0, "l");
     assist = (Assist){ .guides = true, .snap = true, .to_guides = true, .force = 100 };
-    vec_push(&c->guide, ((Guide){ .shape = GUIDE_ARC, .x = 300, .y = 300, .radius = 100, .sweep = 360 }));
-    vec_push(&c->guide, ((Guide){ .shape = GUIDE_LINE, .x = 300, .y = 300, .angle = 30 }));
+    vec_push(&c->guide, ((Guide){ .shape = GUIDE_ARC, .x = 300, .y = 300, .radius = 100, .sweep = 360, .id = 1 }));
+    vec_push(&c->guide, ((Guide){ .shape = GUIDE_LINE, .x = 300, .y = 300, .angle = 30, .id = 2 }));
     bool ok = true;
     for (int i = 0; i < 360; i += 7) {                      /* all around, inside and outside */
         float a = (float)i * IRO_PI / 180, r = i & 1 ? 104.f : 95.f, x = 300 + cosf(a) * r, y = 300 + sinf(a) * r;
         snap_point(c, 10, &x, &y);
         double off = fabs(hypot(x - 300, y - 300) - 100);
-        ok &= off < .01 && snap_hold().free_[0];
+        ok &= off < .01 && (snap_hold().free_[0] || snap_hold().point);
     }
     CHECK(ok);
     float x = 300 + 100 * .866f + 3, y = 300 - 50 - 2;      /* where both cross */

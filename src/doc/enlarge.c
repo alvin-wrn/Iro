@@ -21,10 +21,10 @@ static bool seen(const Layer *l) { return !layer_unseen(l) && l->opacity > 0; }
 static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100; }
 
 /* What it is drawn from: its own, or that of the layer it shows. m: from there to the canvas. */
-static const Origin *drawn_from(const Canvas *c, const Layer *l, double m[6])
+static const Origin *drawn_from(const Canvas *c, const Layer *l, double m[static 9])
 {
     const Origin *o = l->origin;
-    static const double same[6] = { 1, 0, 0, 0, 1, 0 };
+    static const double same[9] = { 1, 0, 0, 0, 1, 0 };
     const double *live = same;
     if (l->live.of) {
         int k = canvas_find_layer(c, l->live.of);
@@ -41,14 +41,14 @@ static const Origin *drawn_from(const Canvas *c, const Layer *l, double m[6])
 
 bool enlarge_any(const Canvas *c)
 {
-    double m[6];
+    double m[9];
     for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && drawn_from(c, &c->layer.v[i], m)) return true;
     return false;
 }
 
 /* ---- drawing a layer ---- */
 
-static Store *letters(const Enlarged *e, const Origin *o, const double m[6], double sx, double sy, double x, double y, const int box[4])
+static Store *letters(const Enlarged *e, const Origin *o, const double m[static 9], double sx, double sy, double x, double y, const int box[4])
 {
     Origin big = *o;            /* only to be read, and only here */
     const Affine a = { { sx, 0, -x, 0, sy, -y } };
@@ -85,7 +85,7 @@ static Store *stretched(const Enlarged *e, const Store *s, double sx, double sy,
 }
 
 /* Its effects, at the biggest size for which there is room. */
-static Store *dressed(const Enlarged *e, const Layer *l, const Origin *o, const double m[6])
+static Store *dressed(const Enlarged *e, const Layer *l, const Origin *o, const double m[static 9])
 {
     double most = fmax(e->zx, e->zy), k = most;
     int shape[4], is[4], box[4], from[4];
@@ -134,7 +134,7 @@ Enlarged *enlarge_new(const Project *p, const Canvas *c, double zx, double zy, c
     if (p->mode == CM_CMYK) print_prepare(p->print);
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
-        double m[6];
+        double m[9];
         if (!seen(l)) continue;
         One *o = &e->v[e->n++];
         const Origin *from = drawn_from(c, l, m);

@@ -38,7 +38,9 @@ static void move(const ToolEvent *e, void *user)
     if (!c || canvas_layer(c)->id != drag.layer) return;
     double dx = e->x - drag.x, dy = e->y - drag.y;
     if (e->shift) { if (fabs(dx) > fabs(dy)) dy = 0; else dx = 0; }
+    snap_ignore_layer(drag.layer);
     if (drag.known && !e->alt) snap_box(c, view_reach(assist.range), drag.box, &dx, &dy);
+    snap_ignore_layer(0);
     edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = drag.layer, .a = (int)floor(dx + .5), .b = (int)floor(dy + .5), .gesture = drag.gesture });
 }
 

@@ -36,7 +36,7 @@ typedef enum {
     EDIT_LAYER_CLEAR,
     EDIT_LAYER_SHIFT,       /* a, b: from where it was when the gesture began */
     EDIT_LAYER_TURN,        /* a: one of Turn, around the middle of what it has */
-    EDIT_LAYER_SCALE,       /* m: degrees, how many times wider and higher, around the middle, and how far it goes then; b: smooth; as SHIFT, from the beginning of the gesture */
+    EDIT_LAYER_SCALE,       /* m: degrees, how many times wider and higher, around the middle, and how far it goes then; or with c, all of it as in Affine; b: smooth; as SHIFT, from the beginning of the gesture */
     EDIT_LAYER_ORIGIN,      /* origin; path: its file, when the project may not have it yet; store: its pixels, if they
                                are made. `layer`: the one that changes, or the id of a new one. a: with the
                                retouches it brings; otherwise those that are there stay */
@@ -66,11 +66,11 @@ typedef enum {
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where; only of a vertical or a horizontal one */
-    EDIT_GUIDE_PUT,         /* guide: how it is now; a: -1, a new one, with its id if it has it already */
+    EDIT_GUIDE_PUT,         /* guide: how it is now; a: -1, a new one, with its id if it has it already; b: which key place of a line with ends was dragged, or 0 */
     EDIT_GUIDE_DELETE, EDIT_GUIDE_CLEAR,
     EDIT_GUIDE_LAYER,       /* b: the id of the layer it goes with, or 0 */
     /* what ties guides, layers and the origin; those that cannot be true with the others are refused */
-    EDIT_RELATION_ADD,      /* relation; b, c: for the ends that are layers, which point of what they have: 0 to 8 by rows, 4 the middle */
+    EDIT_RELATION_ADD,      /* relation, with its id if it has it already; b, c: for the ends that are layers, which spot of what they have (0 to 8 by rows, 4 the middle), when they do not say it */
     EDIT_RELATION_VALUE,    /* a: its id; v: how much from now on; less than 0, on the other side */
     EDIT_RELATION_DELETE,   /* a: its id, or 0 for all */
     /* how layers, guides and groups are arranged; node: the id of which one, or ids: of several */
@@ -80,14 +80,15 @@ typedef enum {
     EDIT_NODE_DELETE,       /* a group, with all that is in it */
     EDIT_GROUP_ADD,         /* text: name; what goes in it, or nothing */
     EDIT_GROUP_BREAK,       /* what was in it stays */
-    EDIT_GROUP_FOLD         /* a: yes or no; only how the list is seen */
+    EDIT_GROUP_FOLD,        /* a: yes or no; only how the list is seen */
+    EDIT_NODE_REFS          /* a: which references are seen, of a layer or, without node, of the canvas (refs.h) */
 } EditKind;
 
 typedef struct Edit {
     EditKind kind;
     u32 canvas, layer;
     int a, b, c, d;
-    double v, m[6];
+    double v, m[9];
     char text[96], path[520];
     Canvas *made;           /* these six are taken, and so are the curve of guide and ids */
     Selection *select;
@@ -104,6 +105,7 @@ typedef struct Edit {
 } Edit;
 
 void edit_do(Edit e);       /* returns at once, like all of paint.h */
+extern u32 (*edit_gesture)(void);      /* the gesture of those that do not say it, while something is being dragged; or NULL */
 
 void edit_select(Selection s, u32 gesture);     /* takes its points */
 
@@ -111,6 +113,10 @@ void edit_select(Selection s, u32 gesture);     /* takes its points */
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused);
 
 void edit_free(Edit *e);
+
+/* The pixels of that canvas changed: what is tied to the references of its layers goes with them.
+   False when there was nothing to do. moved: other layers went somewhere else too. For the paint thread. */
+bool edit_refit(Project *p, int i, bool *moved);
 
 /* While it is on, what effects make is left for later: whoever turned it on dresses the canvases
    before anybody sees them. For many edits one after another, on the paint thread. */

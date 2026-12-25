@@ -63,7 +63,7 @@ static bool reflect(const Guide *g, double aspect, double m[6])
     char axis = guide_axis(g, &at);
     if (g->shape != GUIDE_LINE) return false;
     if (axis) {
-        const double over[2][6] = { { 1, 0, 0, 0, -1, 2 * at }, { -1, 0, 2 * at, 0, 1, 0 } };
+        const double over[2][9] = { { 1, 0, 0, 0, -1, 2 * at }, { -1, 0, 2 * at, 0, 1, 0 } };
         memcpy(m, over[axis == 'x'], sizeof over[0]);
     } else {
         double a = g->angle * 3.14159265358979323846 / 90, c = cos(a), s = sin(a);
@@ -82,7 +82,7 @@ void live_place(Canvas *c, double aspect)
         if (!v->of) continue;
         int of = canvas_find_layer(c, v->of), g = v->axis ? canvas_find_guide(c, v->axis) : -1;
         if (of < 0 || c->layer.v[of].live.of) { v->of = 0; continue; }
-        double m[6];
+        double m[9] = { 0 };
         if (g >= 0 && reflect(&c->guide.v[g], aspect, m)) memcpy(v->m, m, sizeof m);
         else if (v->axis) { memcpy(m, v->m, sizeof m); live_set(v, m); }        /* the guide is gone: it stays there */
         else matrix(v);

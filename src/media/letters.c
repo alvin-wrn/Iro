@@ -23,7 +23,7 @@ Typeface *letters_face(const Project *p, const Origin *o)
     return t;
 }
 
-typedef struct { int glyph; const Form *form; Path path; float box[4]; } Shape;           /* turned, but at 0, 0 */
+typedef struct { int glyph; const Form *form; double x, y; Path path; float box[4]; } Shape;           /* turned, but at 0, 0. In perspective each letter has its own, for x, y */
 typedef struct { const Font *font; Shape *shape; const Origin *o; float tol; } Cutting;
 
 static void cut(int i, void *ctx)
@@ -32,13 +32,24 @@ static void cut(int i, void *ctx)
     Shape *s = &c->shape[i];
     double k = c->o->size / font_units(c->font);
     const double *m = c->o->m;
-    float box[4];
+    float box[4], tol = c->tol;
+    double ox = 0, oy = 0;
+    bool bends = affine_bends(m);
+    if (bends) {
+        double most = 0;
+        if (!affine_at(m, s->x, s->y, &ox, &oy)) return;
+        for (int i_ = 0; i_ < 4; i_++) {
+            Affine there = affine_near(m, s->x + (i_ & 1 ? c->o->size : 0), s->y - (i_ & 2 ? c->o->size : 0));
+            most = fmax(most, fmax(hypot(there.m[0], there.m[3]), hypot(there.m[1], there.m[4])));
+        }
+        tol = (float)(.05 / fmax(k * most, 1e-9));
+    }
     if (s->form) {                      /* it is in sizes, and its y already goes down */
-        path_reset(&s->path, c->tol / (float)font_units(c->font));
+        path_reset(&s->path, tol / (float)font_units(c->font));
         form_outline(s->form, &s->path);
         k = c->o->size;
     } else {
-        path_reset(&s->path, c->tol);
+        path_reset(&s->path, tol);
         if (!font_outline(c->font, s->glyph, &s->path, box)) return;
     }
     s->box[0] = s->box[1] = 1e9f;
@@ -46,7 +57,13 @@ static void cut(int i, void *ctx)
     for (int q = 0; q < s->path.pt.n; q++) {
         Pt *t = &s->path.pt.v[q];
         double x = t->x * k, y = s->form ? t->y * k : -t->y * k;
-        *t = (Pt){ (float)(m[0] * x + m[1] * y), (float)(m[3] * x + m[4] * y) };
+        double u = m[0] * x + m[1] * y, v = m[3] * x + m[4] * y;
+        if (bends) {
+            if (!affine_at(m, s->x + x, s->y + y, &u, &v)) { path_reset(&s->path, tol); return; }        /* it goes behind */
+            u = fmax(-1e7, fmin(1e7, u - ox));
+            v = fmax(-1e7, fmin(1e7, v - oy));
+        }
+        *t = (Pt){ (float)u, (float)v };
         s->box[0] = fmin2(s->box[0], t->x); s->box[1] = fmin2(s->box[1], t->y);
         s->box[2] = fmax2(s->box[2], t->x); s->box[3] = fmax2(s->box[3], t->y);
     }
@@ -100,18 +117,21 @@ static Store *draw(const Project *p, const Origin *o, int tw, int th, const int 
     /* each letter once, however many times it is used */
     Shape *shape = mem_alloc((size_t)(t.letter.n + 1) * sizeof *shape);
     int n = 0;
-    for (int i = 0; i < t.letter.n; i++) shape[i] = (Shape){ .glyph = t.letter.v[i].glyph, .form = t.letter.v[i].form };
-    qsort(shape, (size_t)t.letter.n, sizeof *shape, by_glyph);
-    for (int i = 0; i < t.letter.n; i++) if (!n || by_glyph(&shape[n - 1], &shape[i])) shape[n++] = shape[i];
+    bool bends = affine_bends(m);
+    for (int i = 0; i < t.letter.n; i++) shape[i] = (Shape){ .glyph = t.letter.v[i].glyph, .form = t.letter.v[i].form, .x = t.letter.v[i].x, .y = t.letter.v[i].y };
+    if (bends) n = t.letter.n;
+    else qsort(shape, (size_t)t.letter.n, sizeof *shape, by_glyph);
+    for (int i = 0; i < t.letter.n && !bends; i++) if (!n || by_glyph(&shape[n - 1], &shape[i])) shape[n++] = shape[i];
     double grow = o->size / font_units(font) * fmax(hypot(m[0], m[3]), hypot(m[1], m[4]));
     jobs_for(n, cut, &(Cutting){ font, shape, o, (float)(.05 / fmax(grow, 1e-9)) });
     Put *put = mem_alloc((size_t)(t.letter.n + 1) * sizeof *put);
     int puts = 0, box[4] = { 0, 0, tw * TILE, th * TILE };
     for (int i = 0; i < t.letter.n; i++) {
         const Letter *l = &t.letter.v[i];
-        const Shape *s = bsearch(&(Shape){ .glyph = l->glyph, .form = l->form }, shape, (size_t)n, sizeof *shape, by_glyph);
+        const Shape *s = bends ? &shape[i] : bsearch(&(Shape){ .glyph = l->glyph, .form = l->form }, shape, (size_t)n, sizeof *shape, by_glyph);
         if (!s->path.pt.n) continue;
-        Put q = { .s = s, .x = m[0] * l->x + m[1] * l->y + m[2], .y = m[3] * l->x + m[4] * l->y + m[5] };
+        Put q = { .s = s };
+        if (!affine_at(m, l->x, l->y, &q.x, &q.y)) continue;
         /* what is far away is not kept: nobody will come to see it */
         const double most = only ? 1e9 : 4 * CANVAS_MOST;
         if (q.x + s->box[2] < -most || q.x + s->box[0] > most || q.y + s->box[3] < -most || q.y + s->box[1] > most) continue;

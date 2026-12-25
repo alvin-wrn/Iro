@@ -83,6 +83,46 @@ static void turns(void)
     project_free(p);
 }
 
+/* In perspective: each pixel is that of the place it comes from, masks go along, and coming back gives the same. */
+static void bent(void)
+{
+    const int w = 900, h = 700, box[4] = { 0, 0, w, h };
+    double to[4][2] = { { 100, 50 }, { 700, 150 }, { 40, 600 }, { 850, 690 } }, u, v;
+    Affine a, back;
+    CHECK(affine_corners(box, to, &a) && affine_invert(&a, &back));
+    Canvas *c = canvas_make("a", w, h, 0, "l");
+    Store *s = c->layer.v[0].store;
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        Block **b = &s->at[store_index(s, x / TILE, y / TILE)];
+        if (!*b) *b = block_new();
+        (*b)->px[y % TILE * TILE + x % TILE] = 0xFF000000 | (u32)(x * 255 / w) << 16 | (u32)(y * 255 / h) << 8;
+    }
+    Project *p = project_new("t", CM_RGB, PRINT_COATED, 72, UNIT_PX);
+    project_add(p, c, 0);
+    Edit e = { .kind = EDIT_LAYER_SCALE, .b = 1, .c = 1 };
+    memcpy(e.m, a.m, sizeof e.m);
+    p = step(p, e);
+    const Store *n = p->canvas.v[0]->layer.v[0].store;
+    int far_ = 0, seen = 0, is[4];
+    CHECK(store_bounds(n, is) && abs(is[0] - 40) <= 1 && abs(is[1] - 50) <= 1 && abs(is[2] - 850) <= 1 && abs(is[3] - 690) <= 1);
+    for (int y = 0; y < h; y += 7) for (int x = 0; x < w; x += 7) {
+        bool in_ = affine_at(back.m, x + .5, y + .5, &u, &v) && u > 3 && v > 3 && u < w - 3 && v < h - 3;
+        bool out = !affine_at(back.m, x + .5, y + .5, &u, &v) || u < -3 || v < -3 || u > w + 3 || v > h + 3;
+        u32 px = at(n, x, y);
+        if (out) { CHECK(!px); continue; }
+        if (!in_) continue;
+        seen++;
+        far_ = imax(far_, px >> 24 != 255 ? 999 : 0);
+        far_ = imax(far_, imax(abs((int)(px >> 16 & 255) - (int)(u * 255 / w)), abs((int)(px >> 8 & 255) - (int)(v * 255 / h))));
+    }
+    CHECK(seen > 4000 && far_ <= 2);
+    memcpy(e.m, back.m, sizeof e.m);
+    p = step(p, e);
+    CHECK(store_bounds(p->canvas.v[0]->layer.v[0].store, is) && abs(is[0]) <= 4 && abs(is[1]) <= 4 && abs(is[2] - w) <= 4 && abs(is[3] - h) <= 4);     /* soft edges */
+
+    project_free(p);
+}
+
 static void spiral(void)
 {
     float xy[9 * 14 + 1][2], cut[SPIRAL_TURNS][4];
@@ -119,6 +159,7 @@ int main(void)
 {
     jobs_start(nothing);
     turns();
+    bent();
     spiral();
     Canvas *c = painted(4000, 3000);
     Affine a = affine_about(2000, 1500, 30, 1, 1);

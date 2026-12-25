@@ -181,8 +181,51 @@ Rect labelled(Rect *c, const char *label, float width)
 {
     Rect r = cut_top(c, dp(ROW_H));
     cut_top(c, dp(ROW_GAP));
-    draw_text(cut_left(&r, dp(width)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, label);
+    field_name(cut_left(&r, dp(width)), label);
     return r;
+}
+
+static struct { Rect r; char s[64]; } named;            /* the last name, until a field takes it */
+static struct { u32 id, gesture; double from, sum; float x; } dragged;
+
+void field_name(Rect r, const char *label)
+{
+    draw_text(r, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, label);
+    named.r = r;
+    str_copy(named.s, sizeof named.s, label);
+}
+
+double field_step(int decimals) { return decimals > 2 ? .01 : decimals == 2 ? .1 : 1; }
+u32 field_gesture(void) { return dragged.id && in.down[MOUSE_LEFT] ? dragged.gesture : 0; }
+
+bool field_drag(u32 id, Rect r, double *v, double lo, double hi, double step)
+{
+    Rect l = named.r;
+    named.r = (Rect){ 0 };
+    if (rect_empty(l) || l.y0 >= r.y1 || l.y1 <= r.y0 || l.x1 > r.x0 + 1) return false;
+    id ^= 0x5C7B1Du;
+    Act a = ui_act(id, l);
+    bool mine = dragged.id == id;
+    if (a.hot || mine) { ui_set_cursor(CURSOR_WE); draw_text(l, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.text, named.s); }
+    if (a.pressed) {
+        dragged.id = id;
+        dragged.gesture = ui_gesture();
+        dragged.from = *v;
+        dragged.sum = 0;
+        dragged.x = in.x;
+        return false;
+    }
+    if (!mine) return false;
+    double by = (in.x - dragged.x) / dp(1) * step * (in.shift ? 10 : in.alt ? .1 : 1), before = *v;
+    if (!in.down[MOUSE_LEFT]) dragged.id = 0;
+    if (!by) return false;
+    dragged.x = in.x;
+    dragged.sum = dragged.sum + by;
+    double n = dragged.from + dragged.sum, fine = step * .1;
+    n = floor(n / fine + .5) * fine;
+    *v = n < lo ? lo : n > hi ? hi : n;
+    ui_dirty_all();
+    return *v != before;
 }
 
 static struct { u32 id; int value; bool ready; } picked;
@@ -230,6 +273,7 @@ bool number_field(u32 id, Rect r, double *v, double lo, double hi, int decimals,
     }
     if (*unit) { size_t n = strlen(s); snprintf(s + n, sizeof s - n, " %s", unit); }
     double before = *v;
+    field_drag(id, r, v, lo, hi, strcmp(unit, "\xC2\xB0") ? field_step(decimals) : 1);
     if (ui_over(r) && in.wheel != 0 && ui_focus() != id) {
         double n = *v + in.wheel * (in.shift ? 10 : 1);
         *v = n < lo ? lo : n > hi ? hi : n;

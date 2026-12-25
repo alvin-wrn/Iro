@@ -183,11 +183,11 @@ static void draw(Rect r, void *user)
     }
     view_place(c, r);
     const Tool *tool = tool_current();
-    bool draws = !strcmp(tool->id, "guide"), taking = !draft_on() && (in.ctrl || draws || !strcmp(tool->id, "move"));
+    bool draws = !strncmp(tool->id, "guide", 5), relates = !strcmp(tool->id, "relate"), taking = !draft_on() && (in.ctrl || draws || relates || !strcmp(tool->id, "move"));
     bool idle = !panning && !drawing && !view_has_hand(), framing = handles_mouse(c, idle);
     idle &= !framing;
     bool tying = taking && ties_mouse(p, c, idle);
-    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, !taking ? TAKE_NONE : draws && !in.ctrl ? TAKE_CHOSEN : TAKE_ALL) || tying || framing;
+    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, !taking || (relates && !in.ctrl) ? TAKE_NONE : draws && !in.ctrl ? TAKE_CHOSEN : TAKE_ALL) || tying || framing;
     mouse(r, guiding);
     if (ui_over(r) && in.released[MOUSE_RIGHT] && draft_on()) draft_end(true);
     else if (ui_over(r) && in.released[MOUSE_RIGHT] && !guiding) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });

@@ -12,6 +12,7 @@
 #include "doc/edit.h"
 #include "doc/halo.h"
 #include "doc/paint.h"
+#include "doc/refs.h"
 #include "doc/transform.h"
 #include "dock/dock.h"
 #include "i18n/lang.h"
@@ -20,6 +21,8 @@
 #include "panels/picks.h"
 #include "platform/win.h"
 #include "tools/color.h"
+#include "tools/shade_dialog.h"
+#include "tools/tool.h"
 #include "window/window.h"
 
 #define ACT(name, what) static void name(void *u) { (void)u; what; }
@@ -36,6 +39,7 @@ static const Layer *layer(void) { return project_canvas() ? canvas_layer(project
 static void turn(EditKind kind, bool was) { edit_do((Edit){ .kind = kind, .a = !was }); }
 static void flip(bool *v) { *v = !*v; ui_dirty_all(); }
 
+ACT(layer_brush, shade_dialog())
 ACT(new_project, project_dialog_new())
 ACT(open_project, files_open(NULL))
 ACT(save, files_save(false))
@@ -99,9 +103,18 @@ static void live(void *mirror)
     str_copy(e.text, sizeof e.text, tr(mirror ? "live.mirror.suffix" : "live.copy.suffix"));
     edit_do(e);
 }
-static void tie(void *kind) { ties_add(project_current(), project_canvas(), (RelationKind)(intptr_t)kind); }
-static bool can_tie(void *kind) { return project_canvas() && ties_can(project_current(), project_canvas(), (RelationKind)(intptr_t)kind); }
-ACT(tie_layer, ties_pick((End){ .kind = END_LAYER, .id = layer()->id }, true); dock_open("relations"))
+/* the references of the layer, or with 1 those of the background */
+static void refs(void *u) { const Canvas *c = project_canvas(); edit_do((Edit){ .kind = EDIT_NODE_REFS, .node = u ? 0 : layer()->id, .a = (u ? c->marks : layer()->marks) ? 0 : REFS_ALL }); }
+static bool has_refs(void *u) { const Canvas *c = project_canvas(); return c && (u ? c->marks : layer()->marks); }
+/* between the two that are chosen; if there are not, they are asked for on the canvas */
+static void tie(void *kind)
+{
+    RelationKind k = (RelationKind)(intptr_t)kind;
+    if (ties_can(project_current(), project_canvas(), k)) { ties_add(project_current(), project_canvas(), k); return; }
+    if (ties.n == 2) ties.n = 0;
+    tool_relate((int)k, -1);
+}
+ACT(tie_layer, ties_pick((End){ .kind = END_LAYER, .id = layer()->id, .part = 1 + 4 }, true); dock_open("relations"))
 ACT(tie_edit, ties_edit())
 ACT(tie_delete, ties_remove())
 ACT(relations, dock_open("relations"))
@@ -261,12 +274,18 @@ void commands_register(void)
 
         { .id = "layer.live", .label = "live.new.copy", .icon = "link", .menu = "layer", .group = 0, .run = live, .enabled = has },
         { .id = "layer.mirror", .label = "live.new.mirror", .icon = "live", .menu = "layer", .group = 0, .run = live, .enabled = has, .user = (void *)1 },
+        { .id = "layer.brush", .label = "layer.brush", .icon = "brush", .menu = "layer", .group = 1, .run = layer_brush, .enabled = has },
         { .id = "relation.layer", .label = "relation.layer", .icon = "relations", .menu = "layer", .group = 1, .run = tie_layer, .enabled = has },
+        { .id = "layer.refs", .label = "refs.layer", .icon = "refs", .menu = "layer", .group = 1, .run = refs, .enabled = has, .checked = has_refs },
+        { .id = "canvas.refs", .label = "refs.canvas", .icon = "refs", .menu = "view canvas", .group = 2, .run = refs, .enabled = has, .checked = has_refs, .user = (void *)1 },
         { .id = "relation.menu", .label = "relation.new", .icon = "relations", .menu = "canvas", .group = 3, .sub = "relation.new", .enabled = has },
-        { .id = "relation.distance", .label = "relation.distance", .icon = "dimension", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_DISTANCE },
-        { .id = "relation.parallel", .label = "relation.parallel", .icon = "parallel", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_PARALLEL },
-        { .id = "relation.square", .label = "relation.perpendicular", .icon = "perpendicular", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_SQUARE },
-        { .id = "relation.tangent", .label = "relation.tangent", .icon = "tangent", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_TANGENT },
+        { .id = "relation.distance", .label = "relation.distance", .icon = "dimension", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_DISTANCE },
+        { .id = "relation.angle", .label = "relation.angle", .icon = "angle", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_ANGLE },
+        { .id = "relation.coincident", .label = "relation.coincident", .icon = "coincident", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_JOIN },
+        { .id = "relation.equal", .label = "relation.equal", .icon = "equal", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_EQUAL },
+        { .id = "relation.parallel", .label = "relation.parallel", .icon = "parallel", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_PARALLEL },
+        { .id = "relation.square", .label = "relation.perpendicular", .icon = "perpendicular", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_SQUARE },
+        { .id = "relation.tangent", .label = "relation.tangent", .icon = "tangent", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_TANGENT },
         { .id = "relation.open", .label = "panel.relations", .icon = "relations", .menu = "relation.new relation", .group = 2, .run = relations, .enabled = has },
         { .id = "relation.edit", .label = "relation.edit", .icon = "edit", .menu = "relation", .group = 0, .run = tie_edit, .enabled = has_number },
         { .id = "relation.delete", .label = "relation.delete", .icon = "trash", .menu = "relation", .group = 0, .run = tie_delete, .enabled = has_number },

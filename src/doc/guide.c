@@ -2,8 +2,10 @@
 
 #define PI_ 3.14159265358979323846
 #define FAR_AWAY 1e6
+#define SHORT .01                       /* a line cannot be less than this */
 #define MOST_POINTS 1000000             /* only so that sizes can be counted */
 
+const char *const key_ids[KEYS] = { "", "start", "end", "middle", "center", "right", "top", "left", "bottom" };
 const char *const curve_ids[CURVE_KINDS] = { "through", "smooth", "bezier" };
 
 static double round_angle(double a, double whole)
@@ -14,27 +16,37 @@ static double round_angle(double a, double whole)
 
 char guide_axis(const Guide *g, double *at)
 {
-    if (g->shape != GUIDE_LINE || (g->angle != 0 && g->angle != 90)) return 0;
+    if (g->shape != GUIDE_LINE || g->length || (g->angle != 0 && g->angle != 90)) return 0;
     *at = g->angle ? g->x : g->y;
     return g->angle ? 'x' : 'y';
 }
 
 Guide guide_line(double x, double y, double angle) { return (Guide){ .shape = GUIDE_LINE, .x = x, .y = y, .angle = angle }; }
 
+Guide guide_between(double aspect, double x0, double y0, double x1, double y1)
+{
+    return (Guide){ .shape = GUIDE_LINE, .x = x0, .y = y0, .angle = guide_angle_to(x0, y0, aspect, x1, y1), .length = hypot((x1 - x0) * aspect, y1 - y0) };
+}
+
 bool guide_tidy(Guide *g)
 {
-    double all[] = { g->x, g->y, g->angle, g->radius, g->sweep };
+    double all[] = { g->x, g->y, g->angle, g->radius, g->sweep, g->length };
     for (int i = 0; i < COUNT(all); i++) if (!isfinite(all[i])) return false;
     if ((int)g->shape < 0 || g->shape >= GUIDE_SHAPES) return false;
     if ((g->shape == GUIDE_CURVE) != (g->curve != NULL)) return false;
     if (g->curve) {
         g->x = g->curve->pt[0][0];
         g->y = g->curve->pt[0][1];
-        g->angle = g->radius = g->sweep = 0;
+        g->angle = g->radius = g->sweep = g->length = 0;
     }
     if (fabs(g->x) > FAR_AWAY || fabs(g->y) > FAR_AWAY) return false;
-    if (g->shape == GUIDE_LINE) { g->angle = round_angle(g->angle, 180); g->radius = g->sweep = 0; }
+    if (g->shape == GUIDE_LINE) {
+        if (g->length < 0 || g->length > FAR_AWAY || (g->length && g->length < SHORT)) return false;
+        g->angle = round_angle(g->angle, g->length ? 360 : 180);
+        g->radius = g->sweep = 0;
+    }
     if (g->shape == GUIDE_ARC) {
+        g->length = 0;
         g->angle = round_angle(g->angle, 360);
         if (!(g->radius >= 1) || g->radius > FAR_AWAY) return false;
         g->sweep = fmin(360, fmax(1, g->sweep));
@@ -46,7 +58,7 @@ bool guide_tidy(Guide *g)
 bool guide_same(const Guide *a, const Guide *b)
 {
     if (a->shape != b->shape || a->layer != b->layer || a->color != b->color || a->hidden != b->hidden || a->locked != b->locked || strcmp(a->name, b->name)) return false;
-    if (a->x != b->x || a->y != b->y || a->angle != b->angle || a->radius != b->radius || a->sweep != b->sweep) return false;
+    if (a->x != b->x || a->y != b->y || a->angle != b->angle || a->radius != b->radius || a->sweep != b->sweep || a->length != b->length) return false;
     return curve_same(a->curve, b->curve);
 }
 
@@ -384,8 +396,8 @@ double guide_closest(const Guide *g, double aspect, double x, double y, double *
         return d;
     }
     if (g->shape == GUIDE_LINE) {
-        double a = g->angle * PI_ / 180;
-        guide_point(g, aspect, u * cos(a) + v * sin(a), px, py);
+        double a = g->angle * PI_ / 180, to = u * cos(a) + v * sin(a);
+        guide_point(g, aspect, g->length ? fmin(g->length, fmax(0, to)) : to, px, py);
     } else {
         double a = u || v ? guide_angle_to(g->x, g->y, aspect, x, y) : g->angle, in = round_angle(a - g->angle, 360);
         if (in > g->sweep) a = in - g->sweep < 360 - in ? g->angle + g->sweep : g->angle;      /* past an end: that end */
@@ -421,12 +433,86 @@ void guide_move(Guide *g, const double m[6], double aspect)
         mem_free(pt);
         return;
     }
-    if (m[0] != 1 || m[1] || m[3] || m[4] != 1) {
+    bool only_moved = m[0] == 1 && !m[1] && !m[3] && m[4] == 1;
+    if (g->length && !only_moved) {
+        double x0 = g->x, y0 = g->y, x1, y1;
+        guide_point(g, aspect, g->length, &x1, &y1);
+        go(m, &x0, &y0);
+        go(m, &x1, &y1);
+        Guide n = guide_between(aspect, x0, y0, x1, y1);
+        g->x = x0;
+        g->y = y0;
+        g->angle = floor(n.angle * 1e9 + .5) / 1e9;
+        g->length = floor(fmax(SHORT, n.length) * 1e9 + .5) / 1e9;
+        guide_tidy(g);
+        return;
+    }
+    if (!only_moved) {
         /* turned over, an arc begins where it ended */
         double turn = m[0] * m[4] - m[1] * m[3], a = (g->angle + (g->shape == GUIDE_ARC && turn < 0 ? g->sweep : 0)) * PI_ / 180, u = cos(a) / aspect, v = -sin(a);
         g->angle = floor(guide_angle_to(0, 0, aspect, m[0] * u + m[1] * v, m[3] * u + m[4] * v) * 1e9 + .5) / 1e9;
         g->radius *= sqrt(fabs(turn));
     }
     go(m, &g->x, &g->y);
+    guide_tidy(g);
+}
+
+/* ---- the places that matter ---- */
+
+bool guide_key(const Guide *g, double aspect, int key, double *x, double *y)
+{
+    if (g->shape == GUIDE_CURVE) {
+        const Curve *v = g->curve;
+        int i = key - KEY_POINT;
+        if (key == KEY_START || key == KEY_END) { if (v->closed) return false; i = key == KEY_END ? v->n - 1 : 0; }
+        if (i < 0 || i >= v->n) return false;
+        *x = v->pt[i][0];
+        *y = v->pt[i][1];
+        return true;
+    }
+    if (g->shape == GUIDE_LINE) {
+        if (!g->length || key < KEY_START || key > KEY_MIDDLE) return false;
+        guide_point(g, aspect, key == KEY_START ? 0 : key == KEY_END ? g->length : g->length / 2, x, y);
+        return true;
+    }
+    if (key < KEY_START || key > KEY_BOTTOM) return false;
+    if (key == KEY_CENTER) { *x = g->x; *y = g->y; return true; }
+    double a = key >= KEY_RIGHT ? (key - KEY_RIGHT) * 90 : g->angle + (key == KEY_START ? 0 : key == KEY_END ? g->sweep : g->sweep / 2);
+    if (key < KEY_RIGHT ? g->sweep >= 360 : round_angle(a - g->angle, 360) > g->sweep) return false;
+    if (key < KEY_RIGHT) { guide_point(g, aspect, a, x, y); return true; }
+    *x = g->x + (key == KEY_RIGHT ? g->radius : key == KEY_LEFT ? -g->radius : 0) / aspect;
+    *y = g->y + (key == KEY_BOTTOM ? g->radius : key == KEY_TOP ? -g->radius : 0);
+    return true;
+}
+
+int guide_next_key(const Guide *g, int key)
+{
+    double x, y;
+    if (g->shape == GUIDE_CURVE) {
+        /* those that it goes through */
+        const Curve *v = g->curve;
+        int i = key < KEY_POINT ? 0 : key - KEY_POINT + 1;
+        for (; i < v->n; i++) if (v->kind == CURVE_THROUGH || (v->kind == CURVE_BEZIER ? i % 3 == 0 : !v->closed && (!i || i == v->n - 1))) return KEY_POINT + i;
+        return KEY_NONE;
+    }
+    while (++key <= KEY_BOTTOM) if (guide_key(g, 1, key, &x, &y)) return key;
+    return KEY_NONE;
+}
+
+void guide_drag_key(Guide *g, double aspect, int key, double x, double y)
+{
+    double ox, oy, sx, sy, ex, ey;
+    if (!guide_key(g, aspect, key, &ox, &oy)) return;
+    if (g->shape == GUIDE_CURVE) { guide_drag_point(g, key == KEY_START ? 0 : key == KEY_END ? g->curve->n - 1 : key - KEY_POINT, x, y, false); return; }
+    if (g->shape == GUIDE_LINE && key != KEY_MIDDLE) {
+        guide_key(g, aspect, KEY_START, &sx, &sy);
+        guide_key(g, aspect, KEY_END, &ex, &ey);
+        Guide n = key == KEY_START ? guide_between(aspect, x, y, ex, ey) : guide_between(aspect, sx, sy, x, y);
+        if (n.length < SHORT) return;
+        g->x = n.x;
+        g->y = n.y;
+        g->angle = n.angle;
+        g->length = n.length;
+    } else { g->x += x - ox; g->y += y - oy; }
     guide_tidy(g);
 }

@@ -17,6 +17,8 @@ void work_step_blocks(u32 canvas, Store *s, SavedVec *v);
 /* The pixels of that layer changed in that box: so do those that show it. */
 void work_lives(const Canvas *c, const Layer *l, const int box[4]);
 
+void work_refit(u32 canvas);            /* the same for what is tied to its references */
+
 /* view.c: keeping what is on the screen up to date */
 void view_mark(Canvas *c, Store *s, int tx, int ty);            /* a block changed */
 void view_area(const Canvas *c, int layer, const int box[4]);             /* those tiles changed, because of that layer */

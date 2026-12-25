@@ -1,6 +1,7 @@
 /* Programs over a real project: the same edits as the interface, one step to go back to, and
    formulas that go on after it, are undone with it, and come back from the file. */
 #include "doc/compose.h"
+#include "doc/refs.h"
 #include "files/project_file.h"
 #include "jobs/jobs.h"
 #include "media/media.h"
@@ -182,6 +183,70 @@ static void tools(void)
     CHECK(gives("doc.project.canvas = doc.canvases[0]\nn.width = 300\n[doc.name, q.x]", "[One, 150]"));
 }
 
+/* The references of layers and of the canvas, guides that end, and what is tied to them. */
+static void references(void)
+{
+    open_new();                         /* 600 x 400 */
+    CHECK(gives("l = Line(100, 300, 300, 300)\n[l.length, l.angle, l.x2, l.y2]", "[200, 0, 300, 300]") && gives("l.length = doc.width / 6\nl.length", "100"));
+    CHECK(gives("doc.references", "[]") && gives("doc.references = \"all\"\ndoc.references.length", "6") && gives("doc.references = [\"corners\", \"center\"]\ndoc.references", "[corners, center]"));
+    CHECK(gives("doc.references = none\ndoc.references", "[]") && fails("doc.references = [\"no\"]", "script.one.of", 1));
+    /* what it was asked for with: the end of a guide, from the lower left corner of the canvas */
+    CHECK(gives("doc.relate(\"distance\", l, \"bottom left\", 50, along = \"x\", from = \"start\")\ndoc.relate(\"distance\", l, \"bottom left\", 30, along = \"y\", from = \"start\")\n"
+                "[min(l.x, l.x2), max(l.y, l.y2)]", "[50, 370]"));
+    CHECK(gives("doc.height = 500\n[min(l.x, l.x2), max(l.y, l.y2)]", "[50, 470]"));
+    /* and the middle of the lower side of a layer, from the centre of another */
+    CHECK(gives("a = Layer(\"a\")\ndoc.select(\"rect\", 200, 100, 80, 40)\na.fill(#ff0000)\nb = Layer(\"b\")\ndoc.select(\"rect\", 400, 300, 60, 60)\nb.fill(#0000ff)\ndoc.select(\"none\")\n"
+                "u = doc.relate(\"distance\", b, a, 50, along = \"x\", from = \"bottom\", to = \"center\")\nv = doc.relate(\"distance\", b, a, 100, along = \"y\", from = \"bottom\", to = \"center\")\n"
+                "[abs(b.x + b.width / 2 - a.x - a.width / 2), abs(b.y + b.height - a.y - a.height / 2)]", "[50, 100]"));
+    CHECK(gives("[u.from_point, u.to_point, u.from.name]", "[bottom, center, b]") && gives("a.x = 10\nabs(b.x + b.width / 2 - a.x - a.width / 2)", "50"));
+    CHECK(gives("a.references = [\"diagonals\", \"sides\"]\na.references", "[sides, diagonals]"));
+    /* lines of a layer too */
+    CHECK(gives("g = Guide(\"g\", x = 500, y = 200, angle = 80)\nw = doc.relate(\"parallel\", a, g, from = \"left side\")\ng.angle", "90") && gives("w.from_point", "left side"));
+    CHECK(gives("p = Rectangle(20, 20, 100, 60)\nq = Polygon(300, 200, 50, 6)\n[p.parent, doc.groups.length]", "[none, 2]") && fails("Polygon(1, 1, 50, 2)", "script.arguments", 1));
+    char iro[MAX_PATH + 40], temp[MAX_PATH];
+    const char *why;
+    int missing;
+    GetTempPathA(MAX_PATH, temp);
+    snprintf(iro, sizeof iro, "%siro_refs_%lu.iro", temp, GetCurrentProcessId());
+    gives("doc.references = \"center\"", "");
+    Project *f = project_freeze(project_current()), *r = NULL;
+    CHECK(project_save(f, iro, &missing) && (r = project_load(iro, &why)) != NULL);
+    if (r) {
+        const Canvas *x = f->canvas.v[f->active], *y = r->canvas.v[r->active];
+        CHECK(y->marks == REFS_CENTER && x->relation.n == y->relation.n && y->layer.n > 1 && y->layer.v[1].marks == (REFS_SIDES | REFS_DIAGONALS) && x->guide.n == y->guide.n);
+        for (int i = 0; i < imin(x->relation.n, y->relation.n); i++) {
+            const Relation *m = &x->relation.v[i], *n = &y->relation.v[i];
+            CHECK(m->kind == n->kind && m->along == n->along && m->a.kind == n->a.kind && m->a.part == n->a.part && m->b.part == n->b.part && fabs(m->value - n->value) < 1e-6);
+        }
+        for (int i = 0; i < x->guide.n; i++) {          /* the plain ones go first in the file */
+            const Guide *m = &x->guide.v[i];
+            int k = 0;
+            while (k < y->guide.n && (fabs(m->x - y->guide.v[k].x) + fabs(m->y - y->guide.v[k].y) + fabs(m->angle - y->guide.v[k].angle) + fabs(m->length - y->guide.v[k].length) > 1e-5)) k++;
+            CHECK(k < y->guide.n || (!m->length && y->guide.v[0].angle == m->angle));
+        }
+        project_free(r);
+    }
+    project_free(f);
+    DeleteFileA(iro);
+}
+
+/* Leaning, four corners, and a brush out of a layer. */
+static void shapes(void)
+{
+    open_new();
+    CHECK(gives("s = Layer(\"s\")\ndoc.select(\"rect\", 200, 100, 100, 100)\ns.fill(#000000)\ndoc.select(\"none\")\ns.skew(45)\n[abs(s.x - 150) < 3, abs(s.y - 100) < 3, abs(s.width - 200) < 5, abs(s.height - 100) < 5]", "[true, true, true, true]"));
+    CHECK(at(290, 105) == 0 && at(205, 105) == 0xFFFFFF && at(160, 195) == 0);
+    undo();
+    CHECK(gives("s = Layer(\"s\")\ndoc.select(\"rect\", 200, 100, 100, 100)\ns.fill(#000000)\ndoc.select(\"none\")\ns.distort([[200, 100], [300, 100], [400, 300], [100, 300]])\n[abs(s.x - 100) < 5, abs(s.y - 100) < 3, abs(s.width - 300) < 9, abs(s.height - 200) < 6]", "[true, true, true, true]"));
+    CHECK(at(210, 101) == 0 && at(110, 101) == 0xFFFFFF && at(120, 295) == 0 && at(390, 295) == 0);
+    CHECK(fails("s.distort([[0, 0], [10, 0], [2, 2], [0, 10]])", "script.arguments", 1) && fails("s.distort([[0, 0], [10, 0]])", "script.need.points", 1));
+    undo();
+    CHECK(gives("s = Layer(\"s\")\ndoc.select(\"rect\", 200, 100, 100, 50)\ns.fill(#000000, opacity = 50)\ndoc.select(\"none\")\nm = s.silhouette()!\n[m.length < 10, m[0].length == 2 * m.length, abs(m[0][0] - .5) < .01]", "[true, true, true]"));
+    CHECK(gives("k = s.silhouette(20)!\n[k.length, k[0].length]", "[10, 20]") && gives("k = s.silhouette(4, 9)!\n[k.length, k[0].length]", "[9, 4]"));
+    CHECK(gives("e = Layer(\"e\")\ne.paint([[450, 300]], size = 100, shape = s.silhouette()!, color = #ff0000)\n[abs(e.width - 2 * e.height) < 6, e.width > 80]", "[true, true]"));
+    CHECK(gives("[Layer(\"empty\").silhouette()!.length]", "[0]"));
+}
+
 static void texts(void)
 {
     CHECK(gives("t = Text('Hola', size = doc.height / 10, color = #ff0000, x = 10, y = 20)\n[t.kind, t.size, t.x, t.y, t.color]", "[text, 40, 10, 20, #ff0000]"));
@@ -348,7 +413,7 @@ static void documented(void)
         s = to + 3;
         found++;
     }
-    CHECK(found == 7);
+    CHECK(found == 8);
     mem_free(all);
 }
 
@@ -366,6 +431,8 @@ int main(void)
     all_or_nothing();
     documented();
     pictures();
+    references();
+    shapes();
     open_new();
     tools();
     texts();

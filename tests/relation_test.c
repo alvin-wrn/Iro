@@ -4,6 +4,8 @@
 #include "doc/edit.h"
 #include "doc/live.h"
 #include "doc/paint.h"
+#include "doc/refs.h"
+#include "doc/rig.h"
 #include "files/project_file.h"
 #include "fx/fx.h"
 #include "jobs/jobs.h"
@@ -113,13 +115,141 @@ static void distances(void)
     CHECK(said("relation.senseless"));
     edit_do((Edit){ .kind = EDIT_GUIDE_DELETE, .a = 1 });
     CHECK(now()->relation.n == 1 && now()->guide.n == 2);
-    /* the canvas around changes what is measured from the origin */
+    /* what is measured from a corner stays there when the canvas is cut or turned: it is the canvas that has it */
     edit_do((Edit){ .kind = EDIT_CANVAS_SIZE, .a = 900, .b = 600, .c = 30, .d = 0 });
-    CHECK(g_(0)->x == 150 && r_(0)->value == 150 && all_true());
+    CHECK(g_(0)->x == 120 && r_(0)->value == 120 && all_true());
     edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_RIGHT });
-    CHECK(!g_(0)->angle && g_(0)->y == 150 && all_true());
+    CHECK(!g_(0)->angle && g_(0)->y == 120 && all_true());
     edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_FLIP_V });
-    CHECK(g_(0)->y == 750 && r_(0)->value == 750);
+    CHECK(g_(0)->y == 780 && r_(0)->value == 120 && r_(0)->a.kind == END_CANVAS && r_(0)->a.part == 8);
+}
+
+static End key(int i, int part) { End e = gu(i); e.part = part; return e; }
+static End spot(int k) { return (End){ .kind = END_CANVAS, .part = k }; }
+static void place(int i, int part, double *x, double *y) { guide_key(g_(i), 1, part, x, y); }
+static bool at_(int i, int part, double x, double y) { double a, b; place(i, part, &a, &b); return near_(a, x, 1e-4) && near_(b, y, 1e-4); }
+static void drag(int i, int part, double x, double y, u32 gesture)
+{
+    Guide g = *g_(i);
+    guide_drag_key(&g, 1, part, x, y);
+    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = i, .b = part, .guide = g, .gesture = gesture });
+    now();
+}
+
+/* Lines that have ends, and the places of the canvas itself. */
+static void ends(void)
+{
+    open_new(1000, 800);
+    /* exactly 200 long, its lower left end 50 from the lower left corner sideways and 40 upwards */
+    guide(guide_between(1, 300, 400, 420, 300));
+    tie(REL_DISTANCE, key(0, KEY_START), key(0, KEY_END), NAN, 0);
+    value(0, 200);
+    CHECK(near_(g_(0)->length, 200, 1e-6) && at_(0, KEY_START, 300, 400));
+    tie(REL_DISTANCE, spot(6), key(0, KEY_START), 50, ALONG_X);
+    tie(REL_DISTANCE, spot(6), key(0, KEY_START), 40, ALONG_Y);
+    CHECK(!why_not && now()->relation.n == 3 && at_(0, KEY_START, 50, 760) && near_(g_(0)->length, 200, 1e-6) && all_true());
+    /* the canvas grows, and it goes with its corner */
+    edit_do((Edit){ .kind = EDIT_CANVAS_SIZE, .a = 1000, .b = 900 });
+    CHECK(at_(0, KEY_START, 50, 860) && near_(g_(0)->length, 200, 1e-6) && all_true());
+    edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_FLIP_H });
+    CHECK(at_(0, KEY_START, 950, 860) && all_true() && r_(1)->a.part == 8);
+    /* dragging the other end turns it, and it is still as long */
+    double x, y;
+    drag(0, KEY_END, 950, 700, 0);
+    place(0, KEY_END, &x, &y);
+    CHECK(at_(0, KEY_START, 950, 860) && near_(g_(0)->length, 200, 1e-4) && y < 860 && all_true());
+
+    /* two that share an end: dragging it leaves the others where they are */
+    open_new(1000, 800);
+    guide(guide_between(1, 100, 100, 300, 100));
+    guide(guide_between(1, 300, 100, 300, 400));
+    tie(REL_JOIN, key(0, KEY_END), key(1, KEY_START), 0, 0);
+    CHECK(now()->relation.n == 1);
+    for (int i = 1; i <= 10; i++) drag(0, KEY_END, 300 + i * 10, 100 + i * 5, 77);
+    CHECK(at_(0, KEY_START, 100, 100) && at_(0, KEY_END, 400, 150) && at_(1, KEY_START, 400, 150) && at_(1, KEY_END, 300, 400));
+    /* and an angle that is always the same */
+    tie(REL_ANGLE, gu(0), gu(1), 90, 0);
+    CHECK(!why_not && all_true() && at_(0, KEY_START, 100, 100));
+    drag(1, KEY_END, 500, 600, 0);
+    CHECK(all_true() && at_(1, KEY_END, 500, 600));
+    double jx, jy;
+    place(0, KEY_END, &jx, &jy);
+    CHECK(at_(1, KEY_START, jx, jy));
+    /* held by both ends to two corners it is as long as that */
+    guide(guide_between(1, 20, 20, 50, 60));
+    tie(REL_JOIN, spot(4), key(2, KEY_START), 0, 0);
+    tie(REL_JOIN, spot(8), key(2, KEY_END), 0, 0);
+    CHECK(!why_not && at_(2, KEY_START, 500, 400) && at_(2, KEY_END, 1000, 800));
+    tie(REL_JOIN, spot(SPOT_LEFT), key(1, KEY_END), 0, 0);
+    CHECK(!why_not && all_true());
+    place(1, KEY_END, &x, &y);
+    CHECK(near_(x, 0, 1e-4));
+    tie(REL_DISTANCE, spot(0), spot(8), NAN, 0);
+    CHECK(said("relation.senseless"));
+    /* one without ends has no such places */
+    Guide g = *g_(2);
+    int before = now()->relation.n;
+    g.length = 0;
+    put(2, g, 0);
+    CHECK(now()->relation.n == before - 2);
+}
+
+static void rigs(void)
+{
+    Rig rig = { 0 };
+    open_new(1000, 800);
+    CHECK(rig_rectangle(&rig, project_current(), "r", 200, 200, 500, 400, true));
+    rig_do(&rig);
+    const Canvas *c = now();
+    CHECK(!why_not && c->guide.n == 5 && c->relation.n == 10 && c->group.n == 1 && at_(4, KEY_MIDDLE, 350, 300));
+    /* one side: only it, and the ends of those beside it */
+    Guide g = *g_(1);
+    g.x += 60;
+    put(1, g, 0);
+    CHECK(at_(1, KEY_START, 560, 200) && at_(0, KEY_START, 200, 200) && at_(0, KEY_END, 560, 200) && at_(3, KEY_END, 200, 200) && at_(4, KEY_END, 560, 400) && all_true());
+    /* a corner */
+    for (int i = 1; i <= 5; i++) drag(0, KEY_END, 560 + i * 20, 200 - i * 10, 5);
+    CHECK(at_(0, KEY_END, 660, 150) && at_(0, KEY_START, 200, 150) && at_(2, KEY_START, 660, 400) && at_(2, KEY_END, 200, 400) && all_true());
+    /* the diagonal takes all of it */
+    g = *g_(4);
+    g.x += 30; g.y += 10;
+    put(4, g, 0);
+    CHECK(at_(0, KEY_START, 230, 160) && at_(2, KEY_START, 690, 410) && all_true());
+    /* its middle in that of the canvas, and a side with its measure */
+    tie(REL_JOIN, spot(4), key(4, KEY_MIDDLE), 0, 0);
+    CHECK(!why_not && at_(4, KEY_MIDDLE, 500, 400) && all_true());
+    tie(REL_DISTANCE, key(0, KEY_START), key(0, KEY_END), NAN, 0);
+    value(10 + 1, 300);
+    CHECK(!why_not && near_(g_(0)->length, 300, 1e-4) && near_(g_(2)->length, 300, 1e-4) && at_(4, KEY_MIDDLE, 500, 400));
+    edit_do((Edit){ .kind = EDIT_CANVAS_SIZE, .a = 1200, .b = 900 });
+    CHECK(at_(4, KEY_MIDDLE, 600, 450) && near_(g_(0)->length, 300, 1e-4) && all_true());
+
+    for (int sides = 3; sides <= 12; sides += 3) {
+        open_new(1000, 800);
+        CHECK(rig_polygon(&rig, project_current(), "p", 500, 400, 500, 250, sides));
+        rig_do(&rig);
+        CHECK(!why_not && now()->guide.n == sides + 1 && now()->relation.n == sides * 3 - 1 && at_(1, KEY_START, 500, 250));
+        g = *g_(0);
+        double side = g_(1)->length;
+        g.x += 120; g.y -= 40;
+        put(0, g, 0);
+        CHECK(!why_not && at_(1, KEY_START, 620, 210) && near_(g_(1)->length, side, 1e-6));
+        g = *g_(0);
+        g.radius = 75;
+        put(0, g, 0);
+        bool same = true;
+        for (int i = 1; i <= sides; i++) same &= near_(g_(i)->length, side / 2, 1e-3);
+        CHECK(!why_not && same);
+        paint_undo();
+        CHECK(near_(g_(1)->length, side, 1e-6));
+        /* by a corner it turns */
+        double x, y;
+        guide_point(g_(0), 1, 90 + 20, &x, &y);
+        drag(1, KEY_START, x, y, 0);
+        same = true;
+        for (int i = 1; i <= sides; i++) same &= near_(g_(i)->length, side, 1e-3);
+        CHECK(!why_not && same && at_(1, KEY_START, x, y));
+    }
 }
 
 static void angles(void)
@@ -260,9 +390,14 @@ static void layers(void)
     paint_undo();
     store_bounds(l_(1)->store, box);
     CHECK(!memcmp(box, was, sizeof box) && all_true());
-    /* painting on it does not move the other */
+    /* what is tied is its middle: painting on it takes the other along, and both go back */
+    store_bounds(l_(0)->store, was);
     stroke(700, 700, 800, 800, 0xFF00FF00);
-    CHECK(all_true() && store_bounds(l_(0)->store, box) && box[0] < 100);
+    CHECK(all_true() && store_bounds(l_(0)->store, box) && near_(box[0] - was[0], 100, 1) && near_(box[1] - was[1], 150, 1));
+    paint_undo(); paint_undo();
+    CHECK(all_true() && store_bounds(l_(0)->store, box) && !memcmp(box, was, sizeof box));
+    paint_redo(); paint_redo();
+    CHECK(all_true() && store_bounds(l_(0)->store, box) && near_(box[0] - was[0], 100, 1));
     /* half a pixel is not lost */
     store_bounds(l_(1)->store, was);
     double v = r_(0)->value;
@@ -325,6 +460,119 @@ static bool shows(int i, int of)
         if (off) printf("relation its effects are old\n");
     }
     return !off && some;
+}
+
+static bool spot_at(int i, int spot, double x, double y, double e)
+{
+    RefFrame f;
+    double a, b, angle;
+    if (!refs_layer(now(), l_(i), &f)) return false;
+    refs_place(&f, 1, spot, &a, &b, &angle);
+    return near_(a, x, e) && near_(b, y, e);
+}
+
+static End ref(int i, int spot) { End e = la(i); e.part = spot + 1; return e; }
+
+/* The corners, sides and middles of what is painted on a layer. */
+static void references(void)
+{
+    /* the angle from the second to the first: the narrow one of two lines that cross */
+    open_new(1200, 900);
+    line(300, 300, 0); line(500, 300, 160);
+    edit_do((Edit){ .kind = EDIT_RELATION_ADD, .relation = { .kind = REL_ANGLE, .a = gu(0), .b = gu(1), .value = NAN, .inside = true } });
+    CHECK(near_(r_(0)->value, 20, 1e-6) && all_true());
+    value(0, 45);
+    CHECK(!why_not && near_(g_(0)->angle, 0, 1e-6) && near_(g_(1)->angle, 135, 1e-5));
+    open_new(1200, 900);
+    stroke(100, 100, 300, 200, 0xFFFF0000);
+    edit_do((Edit){ .kind = EDIT_LAYER_ADD, .text = "b" });
+    stroke(600, 500, 800, 600, 0xFF00FF00);
+    int box[4], was[4];
+    store_bounds(l_(0)->store, box);
+    CHECK(spot_at(0, 0, box[0], box[1], 0) && spot_at(0, 6, box[0], box[3], 0) && spot_at(0, 4, (box[0] + box[2]) / 2., (box[1] + box[3]) / 2., 0));
+
+    /* the middle of the lower side of one, 50 and 100 from the middle of the other: always */
+    tie(REL_DISTANCE, ref(1, 4), ref(0, 7), 50, ALONG_X);
+    tie(REL_DISTANCE, ref(1, 4), ref(0, 7), 100, ALONG_Y);
+    CHECK(!why_not && now()->relation.n == 2 && all_true());
+    store_bounds(l_(1)->store, was);
+    double mx = (was[0] + was[2]) / 2., my = (was[1] + was[3]) / 2.;
+    store_bounds(l_(0)->store, box);
+    CHECK(near_(fabs((box[0] + box[2]) / 2. - mx), 50, 1) && near_(fabs(box[3] - my), 100, 1) && spot_at(0, 7, mx - 50, my - 100, 1e-5));
+    edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = l_(1)->id, .a = 33, .b = -21 });
+    CHECK(spot_at(0, 7, mx - 17, my - 121, 1e-5) && all_true());
+    edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = l_(0)->id, .a = -40, .b = 10 });
+    CHECK(spot_at(1, 4, mx - 7, my - 11, 1e-5) && all_true());
+    /* bigger or turned, it is still there */
+    edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .layer = l_(0)->id, .m = { 0, 2, 1.5 }, .b = 1 });
+    CHECK(!why_not && all_true());
+    edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .layer = l_(0)->id, .m = { 25, 1, 1 }, .b = 1 });
+    CHECK(!why_not && all_true() && near_(refs_angle(now(), l_(0)), 25, 1e-9));
+    for (int i = 0; i < 2; i++) {
+        const Relation *r = r_(i);
+        CHECK(r->b.part == 8 && spot_at(0, 7, r->b.x, r->b.y, 1e-4));
+    }
+    RefFrame f;
+    double x, y, angle;
+    refs_layer(now(), l_(0), &f);
+    refs_place(&f, 1, SPOT_BOTTOM, &x, &y, &angle);
+    CHECK(near_(angle, 155, 1e-9));
+    edit_do((Edit){ .kind = EDIT_RELATION_DELETE });
+
+    /* a guide on its lower side goes with what is painted, and comes back when that is undone */
+    open_new(1200, 900);
+    stroke(300, 300, 500, 400, 0xFFFF0000);
+    guide(guide_line(10, 700, 0));
+    tie(REL_JOIN, ref(0, SPOT_BOTTOM), gu(0), 0, 0);
+    store_bounds(l_(0)->store, box);
+    CHECK(!why_not && near_(g_(0)->y, box[3], 1e-6));
+    stroke(500, 400, 500, 600, 0xFFFF0000);
+    CHECK(store_bounds(l_(0)->store, was) && was[3] > box[3] + 150 && near_(g_(0)->y, was[3], 1e-6) && all_true());
+    paint_undo();
+    CHECK(near_(g_(0)->y, box[3], 1e-6) && all_true());
+    paint_redo();
+    CHECK(near_(g_(0)->y, was[3], 1e-6));
+    /* turned past half a corner the side has another name, and it is the same one */
+    edit_do((Edit){ .kind = EDIT_LAYER_TURN, .layer = l_(0)->id, .a = TURN_RIGHT });
+    store_bounds(l_(0)->store, was);
+    CHECK(!why_not && r_(0)->a.part == SPOT_LEFT + 1 && near_(fabs(g_(0)->angle), 90, 1e-6) && near_(g_(0)->x, was[0], 1e-6));
+    edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = TURN_LEFT });
+    store_bounds(l_(0)->store, was);
+    CHECK(r_(0)->a.part == SPOT_BOTTOM + 1 && near_(g_(0)->y, was[3], 1e-6) && all_true());
+    /* its diagonal, and what the canvas has */
+    line(700, 200, 80);
+    tie(REL_PARALLEL, ref(0, SPOT_DOWN), gu(1), 0, 0);
+    CHECK(!why_not && near_(tan(g_(1)->angle * 3.14159265358979 / 180), -(double)(was[3] - was[1]) / (was[2] - was[0]), 1e-6));
+    guide(guide_between(1, 100, 100, 200, 250));
+    tie(REL_JOIN, spot(SPOT_UPRIGHT), key(2, KEY_MIDDLE), 0, 0);
+    CHECK(!why_not && near_(g_(2)->x + cos(g_(2)->angle * 3.14159265358979 / 180) * g_(2)->length / 2, now()->w / 2., 1e-4));
+    /* they are hidden until somebody wants them, and that can be undone */
+    CHECK(!l_(0)->marks && !now()->marks);
+    edit_do((Edit){ .kind = EDIT_NODE_REFS, .node = l_(0)->id, .a = REFS_ALL });
+    edit_do((Edit){ .kind = EDIT_NODE_REFS, .a = REFS_CORNERS });
+    CHECK(l_(0)->marks == REFS_ALL && now()->marks == REFS_CORNERS);
+    paint_undo();
+    CHECK(!now()->marks && l_(0)->marks == REFS_ALL);
+    /* what a mask hides does not count */
+    store_bounds(l_(0)->store, was);
+    edit_select((Selection){ .kind = SELECT_RECT, .box = { was[0], was[1], was[2], was[1] + 40 } }, 0);
+    edit_do((Edit){ .kind = EDIT_LAYER_MASK, .a = 1 });
+    CHECK(near_(g_(0)->y, was[1] + 40, 1e-6) && all_true());
+    /* turned while it is dragged: always the same corner, all the way round */
+    open_new(1200, 900);
+    stroke(400, 400, 600, 450, 0xFFFF0000);
+    guide(guide_between(1, 20, 20, 50, 60));
+    tie(REL_JOIN, ref(0, 0), key(0, KEY_START), 0, 0);
+    RefFrame at;
+    refs_layer(now(), l_(0), &at);
+    double cx = (at.x0 + at.x1) / 2, cy = (at.y0 + at.y1) / 2, w = (at.x1 - at.x0) / 2, h = (at.y1 - at.y0) / 2;
+    bool good = true;
+    for (int i = 1; i <= 24; i++) {
+        edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .layer = l_(0)->id, .m = { i * 15, 1, 1 }, .b = 1, .gesture = 91 });
+        double t = i * 15 * 3.14159265358979 / 180;
+        good &= at_(0, KEY_START, g_(0)->x, g_(0)->y) && near_(g_(0)->x, cx - w * cos(t) + h * sin(t), 1.6) && near_(g_(0)->y, cy - w * sin(t) - h * cos(t), 1.6);
+    }
+    CHECK(good && !why_not);
 }
 
 static void lives(void)
@@ -420,11 +668,14 @@ int main(void)
     jobs_start(nothing);
     paint_start(&(PaintEvents){ changed, refused });
     distances();
+    ends();
+    rigs();
     angles();
     circles();
     curves();
     many();
     layers();
+    references();
     lives();
     paint_stop();
     project_set_current(NULL);

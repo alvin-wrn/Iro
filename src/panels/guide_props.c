@@ -101,8 +101,35 @@ static void shape(Rect *c, const Project *p, const Canvas *cv, const Guide *old,
     /* a line straight up is only somewhere sideways */
     if (axis != 'y') changed |= length(c, "guide.x", 0, p, &g.x, cv->w, -MOST);
     if (axis != 'x') changed |= length(c, "guide.y", 0, p, &g.y, cv->h, -MOST);
-    if (g.shape == GUIDE_LINE) changed |= degrees(c, "guide.angle", &g.angle, -360, 360);
-    else {
+    if (g.shape == GUIDE_LINE) {
+        changed |= degrees(c, "guide.angle", &g.angle, -360, 360);
+        if (g.length) {
+            /* one that is tied changes through what says how long it is */
+            const Relation *is = relation_length(cv, g.id);
+            double v = is ? is->value : g.length;
+            bool fixed = is != NULL, endless = false;
+            if (length(c, "guide.length", 0, p, &v, cv->w, 1)) {
+                if (is) edit_do((Edit){ .kind = EDIT_RELATION_VALUE, .a = (int)is->id, .v = v }); else { g.length = v; changed = true; }
+            }
+            if (toggle(ui_id("fixed", 0), cut_top(c, dp(20)), tr("guide.fixed"), &fixed)) {
+                if (is) edit_do((Edit){ .kind = EDIT_RELATION_DELETE, .a = (int)is->id });
+                else edit_do((Edit){ .kind = EDIT_RELATION_ADD, .relation = { .kind = REL_DISTANCE, .value = NAN, .a = { .kind = END_GUIDE, .id = g.id, .part = KEY_START }, .b = { .kind = END_GUIDE, .id = g.id, .part = KEY_END } } });
+            }
+            if (toggle(ui_id("endless", 0), cut_top(c, dp(20)), tr("guide.endless"), &endless)) { g.length = 0; changed = true; }
+        } else {
+            bool endless = true;
+            if (toggle(ui_id("endless", 0), cut_top(c, dp(20)), tr("guide.endless"), &endless)) {
+                /* half of the canvas, around its point */
+                double x, y;
+                g.length = fmax(1, fmin(cv->w, cv->h) / 2.);
+                guide_point(&g, p->aspect, -g.length / 2, &x, &y);
+                g.x = x;
+                g.y = y;
+                changed = true;
+            }
+        }
+        cut_top(c, dp(ROW_GAP));
+    } else {
         changed |= length(c, "guide.radius", 0, p, &g.radius, cv->w, 1);
         changed |= degrees(c, "guide.from", &g.angle, -360, 360);
         changed |= degrees(c, "guide.sweep", &g.sweep, 1, 360);

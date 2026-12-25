@@ -170,14 +170,14 @@ static void begin(const Origin *o, const char *text, u32 layer)
     ui_set_focus(KEYBOARD);
 }
 
+/* How much bigger it is seen than its size says, where it begins. */
+static double bigger(const Origin *o) { Affine a = affine_near(o->m, 0, 0); return hypot(a.m[1], a.m[4]); }
+
 static bool back(const Origin *o, double x, double y, double *ox, double *oy)
 {
     Affine a, b;
     memcpy(a.m, o->m, sizeof a.m);
-    if (!affine_invert(&a, &b)) return false;
-    *ox = b.m[0] * x + b.m[1] * y + b.m[2];
-    *oy = b.m[3] * x + b.m[4] * y + b.m[5];
-    return true;
+    return affine_invert(&a, &b) && affine_at(b.m, x, y, ox, oy);
 }
 
 static bool inside(const Typeset *t, const Origin *o, double x, double y)
@@ -346,7 +346,7 @@ static void up(const ToolEvent *e, void *user)
         typeface_free(f);
         o.wide = floor(w + .5);
     }
-    const double m[6] = { 1 / aspect, 0, floor(x + .5), 0, 1, floor(y + .5) };
+    const double m[9] = { 1 / aspect, 0, floor(x + .5), 0, 1, floor(y + .5) };
     memcpy(o.m, m, sizeof o.m);
     Source from = set_from;
     begin(&o, "", 0);
@@ -432,7 +432,8 @@ static void keys(void)
 
 static Pt spot(const Origin *o, double x, double y)
 {
-    double px = o->m[0] * x + o->m[1] * y + o->m[2], py = o->m[3] * x + o->m[4] * y + o->m[5];
+    double px = -1e6, py = -1e6;
+    affine_at(o->m, x, y, &px, &py);
     return (Pt){ view_x(px, py), view_y(px, py) };
 }
 
@@ -529,7 +530,7 @@ static void apply(const Origin *o, const FontFace *font)
         if (font) str_copy(e.path, sizeof e.path, font->where);
         edit_do(e);
     }
-    double wide = set.wide, k = l || ed.on ? hypot(o->m[1], o->m[4]) : 1;
+    double wide = set.wide, k = l || ed.on ? bigger(o) : 1;
     set = *o;
     origin_bare(&set);
     set.res[0] = 0;
@@ -558,7 +559,7 @@ static float options(Rect r, void *user)
     float y = r.y0;
     begin_fonts();
     Origin o = subject(&l);
-    double k = l || ed.on ? hypot(o.m[1], o.m[4]) : 1, pt = p && p->unit != UNIT_PX ? p->dpi / 72 : 1;     /* as it is seen, after being scaled */
+    double k = l || ed.on ? bigger(&o) : 1, pt = p && p->unit != UNIT_PX ? p->dpi / 72 : 1;     /* as it is seen, after being scaled */
     Rect row = cut_top(&r, dp(ROW_H));
     Act a = ui_act(ui_id("font", 0), row);
     draw_rect(row, dp(3), a.held ? theme.press : a.hot ? theme.hover : theme.raised);
