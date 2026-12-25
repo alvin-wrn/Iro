@@ -11,4 +11,7 @@ bool bring_can_paste(void);
    become layers (or a project, when there is none) and fonts go with the project. */
 void bring_files(const char *paths, float x, float y);
 
+/* What is selected of the active layer, or all of it, to the clipboard. */
+void bring_copy(void);
+
 #endif

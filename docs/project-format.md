@@ -121,6 +121,7 @@ A layer may have `effects`, a list that is applied in order each time the layer 
 
 - The kinds, with their values and what they are when one is missing, are in `fx_info`, in `src/doc/effects.c`. `off` keeps one without applying it. One that is not known is left out.
 - `follows` is the place in the canvas, from 0 at the bottom, of the layer this one moves with.
+- `mask` says how much of the layer is seen, in tiles of 256 × 256. `x`, `y`, `width` and `height` are tiles, from the corner of the canvas; `outside` is what there is past them; `off`, that it does nothing for now. Its bytes are at `place`, `size` of them, with the CRC-32 `crc`: DEFLATE of `length` bytes, first one for each tile (0: all hidden, 1: all seen, 2: it has its own) and then the 65536 of each one that is 2, from 0 to 255. What is selected is not saved.
 - Texts with the same `sameText`, in any canvas, say the same.
 
 ## Files of the project

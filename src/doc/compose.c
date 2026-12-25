@@ -3,22 +3,35 @@
 static bool seen(const Layer *l) { return !l->hidden && l->opacity > 0; }
 static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100; }
 
+/* A row of a layer, as its mask leaves it: that same one when it leaves it as it is. */
+static const u32 *masked(const Cover *m, int tx, int ty, int at, const u32 *px, int n, u32 *room)
+{
+    const u8 *k = m ? cover_tile(m, tx, ty) : cover_full.v;
+    if (!m || k == cover_full.v) return px;
+    cover_row(room, px, k + at, n);
+    return room;
+}
+
 bool compose_empty(const Canvas *c, int tx, int ty)
 {
-    for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && store_get(layer_seen(&c->layer.v[i]), tx, ty)) return false;
+    for (int i = 0; i < c->layer.n; i++) {
+        const Layer *l = &c->layer.v[i];
+        if (seen(l) && store_get(layer_seen(l), tx, ty) && !(layer_mask(l) && cover_none(l->mask, tx, ty))) return false;
+    }
     return true;
 }
 
 void compose_box(const Canvas *c, int tx, int ty, const int b[4], u32 *out, bool paper, ColorMode mode, Print print)
 {
     int n = b[2] - b[0];
-    u32 base = paper ? c->paper : 0;
+    u32 base = paper ? c->paper : 0, room[TILE];
     for (int y = b[1]; y < b[3]; y++) for (int x = b[0]; x < b[2]; x++) out[y * TILE + x] = base;
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
         const Block *k = seen(l) ? store_get(layer_seen(l), tx, ty) : NULL;
-        if (!k) continue;
-        for (int y = b[1]; y < b[3]; y++) blend_row(out + y * TILE + b[0], k->px + y * TILE + b[0], n, l->blend, strength(l));
+        const Cover *m = layer_mask(l);
+        if (!k || (m && cover_none(m, tx, ty))) continue;
+        for (int y = b[1], at = y * TILE + b[0]; y < b[3]; y++, at += TILE) blend_row(out + at, masked(m, tx, ty, at, k->px + at, n, room), n, l->blend, strength(l));
     }
     for (int y = b[1]; y < b[3]; y++) color_mode_row(out + y * TILE + b[0], n, mode, print);
 }
@@ -38,6 +51,14 @@ static void sample(const Store *s, u32 *row, int n, double step, int y)
     }
 }
 
+static void sample_mask(const Cover *m, u32 *row, int n, double step, int y)
+{
+    for (int i = 0; m && i < n; i++) {
+        u8 k = (u8)cover_at(m, (int)((i + .5) * step), y);
+        cover_row(row + i, row + i, &k, 1);
+    }
+}
+
 static void small(const Canvas *c, const Store *one, int w, int h, u32 *out, ColorMode mode, Print print)
 {
     u32 *row = mem_alloc((size_t)w * (SUB * 2 + 4) * sizeof *row), *over = row + w * SUB, (*sum)[4] = (u32 (*)[4])(over + w * SUB);
@@ -53,6 +74,7 @@ static void small(const Canvas *c, const Store *one, int w, int h, u32 *out, Col
                     const Layer *l = &c->layer.v[i];
                     if (!seen(l)) continue;
                     sample(layer_seen(l), over, w * SUB, sx, at);
+                    sample_mask(layer_mask(l), over, w * SUB, sx, at);
                     blend_row(row, over, w * SUB, l->blend, strength(l));
                 }
                 color_mode_row(row, w * SUB, mode, print);
@@ -80,6 +102,18 @@ void compose_preview(const Canvas *c, int w, int h, u32 *out, ColorMode mode, Pr
 void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print) { thumb(c, NULL, out, mode, print); }
 void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out) { thumb(c, s, out, CM_RGB, PRINT_COATED); }
 
+void compose_mask_thumb(const Canvas *c, const Cover *m, u32 *out)
+{
+    int w, h;
+    thumb_size(c->w, c->h, &w, &h);
+    double sx = (double)c->w / (w * SUB), sy = (double)c->h / (h * SUB);
+    for (int y = 0; y < h; y++) for (int x = 0; x < w; x++) {
+        u32 sum = 0;
+        for (int k = 0; k < SUB * SUB; k++) sum += (u32)cover_at(m, (int)((x * SUB + k % SUB + .5) * sx), (int)((y * SUB + k / SUB + .5) * sy));
+        out[y * w + x] = 0xFF000000u | (sum + SUB * SUB / 2) / (SUB * SUB) * 0x10101u;
+    }
+}
+
 bool compose_pick(const Canvas *c, int x, int y, u32 *argb)
 {
     if (x < 0 || y < 0 || x >= c->w || y >= c->h) return false;
@@ -87,7 +121,8 @@ bool compose_pick(const Canvas *c, int x, int y, u32 *argb)
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
         const Block *b = seen(l) ? store_get(layer_seen(l), x / TILE, y / TILE) : NULL;
-        if (b) blend_row(&v, &b->px[(y % TILE) * TILE + x % TILE], 1, l->blend, strength(l));
+        u32 room;
+        if (b) blend_row(&v, masked(layer_mask(l), x / TILE, y / TILE, (y % TILE) * TILE + x % TILE, &b->px[(y % TILE) * TILE + x % TILE], 1, &room), 1, l->blend, strength(l));
     }
     u32 a = v >> 24;
     if (a && a < 255)

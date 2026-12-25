@@ -17,6 +17,8 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Texto** escrito directamente en el lienzo, que siempre se puede volver a escribir: cualquier fuente del equipo, o un archivo tuyo en TTF, OTF, WOFF o WOFF2, con kerning, interlineado, espaciado, alineación y cajas.
 - **Efectos que siempre se pueden cambiar**: desenfoque, sombra, contorno, un resplandor que puede ir de un lado a otro en fuerza y en color, y ajustes de color. Son de la capa y no de sus píxeles: un texto desenfocado sigue siendo un texto en el que puedes escribir.
 - **Pintar sobre un texto** sin perder el texto: lo que pintas o borras es de cada letra, va con ella cuando escribes alrededor, se escala con ella y se va con ella.
+- **Selecciones**: rectángulo, elipse, lazo y varita mágica, que suman, quitan y cruzan, con borde suave, y que se amplían o reducen. Lo seleccionado es lo que pintas, mueves, giras, copias o borras.
+- **Máscaras de capa** en las que se pinta como en una capa, también sobre imágenes y textos.
 - **Balance de blancos** señalando algo que deba ser blanco, o automático.
 - **Capas vinculadas**: una que siempre se mueve con otra y no responde al ratón, o textos que dicen lo mismo, cada uno en su sitio y con su estilo.
 - **Transformar** una capa o un lienzo: reflejar, girar cualquier ángulo y escalar.
@@ -32,7 +34,7 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Dibuja con lo que más conviene**: GPU dedicada, GPU integrada o procesador. En modo automático mira el hardware y la alimentación; puedes elegir a mano cuando quieras, sin reiniciar.
 - **Complementos**: idiomas, temas y extensiones, que se instalan desde el propio programa.
 
-Lo que todavía no hace: selecciones, máscaras, presión del lápiz.
+Lo que todavía no hace: presión del lápiz, lazo recto, degradados, niveles y curvas.
 
 De los formatos que abre: las animaciones (GIF, WebP, JPEG XL) muestran su primer cuadro; no se leen los JPEG de 12 bits, sin pérdida o con codificación aritmética, los TIFF con compresión de fax ni los JPEG XL con «splines», y no se añade el grano que un JPEG XL puede pedir. AVIF y HEIC todavía no están. El texto no tiene ligaduras ni escrituras que unen sus letras o van de derecha a izquierda, y las fuentes variables se usan tal como vienen por defecto.
 

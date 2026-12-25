@@ -12,5 +12,7 @@ typedef enum { CLIP_NONE, CLIP_FILES, CLIP_PNG, CLIP_DIB } ClipKind;
    paths, each one ended by a zero, and one more at the end. */
 ClipKind clipboard_picture(unsigned char **data, size_t *n);
 bool clipboard_has_picture(void);
+/* w by h, premultiplied BGRA. */
+void clipboard_set_picture(const u32 *px, int w, int h);
 
 #endif

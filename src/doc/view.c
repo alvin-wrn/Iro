@@ -28,7 +28,7 @@ static void mark_layer(const Canvas *c, const Layer *l)
 
 static bool looks_same(const Layer *a, const Layer *b)
 {
-    return a->store == b->store && a->shown == b->shown && a->opacity == b->opacity && a->blend == b->blend && a->hidden == b->hidden;
+    return a->store == b->store && a->shown == b->shown && a->opacity == b->opacity && a->blend == b->blend && a->hidden == b->hidden && layer_mask(a) == layer_mask(b);
 }
 
 void view_mark_changes(const Project *old, const Project *now)
@@ -94,12 +94,12 @@ static void refresh_tile(int i, void *ctx)
     work_notify(false);
 }
 
-static void refresh_thumb(Thumb *t, const Canvas *c, const Store *s)
+static void refresh_thumb(Thumb *t, const Canvas *c, const Store *s, const Cover *m)
 {
     if (!t->want || t->made == t->rev) return;
     u32 px[THUMB * THUMB];
     LONG rev = t->rev;
-    if (s) compose_layer_thumb(c, s, px); else compose_thumb(c, px, work->mode, work->print);
+    if (m) compose_mask_thumb(c, m, px); else if (s) compose_layer_thumb(c, s, px); else compose_thumb(c, px, work->mode, work->print);
     AcquireSRWLockExclusive(&t->lock);
     memcpy(t->px, px, sizeof px);
     t->made = rev;
@@ -127,7 +127,11 @@ void view_refresh(bool thumbs)
         jobs_for(r.todo.n, refresh_tile, &r);
         vec_free(&r.todo);
         if (!thumbs) continue;
-        refresh_thumb(&c->surface->thumb, c, NULL);
-        if (i == work->active) for (int k = 0; k < c->layer.n; k++) refresh_thumb(&c->layer.v[k].store->thumb, c, c->layer.v[k].store);
+        refresh_thumb(&c->surface->thumb, c, NULL, NULL);
+        for (int k = 0; i == work->active && k < c->layer.n; k++) {
+            const Layer *l = &c->layer.v[k];
+            refresh_thumb(&l->store->thumb, c, l->store, NULL);
+            if (l->mask) refresh_thumb(&l->mask->thumb, c, NULL, l->mask);
+        }
     }
 }

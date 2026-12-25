@@ -62,6 +62,8 @@ A layer may also have effects (`src/doc/effects.h`). `store` always has its own 
 
 A stroke gathers its coverage apart and is mixed with the tile as it was, so opacity belongs to the whole stroke and flow to each dab.
 
+What is selected in a canvas (`Canvas.selected`) and the mask of a layer are both a `Cover` (`src/doc/cover.h`): 8 bits for each pixel, in tiles that take no room where they are all the same. None changes once somebody else has it. `src/doc/select.c` makes selections, `src/doc/part.c` takes a layer apart by one, and the mask is applied when the layers are put together, so the pixels under it stay.
+
 ## Rules of the interface
 
 - Icons are always SVG. No letters standing for icons.

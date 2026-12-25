@@ -50,6 +50,7 @@ bool tool_key(int vk)
 void tools_register(void)
 {
     tool_move_register();
+    tool_select_register();
     tool_brushes_register();
     tool_text_register();
     tool_guide_register();

@@ -4,6 +4,8 @@
 #include "canvas/view.h"
 #include "core/str.h"
 #include "doc/edit.h"
+#include "doc/paint.h"
+#include "doc/part.h"
 #include "files/picture.h"
 #include "i18n/lang.h"
 #include "jobs/jobs.h"
@@ -162,6 +164,8 @@ void bring_paste(void)
     if (!c || (k != CLIP_PNG && k != CLIP_DIB)) { mem_free(data); return; }
     /* in the middle of what is seen, when that is over the canvas */
     double x = view_back_x((view_now.box.x0 + view_now.box.x1) / 2), y = view_back_y((view_now.box.y0 + view_now.box.y1) / 2);
+    int b[4];
+    if (c->selected && cover_bounds(c->selected, b)) { x = (b[0] + b[2]) / 2.; y = (b[1] + b[3]) / 2.; }
     Place *p = place_new(x > 0 && x < c->w ? x : c->w / 2.0, y > 0 && y < c->h ? y : c->h / 2.0);
     p->data = data;
     p->n = n;
@@ -169,3 +173,44 @@ void bring_paste(void)
     str_copy(p->name, sizeof p->name, tr("picture.pasted"));
     jobs_run_blocking(place_job, p);
 }
+
+typedef struct { u32 *px; int w, h; } Copied;
+
+static void copied(void *arg)
+{
+    Copied *k = arg;
+    if (k->px) clipboard_set_picture(k->px, k->w, k->h); else notice_say(tr("copy.nothing"), true);
+    free(k->px);
+    mem_free(k);
+}
+
+static void copy_job(Project *p, void *user)
+{
+    (void)user;
+    Copied *k = mem_alloc(sizeof *k);
+    const Canvas *c = p ? p->canvas.v[p->active] : NULL;
+    int b[4];
+    if (c) {
+        const Layer *l = canvas_layer(c);
+        Store *s = store_ref(layer_seen(l));
+        const Cover *only[2] = { layer_mask(l), c->selected };
+        for (int i = 0; i < 2; i++) if (only[i]) { Store *n = part_take(s, only[i], false); store_free(s); s = n; }
+        if (store_bounds(s, b)) {
+            k->w = b[2] - b[0];
+            k->h = b[3] - b[1];
+            k->px = calloc((size_t)k->w * (size_t)k->h, sizeof(u32));
+            for (int y = b[1]; k->px && y < b[3]; y++)
+                for (int x = b[0]; x < b[2];) {
+                    const Block *t = store_get(s, x >> 8, y >> 8);
+                    int n = imin(TILE - (x & 255), b[2] - x);
+                    if (t) memcpy(k->px + (size_t)(y - b[1]) * (size_t)k->w + (x - b[0]), t->px + (y & 255) * TILE + (x & 255), (size_t)n * sizeof(u32));
+                    x += n;
+                }
+        }
+        store_free(s);
+    }
+    project_free(p);
+    jobs_to_ui(copied, k);
+}
+
+void bring_copy(void) { if (project_canvas()) paint_freeze(copy_job, NULL); }

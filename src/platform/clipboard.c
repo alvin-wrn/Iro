@@ -81,3 +81,31 @@ ClipKind clipboard_picture(u8 **data, size_t *n)
     CloseClipboard();
     return k;
 }
+
+void clipboard_set_picture(const u32 *px, int w, int h)
+{
+    size_t row = (size_t)w * 4;
+    HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, sizeof(BITMAPV5HEADER) + row * (size_t)h);
+    u8 *p = g ? GlobalLock(g) : NULL;
+    if (!p) { if (g) GlobalFree(g); return; }
+    BITMAPV5HEADER v = { .bV5Size = sizeof v, .bV5Width = w, .bV5Height = h, .bV5Planes = 1, .bV5BitCount = 32, .bV5Compression = BI_BITFIELDS,
+                         .bV5SizeImage = (DWORD)(row * (size_t)h), .bV5RedMask = 0xFF0000, .bV5GreenMask = 0xFF00, .bV5BlueMask = 0xFF, .bV5AlphaMask = 0xFF000000,
+                         .bV5CSType = 0x73524742 /* sRGB */, .bV5Intent = LCS_GM_IMAGES };
+    memcpy(p, &v, sizeof v);
+    for (int y = 0; y < h; y++) {
+        u32 *o = (u32 *)(void *)(p + sizeof v + row * (size_t)y);
+        for (int x = 0; x < w; x++) {           /* there it is not premultiplied */
+            u32 c = px[(size_t)(h - 1 - y) * (size_t)w + (size_t)x], a = c >> 24, out = a << 24;
+            for (int s = 0; a && s < 24; s += 8) { u32 q = ((c >> s & 255) * 255 + a / 2) / a; out |= (q > 255 ? 255 : q) << s; }
+            o[x] = out;
+        }
+    }
+    GlobalUnlock(g);
+    bool given = false;
+    if (OpenClipboard(GetActiveWindow())) {
+        EmptyClipboard();
+        given = SetClipboardData(CF_DIBV5, g) != NULL;
+        CloseClipboard();
+    }
+    if (!given) GlobalFree(g);
+}

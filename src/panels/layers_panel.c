@@ -58,6 +58,16 @@ static void row(const Canvas *c, int i, Rect r)
         edit_do((Edit){ .kind = EDIT_LAYER_HIDDEN, .layer = l->id, .a = !l->hidden });
     Rect t = hit, pic = rect_inset(cut_left(&t, dp(ROW + 10)), dp(3));
     thumb_draw(pic, l->id, &l->store->thumb, c->w, c->h, 0);
+    Rect mask = { 0 };
+    if (l->mask) {
+        mask = rect_inset(cut_left(&t, dp(ROW + 2)), dp(3));
+        thumb_draw(mask, l->id | 1u << 31, &l->mask->thumb, c->w, c->h, 0xFF000000);
+        if (l->mask_off) draw_rect(mask, 0, (theme.window & 0xFFFFFF) | 0xB0000000);
+        if (on) {                       /* what the brush paints on */
+            Rect s = l->on_mask ? mask : pic;
+            draw_rect((Rect){ s.x0 + dp(6), r.y1 - dp(2), s.x1 - dp(6), r.y1 }, 0, theme.accent);
+        }
+    }
     cut_left(&t, dp(8));
     cut_right(&t, dp(4));
     if (l->locked) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
@@ -82,7 +92,13 @@ static void row(const Canvas *c, int i, Rect r)
         str_copy(e.text, sizeof e.text, name);
         edit_do(e);
     }
-    if (a.pressed && a.twice) list_rename(&list, l->id, l->name);
+    bool on_mask = l->mask && ui_over(mask);
+    if (l->mask && a.pressed && (on_mask || ui_over(pic))) {
+        if (!on) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
+        if (on_mask && in.shift) edit_do((Edit){ .kind = EDIT_LAYER_MASK_OFF, .layer = l->id, .a = !l->mask_off });
+        else edit_do((Edit){ .kind = EDIT_LAYER_ON_MASK, .layer = l->id, .a = on_mask });
+    }
+    else if (a.pressed && a.twice) list_rename(&list, l->id, l->name);
     else if ((a.pressed || a.menu) && !on) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
     if (a.menu) command_menu("layer", (Rect){ in.x, in.y, in.x, in.y });
 }
@@ -117,10 +133,10 @@ static void paper_row(const Canvas *c, Rect r)
 static void foot(Rect r, const Canvas *c)
 {
     static const struct { const char *icon, *command; } b[] = {
-        { "plus", "layer.add" }, { "copy", "layer.copy" }, { "merge", "layer.merge" }, { "clear", "layer.clear" },
+        { "plus", "layer.add" }, { "copy", "layer.copy" }, { "mask", "mask.show" }, { "merge", "layer.merge" }, { "clear", "layer.clear" },
     };
     for (int i = 0; i < COUNT(b); i++) {
-        if (small_button(ui_id("do", i), cut_left(&r, dp(26)), b[i].icon, tr(b[i].command), i != 2 || c->active > 0)) command_run(b[i].command);
+        if (small_button(ui_id("do", i), cut_left(&r, dp(26)), b[i].icon, tr(i == 2 ? "layer.mask" : b[i].command), i == 2 ? !canvas_layer(c)->mask : i != 3 || c->active > 0)) command_run(b[i].command);
     }
     if (small_button(ui_id("delete", 0), cut_right(&r, dp(26)), "trash", tr("layer.delete"), c->layer.n > 1)) command_run("layer.delete");
 }

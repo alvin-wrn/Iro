@@ -49,7 +49,7 @@ void paint_filter(PaintFilter fn, void *user);
 
 /* The interface marks with `want` what it shows, and then calls this. */
 void paint_show(void);
-/* The part of the active layer with something in it, in pixels; answers on the
+/* The part of the active layer with something in it, or of what is selected of it, in pixels; answers on the
    interface thread. An empty layer gives an empty box. */
 void paint_bounds(void (*fn)(u32 layer, const int box[4]));
 

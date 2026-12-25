@@ -3,7 +3,7 @@
 #ifndef IRO_DOC_EDIT_H
 #define IRO_DOC_EDIT_H
 
-#include "doc/document.h"
+#include "doc/select.h"
 
 typedef enum {
     /* the project */
@@ -20,6 +20,7 @@ typedef enum {
     EDIT_CANVAS_SIZE,       /* a, b: size; c, d: where the old corner goes */
     EDIT_CANVAS_PAPER,      /* a: 0xFFRRGGBB, or 0 */
     EDIT_CANVAS_TURN,       /* a: one of Turn, with everything on it */
+    EDIT_SELECT,            /* select; with a gesture, from what was selected when it began */
     /* the layers of that canvas; `layer` says which, 0 = the active one */
     EDIT_LAYER_ADD,         /* text: name, to which a number is added */
     EDIT_LAYER_DELETE,
@@ -47,6 +48,12 @@ typedef enum {
     EDIT_LAYER_FOLLOW,      /* a: the id of the layer it moves with, or 0 */
     EDIT_LAYER_TWIN,        /* a: the id of the text that says the same, in any canvas, or 0 */
     EDIT_LAYER_UNTOUCH,     /* nothing is painted on its letters any more */
+    /* With a selection, CLEAR, SHIFT, TURN and SCALE only touch that part of a painted layer,
+       and COPY only takes that part */
+    EDIT_LAYER_MASK,        /* a: 0, it goes; 1, what is selected is seen; 2, it is hidden; 3, the other way round */
+    EDIT_LAYER_MASK_BAKE,   /* what it hides is gone, and so is the mask */
+    EDIT_LAYER_MASK_OFF,    /* a: yes or no */
+    EDIT_LAYER_ON_MASK,     /* a: yes or no; choosing, not a change */
     /* the guides of that canvas; a: which one */
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where */
@@ -60,7 +67,8 @@ typedef struct {
     int a, b, c, d;
     double v, m[6];
     char text[96], path[520];
-    Canvas *made;           /* these four are taken */
+    Canvas *made;           /* these five are taken */
+    Selection *select;
     Origin *origin;
     Store *store;
     Effects *fx;
@@ -69,6 +77,8 @@ typedef struct {
 } Edit;
 
 void edit_do(Edit e);       /* returns at once, like all of paint.h */
+
+void edit_select(Selection s, u32 gesture);     /* takes its points */
 
 /* For the paint thread: the project after it, or NULL when nothing changes. */
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused);

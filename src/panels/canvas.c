@@ -1,5 +1,6 @@
 /* The canvas panel: what the mouse does over the picture, and what is drawn on it. */
 #include "app/commands.h"
+#include "canvas/ants.h"
 #include "canvas/assist.h"
 #include "canvas/grid.h"
 #include "canvas/guides.h"
@@ -122,6 +123,7 @@ static void draw(Rect r, void *user)
     draw_rect(r, 0, theme.pasteboard);
     picture_draw(c);
     grid_draw(c);
+    ants_draw(c);
     guides_draw(p, c, taking);
     ToolEvent e = event();
     if (!guiding && (ui_over(r) || drawing)) pointer(tool);

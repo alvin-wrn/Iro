@@ -87,7 +87,9 @@ void history_push_project(Project *before, const Project *now, u32 gesture)
             const Layer *l = &c->layer.v[k];
             if (!holds(now, l->store)) s.bytes += store_bytes(l->store);
             if (l->shown && !holds(now, l->shown)) s.bytes += store_bytes(l->shown);
+            s.bytes += cover_bytes(l->mask);
         }
+        s.bytes += cover_bytes(c->selected);
     }
     push(s);
 }

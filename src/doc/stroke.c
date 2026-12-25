@@ -9,7 +9,7 @@ typedef struct { float x, y, r, alpha; } Dab;
 /* A tile the stroke has touched: how covered it is so far, and what was there.
    The result is always worked out from both, so a stroke never adds to itself
    beyond its opacity. */
-typedef struct { int tx, ty; u16 *cover; Block *before; } Touched;
+typedef struct { int tx, ty; u16 *cover; Block *before; u8 *was, *mask; } Touched;     /* was and mask: when it paints on the mask */
 
 static Brush brush;
 static bool stroking, has_last, keep_alpha;
@@ -17,8 +17,10 @@ static Canvas *canvas;                  /* those of `work` at the beginning of t
 static const Layer *layer;
 static Store *store;
 /* On a text, what is painted goes to its letters. Until the stroke ends it is over a copy of
-   the layer; this is the project without it. */
+   the layer, and so it is with a mask; this is the project without it. */
 static Project *unwritten;
+static Cover *mask;                     /* what is painted on, if it is not the pixels */
+static int grey;                        /* and with what */
 static float last_x, last_y, rest;
 static VEC(Touched) touched;
 static VEC(Dab) dabs;
@@ -30,8 +32,9 @@ static bool can_paint(bool letters)
     const Layer *l = canvas_layer(canvas);
     if (l->follow) { work_refuse("layer.follows"); return false; }
     if (l->locked) { work_refuse("layer.is.locked"); return false; }
-    bool text = l->origin && l->origin->kind == ORIGIN_TEXT;
-    if (l->origin && !text) { work_refuse("layer.is.image"); return false; }
+    bool on_mask = letters && l->mask && l->on_mask, text = !on_mask && l->origin && l->origin->kind == ORIGIN_TEXT;
+    mask = NULL;
+    if (l->origin && !text && !on_mask) { work_refuse("layer.is.image"); return false; }
     if (text && !(letters && retouch_can(work, l->origin))) { work_refuse(letters ? "layer.text.lost" : "layer.is.text"); return false; }
     if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
     if (text) {
@@ -45,6 +48,18 @@ static bool can_paint(bool letters)
         own->store = s;
         own->shown = seen;
         l = own;
+    }
+    if (on_mask) {
+        unwritten = work;
+        work = project_copy(unwritten);
+        canvas = project_edit(work, work->active);
+        Layer *own = canvas_layer(canvas);
+        mask = cover_copy(own->mask);
+        cover_free(own->mask);
+        own->mask = mask;
+        l = own;
+        u32 c = brush.color;
+        grey = brush.erase ? 0 : (int)((c >> 16 & 255) * 299 + (c >> 8 & 255) * 587 + (c & 255) * 114 + 500) / 1000;
     }
     layer = l;
     store = l->store;
@@ -102,26 +117,38 @@ static void work_tile(int i, void *ctx)
     box[2] = imin(box[2], canvas->w - t->tx * TILE);
     box[3] = imin(box[3], canvas->h - t->ty * TILE);
     if (box[0] >= box[2] || box[1] >= box[3]) return;
-    u32 opacity = (u32)(brush.opacity * 65535 + .5f), *px = store_get(store, t->tx, t->ty)->px;
+    const u8 *only = canvas->selected ? cover_tile(canvas->selected, t->tx, t->ty) : NULL;
+    u32 opacity = (u32)(brush.opacity * 65535 + .5f), *px = mask ? NULL : store_get(store, t->tx, t->ty)->px;
     for (int y = box[1]; y < box[3]; y++) {
         const u16 *c = t->cover + y * TILE;
         for (int x = box[0]; x < box[2]; x++) {
             if (!c[x]) continue;
-            u32 base = t->before ? t->before->px[y * TILE + x] : 0, k = (u32)((u64)c[x] * opacity / 65535);
+            u32 k = (u32)((u64)c[x] * opacity / 65535);
+            if (only) k = k * only[y * TILE + x] / 255;
+            if (mask) { t->mask[y * TILE + x] = (u8)((t->was[y * TILE + x] * (65535 - k) + (u32)grey * k + 32767) / 65535); continue; }
+            u32 base = t->before ? t->before->px[y * TILE + x] : 0;
             if (!keep_alpha) px[y * TILE + x] = mix_pixel(base, brush.color, k, brush.erase);
             else if (!brush.erase) px[y * TILE + x] = mix_inside(base, brush.color, k);
         }
     }
-    if (!layer->shown) view_box(canvas, t->tx, t->ty, box);
+    if (mask || !layer->shown) view_box(canvas, t->tx, t->ty, box);
 }
 
 static void touch(int tx, int ty)
 {
     for (int i = 0; i < touched.n; i++) if (touched.v[i].tx == tx && touched.v[i].ty == ty) return;
+    if (canvas->selected && cover_none(canvas->selected, tx, ty)) return;
+    if (mask) {
+        Touched t = { .tx = tx, .ty = ty, .cover = calloc(TILE * TILE, sizeof(u16)), .was = malloc(TILE * TILE) };
+        if (!t.was || !t.cover) { free(t.was); free(t.cover); return; }
+        memcpy(t.was, cover_tile(mask, tx, ty), TILE * TILE);
+        vec_push(&touched, t);
+        return;
+    }
     Block **at = &store->at[store_index(store, tx, ty)];
     if (!*at && (brush.erase || keep_alpha)) return;        /* nothing there, and nothing will be */
     Block *own = *at ? block_copy(*at) : block_new();
-    Touched t = { tx, ty, calloc(TILE * TILE, sizeof(u16)), *at };
+    Touched t = { .tx = tx, .ty = ty, .cover = calloc(TILE * TILE, sizeof(u16)), .before = *at };
     if (!own || !t.cover) { block_free(own); free(t.cover); return; }   /* without a copy there is no undo: leave it alone */
     *at = own;
     vec_push(&touched, t);
@@ -140,9 +167,18 @@ void stroke_flush(void)
         int y0 = imax(0, (int)floorf((d->y - r) / TILE)), y1 = imin(canvas->th - 1, (int)floorf((d->y + r) / TILE));
         for (int y = y0; y <= y1; y++) for (int x = x0; x <= x1; x++) touch(x, y);
     }
+    /* somebody may have taken a copy since the last time */
+    for (int i = 0; mask && i < touched.n; i++) {
+        Touched *t = &touched.v[i];
+        if ((t->mask = cover_own(mask, (t->ty - mask->y0) * mask->w + t->tx - mask->x0)) != NULL) continue;
+        free(t->was);
+        free(t->cover);
+        vec_remove(&touched, i);
+        i--;
+    }
     jobs_for(touched.n, work_tile, NULL);
     dabs.n = 0;
-    if (layer->shown) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, seen); }
+    if (layer->shown && !mask) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, seen); }
     view_refresh(false);
     work_notify(false);
 }
@@ -178,12 +214,43 @@ void stroke_begin(const Brush *b)
     stroking = can_paint(true);
 }
 
+/* The project with the stroke becomes the one there is, or it is as if it had not been. */
+static void settle(bool any)
+{
+    if (any) {
+        history_push_project(unwritten, work, 0);
+        work_changed();
+    } else {
+        view_mark_changes(work, unwritten);
+        project_free(work);
+        work = unwritten;
+    }
+    unwritten = NULL;
+    mask = NULL;
+    stroking = false;
+    work_notify(true);
+}
+
+static void write_mask(void)
+{
+    bool any = touched.n > 0;
+    for (int i = 0; i < touched.n; i++) { free(touched.v[i].was); free(touched.v[i].cover); }
+    touched.n = 0;
+    if (any) {
+        InterlockedIncrement(&canvas->surface->thumb.rev);
+        InterlockedIncrement(&mask->thumb.rev);
+    }
+    settle(any);
+}
+
 /* The letters take what was painted on them, or nothing happened. */
 static void write_down(void)
 {
     VEC(Inked) v = { 0 };
     for (int i = 0; i < touched.n; i++) {
         const Touched *t = &touched.v[i];
+        const u8 *only = canvas->selected ? cover_tile(canvas->selected, t->tx, t->ty) : NULL;
+        for (int k = 0; only && k < TILE * TILE; k++) t->cover[k] = (u16)(t->cover[k] * only[k] / 255);
         vec_push(&v, ((Inked){ t->tx, t->ty, t->cover, keep_alpha && t->before ? t->before->px : NULL }));
     }
     Layer *own = canvas_layer(canvas);
@@ -194,23 +261,15 @@ static void write_down(void)
     if (o) {
         origin_free(own->origin);
         own->origin = o;
-        history_push_project(unwritten, work, 0);
-        work_changed();
-    } else {
-        view_mark_changes(work, unwritten);
-        project_free(work);
-        work = unwritten;
     }
-    unwritten = NULL;
-    stroking = false;
-    work_notify(true);
+    settle(o != NULL);
 }
 
 void stroke_end(void)
 {
     if (!stroking) return;
     stroke_flush();
-    if (unwritten) { write_down(); return; }
+    if (unwritten) { if (mask) write_mask(); else write_down(); return; }
     SavedVec v = { 0 };
     for (int i = 0; i < touched.n; i++) {
         vec_push(&v, ((Saved){ touched.v[i].tx, touched.v[i].ty, touched.v[i].before }));
@@ -239,7 +298,11 @@ static void filter_tile(int i, void *ctx)
     Block **at = &store->at[store_index(store, tx, ty)], *b = *at ? block_copy(*at) : block_new();
     f->saved[i].tx = -1;
     if (!b) return;
+    const Cover *sel = canvas->selected;
+    if (sel && cover_none(sel, tx, ty)) { block_free(b); return; }
     f->fn(b->px, TILE, x, y, imin(TILE, canvas->w - x), imin(TILE, canvas->h - y), f->user);
+    const u8 *only = sel ? cover_tile(sel, tx, ty) : NULL;
+    for (int k = 0; only && k < TILE * TILE; k++) if (only[k] < 255) b->px[k] = mix_pixel(*at ? (*at)->px[k] : 0, b->px[k], only[k] * 257u, false);
     bool any = *at != NULL;
     for (int k = 0; k < TILE * TILE && !any; k++) any = b->px[k] != 0;
     if (!any) { block_free(b); return; }                /* it left nothing where there was nothing */

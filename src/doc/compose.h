@@ -12,6 +12,7 @@ void compose_box(const Canvas *c, int tx, int ty, const int box[4], u32 *out, bo
 /* Miniatures; out holds THUMB * THUMB, in rows as wide as thumb_size says. */
 void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print);
 void compose_layer_thumb(const Canvas *c, const Store *s, u32 *out);
+void compose_mask_thumb(const Canvas *c, const Cover *m, u32 *out);
 
 /* The whole canvas in w by h; out holds as many. */
 void compose_preview(const Canvas *c, int w, int h, u32 *out, ColorMode mode, Print print);

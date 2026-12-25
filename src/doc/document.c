@@ -29,7 +29,7 @@ void thumb_size(int w, int h, int *tw, int *th)
 }
 
 /* Counting goes on from one to the next, so that two never look like the same. */
-static void thumb_init(Thumb *t)
+void thumb_init(Thumb *t)
 {
     static volatile LONG next = 1;
     InitializeSRWLock(&t->lock);
@@ -208,6 +208,7 @@ void layer_hold(const Layer *l)
     if (l->shown) store_ref(l->shown);
     origin_ref(l->origin);
     effects_ref(l->fx);
+    cover_ref(l->mask);
 }
 
 void layer_leave(Layer *l)
@@ -216,6 +217,7 @@ void layer_leave(Layer *l)
     store_free(l->shown);
     origin_free(l->origin);
     effects_free(l->fx);
+    cover_free(l->mask);
 }
 
 bool canvas_follows(const Canvas *c, u32 layer, u32 other)
@@ -236,6 +238,7 @@ void canvas_free(Canvas *c)
     for (int i = 0; i < c->layer.n; i++) layer_leave(&c->layer.v[i]);
     vec_free(&c->layer);
     vec_free(&c->guide);
+    cover_free(c->selected);
     surface_free(c->surface);
     mem_free(c);
 }
@@ -251,6 +254,7 @@ Canvas *canvas_copy(const Canvas *c)
     for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); layer_hold(&c->layer.v[i]); }
     for (int i = 0; i < c->guide.n; i++) vec_push(&n->guide, c->guide.v[i]);
     surface_ref(n->surface);
+    cover_ref(n->selected);
     return n;
 }
 
@@ -371,6 +375,7 @@ Project *project_freeze(const Project *p)
             Store *own = store_copy(c->layer.v[k].store);
             store_free(c->layer.v[k].store);
             c->layer.v[k].store = own;
+            if (c->layer.v[k].mask) { Cover *m = cover_copy(c->layer.v[k].mask); cover_free(c->layer.v[k].mask); c->layer.v[k].mask = m; }
             if (!c->layer.v[k].shown) continue;
             own = store_copy(c->layer.v[k].shown);
             store_free(c->layer.v[k].shown);

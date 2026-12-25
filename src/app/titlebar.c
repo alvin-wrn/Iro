@@ -12,8 +12,8 @@ static char is_setup;            /* its address marks the title bar of the first
 
 static void view(Rect r, void *user)
 {
-    static const char *const menus[] = { "file", "edit", "image", "layer", "view", "window" };
-    static const char *const names[] = { "menu.file", "menu.edit", "menu.image", "menu.layer", "menu.view", "menu.window" };
+    static const char *const menus[] = { "file", "edit", "image", "layer", "select", "view", "window" };
+    static const char *const names[] = { "menu.file", "menu.edit", "menu.image", "menu.layer", "menu.select", "menu.view", "menu.window" };
     bool setup = user != NULL, active = window_is_active();
     draw_rect(r, 0, theme.window);
     Rect all = r, b;

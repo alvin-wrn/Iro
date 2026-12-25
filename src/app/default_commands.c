@@ -37,6 +37,8 @@ ACT(save_as, files_save(true))
 ACT(export_, export_dialog())
 ACT(place, bring_place())
 ACT(paste, bring_paste())
+ACT(copy, bring_copy())
+ACT(cut, bring_copy(); edit(EDIT_LAYER_CLEAR, ""))
 ACT(raster, edit(EDIT_LAYER_RASTER, ""))
 ACT(settings_of, project_dialog_edit())
 ACT(close_project, files_close())
@@ -63,6 +65,12 @@ ACT(layer_untouch, edit(EDIT_LAYER_UNTOUCH, ""))
 ACT(layer_show, turn(EDIT_LAYER_HIDDEN, layer()->hidden))
 ACT(layer_lock, turn(EDIT_LAYER_LOCKED, layer()->locked))
 ACT(layer_alpha, turn(EDIT_LAYER_KEEP_ALPHA, layer()->keep_alpha))
+
+static void select_kind(void *k) { edit_select((Selection){ .kind = (SelectKind)(intptr_t)k }, 0); }
+static void mask(void *a) { edit_do((Edit){ .kind = EDIT_LAYER_MASK, .a = (int)(intptr_t)a }); }
+ACT(mask_bake, edit(EDIT_LAYER_MASK_BAKE, ""))
+ACT(mask_off, turn(EDIT_LAYER_MASK_OFF, layer()->mask_off))
+ACT(mask_on, turn(EDIT_LAYER_ON_MASK, layer()->on_mask))
 
 static void turn_layer(void *t) { edit_do((Edit){ .kind = EDIT_LAYER_TURN, .a = (int)(intptr_t)t }); }
 static void turn_canvas(void *t) { edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = (int)(intptr_t)t }); }
@@ -94,6 +102,11 @@ ASK(can_paste, project_canvas() && bring_can_paste())
 ASK(has_origin, layer() && layer()->origin)
 ASK(has_effects, layer() && layer()->fx)
 ASK(has_touches, layer() && layer()->origin && layer()->origin->touches)
+ASK(has_mask, layer() && layer()->mask)
+ASK(no_mask, layer() && !layer()->mask)
+ASK(is_mask_off, layer() && layer()->mask_off)
+ASK(is_on_mask, layer() && layer()->on_mask)
+ASK(selected, project_canvas() && project_canvas()->selected)
 ASK(can_undo, paint_can_undo())
 ASK(can_redo, paint_can_redo())
 ASK(several, project_current() && project_current()->canvas.n > 1)
@@ -131,6 +144,8 @@ void commands_register(void)
 
         { .id = "edit.undo", .label = "edit.undo", .icon = "undo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .run = undo, .enabled = can_undo },
         { .id = "edit.redo", .label = "edit.redo", .icon = "redo", .menu = "edit canvas", .group = 0, .key = 'Z', .ctrl = true, .shift = true, .run = redo, .enabled = can_redo },
+        { .id = "edit.cut", .label = "edit.cut", .icon = "cut", .menu = "edit canvas", .group = 1, .key = 'X', .ctrl = true, .run = cut, .enabled = has },
+        { .id = "edit.copy", .label = "edit.copy", .icon = "copy", .menu = "edit canvas", .group = 1, .key = 'C', .ctrl = true, .run = copy, .enabled = has },
         { .id = "edit.paste", .label = "edit.paste", .icon = "paste", .menu = "edit canvas", .group = 1, .key = 'V', .ctrl = true, .run = paste, .enabled = can_paste },
         { .id = "edit.transform", .label = "transform", .icon = "transform", .menu = "edit layer canvas", .group = 1, .sub = "transform", .enabled = has },
         { .id = "edit.swap", .label = "color.swap", .icon = "swap", .menu = "edit color", .group = 2, .key = 'X', .run = swap },
@@ -154,6 +169,20 @@ void commands_register(void)
         { .id = "layer.untouch", .label = "layer.untouch", .icon = "text", .menu = "layer", .group = 2, .run = layer_untouch, .enabled = has_touches },
         { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .key = VK_DELETE, .run = layer_clear, .enabled = has },
         { .id = "layer.delete", .label = "layer.delete", .icon = "trash", .menu = "layer", .group = 3, .run = layer_delete, .enabled = many },
+
+        { .id = "layer.mask", .label = "layer.mask", .icon = "mask", .menu = "layer", .group = 1, .sub = "mask", .enabled = has },
+        { .id = "mask.show", .label = "mask.show", .icon = "mask", .menu = "mask", .group = 0, .run = mask, .enabled = no_mask, .user = (void *)1 },
+        { .id = "mask.hide", .label = "mask.hide", .icon = "mask", .menu = "mask", .group = 0, .run = mask, .enabled = no_mask, .user = (void *)2 },
+        { .id = "mask.paint", .label = "mask.paint", .icon = "brush", .menu = "mask", .group = 1, .run = mask_on, .enabled = has_mask, .checked = is_on_mask },
+        { .id = "mask.off", .label = "mask.off", .icon = "eye-off", .menu = "mask", .group = 1, .run = mask_off, .enabled = has_mask, .checked = is_mask_off },
+        { .id = "mask.invert", .label = "mask.invert", .icon = "swap", .menu = "mask", .group = 1, .run = mask, .enabled = has_mask, .user = (void *)3 },
+        { .id = "mask.bake", .label = "mask.bake", .icon = "pixel", .menu = "mask", .group = 2, .run = mask_bake, .enabled = has_mask },
+        { .id = "mask.delete", .label = "mask.delete", .icon = "trash", .menu = "mask", .group = 2, .run = mask, .enabled = has_mask },
+
+        { .id = "select.all", .label = "select.all", .icon = "select-rect", .menu = "select", .group = 0, .key = 'A', .ctrl = true, .run = select_kind, .enabled = has, .user = (void *)SELECT_ALL },
+        { .id = "select.none", .label = "select.none", .icon = "clear", .menu = "select canvas", .group = 0, .key = 'D', .ctrl = true, .run = select_kind, .enabled = selected, .user = (void *)SELECT_NONE },
+        { .id = "select.invert", .label = "select.invert", .icon = "swap", .menu = "select canvas", .group = 0, .key = 'I', .ctrl = true, .shift = true, .run = select_kind, .enabled = selected, .user = (void *)SELECT_INVERT },
+        { .id = "select.layer", .label = "select.layer", .icon = "layers", .menu = "select layer", .group = 1, .run = select_kind, .enabled = has, .user = (void *)SELECT_LAYER },
 
         { .id = "view.in", .label = "view.in", .icon = "zoom-in", .menu = "view", .group = 0, .key = VK_OEM_PLUS, .ctrl = true, .run = zoom_in, .enabled = has },
         { .id = "view.out", .label = "view.out", .icon = "zoom-out", .menu = "view", .group = 0, .key = VK_OEM_MINUS, .ctrl = true, .run = zoom_out, .enabled = has },

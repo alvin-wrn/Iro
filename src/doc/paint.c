@@ -2,6 +2,7 @@
 #include "doc/dress.h"
 #include "doc/edit.h"
 #include "doc/paint_internal.h"
+#include "doc/part.h"
 #include "jobs/jobs.h"
 
 typedef enum { OP_OPEN, OP_BEGIN, OP_TO, OP_DAB, OP_END, OP_UNDO, OP_REDO, OP_FILTER, OP_EDIT, OP_SHOW, OP_BOUNDS, OP_FREEZE } Kind;
@@ -92,7 +93,8 @@ static void run_edit(const Edit *e)
             if (undoable && !base) history_push_project(work, n, e->gesture);
             else project_free(work);
             work = n;
-            if (undoable) work_changed();
+            if (e->kind == EDIT_SELECT) counts();       /* it is not saved */
+            else if (undoable) work_changed();
             work_notify(true);
         }
     }
@@ -148,10 +150,13 @@ static void find_bounds(void (*fn)(u32, const int *))
 {
     if (!work) return;
     Bounds *b = mem_alloc(sizeof *b);
-    const Layer *l = canvas_layer(work->canvas.v[work->active]);
+    const Canvas *c = work->canvas.v[work->active];
+    const Layer *l = canvas_layer(c);
+    Store *part = c->selected && !l->origin ? part_take(l->store, c->selected, false) : NULL;
     b->fn = fn;
     b->layer = l->id;
-    if (!store_bounds(l->store, b->box)) memset(b->box, 0, sizeof b->box);
+    if (!store_bounds(part ? part : l->store, b->box)) memset(b->box, 0, sizeof b->box);
+    store_free(part);
     jobs_to_ui(say_bounds, b);
 }
 

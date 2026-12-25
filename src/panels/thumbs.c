@@ -51,6 +51,9 @@ void thumbs_rest(bool layers)
     for (int i = 0; p && i < p->canvas.n; i++) {
         const Canvas *c = p->canvas.v[i];
         if (!layers) InterlockedExchange(&c->surface->thumb.want, 0);
-        else for (int k = 0; k < c->layer.n; k++) InterlockedExchange(&c->layer.v[k].store->thumb.want, 0);
+        else for (int k = 0; k < c->layer.n; k++) {
+            InterlockedExchange(&c->layer.v[k].store->thumb.want, 0);
+            if (c->layer.v[k].mask) InterlockedExchange(&c->layer.v[k].mask->thumb.want, 0);
+        }
     }
 }

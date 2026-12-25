@@ -17,6 +17,8 @@ Iro is young, and still being built from the ground up.
 - **Text** written straight on the canvas, that can always be written again: any font of the computer, or a file of yours in TTF, OTF, WOFF or WOFF2, with kerning, leading, tracking, alignment and boxes.
 - **Effects that can always be changed**: blur, shadow, outline, a glow that can go from one side to the other in strength and in colour, and colour adjustments. They are of the layer, not of its pixels: a blurred text is still a text you can write in.
 - **Painting on a text** without losing the text: what you paint or erase belongs to each letter, goes with it when you write around it, scales with it, and goes away with it.
+- **Selections**: rectangle, ellipse, lasso and magic wand, that add, subtract and intersect, with a soft edge, and that grow or shrink. What is selected is what you paint, move, turn, copy or delete.
+- **Layer masks** you paint on like a layer, on pictures and texts too.
 - **White balance** by pointing at something that has to be white, or by itself.
 - **Linked layers**: one that always moves with another and does not react to the mouse, or texts that say the same, each in its place and with its style.
 - **Transform** a layer or a canvas: flip, turn by any angle and scale.
@@ -32,7 +34,7 @@ Iro is young, and still being built from the ground up.
 - **Draws with what suits best**: dedicated graphics card, integrated graphics card or processor. In automatic mode it looks at the hardware and at the power supply; you can choose by hand at any time, without restarting.
 - **Add-ons**: languages, themes and extensions, installed from inside the program.
 
-What it does not do yet: selections, masks, pen pressure.
+What it does not do yet: pen pressure, straight lasso, gradients, levels and curves.
 
 Of the formats it opens: animations (GIF, WebP, JPEG XL) show their first frame; JPEG of 12 bits, without loss or with arithmetic coding, TIFF with fax compression, and JPEG XL with splines are not read, and the grain that a JPEG XL may ask for is not added. AVIF and HEIC are not there yet. Text has no ligatures, no scripts that join their letters or go from right to left, and variable fonts are used as they come by default.
 

@@ -2,6 +2,7 @@
 #include "core/str.h"
 #include "doc/blend.h"
 #include "doc/dress.h"
+#include "doc/part.h"
 #include "doc/transform.h"
 #include "doc/white.h"
 #include "fx/fx.h"
@@ -40,10 +41,16 @@ static void join_block(int i, void *ctx)
         const Layer *l = &j->c->layer.v[k];
         Block *s = store_get(layer_seen(l), tx, ty);
         bool plain = j->lower && k == j->from;          /* keeps its opacity and its mode as they are */
-        if (!s || (!plain && (l->hidden || !l->opacity))) continue;
-        if (plain) { b = block_copy(s); continue; }
+        const Cover *m = layer_mask(l);
+        if (!s || (!plain && (l->hidden || !l->opacity)) || (m && cover_none(m, tx, ty))) continue;
+        if (plain) { if ((b = block_copy(s)) != NULL && m) cover_row(b->px, b->px, cover_tile(m, tx, ty), TILE * TILE); continue; }
         if (!b && !(b = block_new())) return;
-        blend_row(b->px, s->px, TILE * TILE, l->blend, (u32)(l->opacity * 255 + 50) / 100);
+        u32 room[TILE];
+        for (int y = 0; y < TILE; y++) {
+            const u32 *px = s->px + y * TILE;
+            if (m) { cover_row(room, px, cover_tile(m, tx, ty) + y * TILE, TILE); px = room; }
+            blend_row(b->px + y * TILE, px, TILE, l->blend, (u32)(l->opacity * 255 + 50) / 100);
+        }
     }
     j->out->at[i] = b;
 }
@@ -66,6 +73,7 @@ static Store *join(Canvas *c, int from, int to, bool lower)
 static void put_shown(Layer *l, Store *s) { store_free(l->shown); l->shown = s; }
 static void put_store(Layer *l, Store *s) { store_free(l->store); l->store = s; put_shown(l, NULL); }      /* it will be dressed again */
 static void put_effects(Layer *l, Effects *e) { effects_free(l->fx); l->fx = e; put_shown(l, NULL); }
+static void put_mask(Layer *l, Cover *m) { cover_free(l->mask); l->mask = m; if (!m) l->mask_off = l->on_mask = false; }
 static void put_origin(Layer *l, Origin *o) { origin_free(l->origin); l->origin = o; }
 
 /* What moved the layer moves also what it comes from. */
@@ -86,9 +94,20 @@ static void shift(const Canvas *c, Layer *l, const Layer *from, int dx, int dy)
     bool all = s && effects_same(l->fx, from->fx) && store_bounds(from->store, box)
         && box[0] - reach >= s->x0 * TILE && box[1] - reach >= s->y0 * TILE && box[2] + reach <= (s->x0 + s->w) * TILE && box[3] + reach <= (s->y0 + s->h) * TILE;
     Store *shown = all ? store_shift(s, dx, dy, c->tw, c->th) : NULL;
+    if (from->mask) put_mask(l, cover_move(from->mask, (const double[6]){ 1, 0, dx, 0, 1, dy }, false, c->tw, c->th));
     put_store(l, store_shift(from->store, dx, dy, c->tw, c->th));
     put_shown(l, shown);
     carry(l, from->origin, &(Affine){ { 1, 0, dx, 0, 1, dy } });
+}
+
+/* What is selected of it goes where that says. */
+static void select_again(Canvas *c, const Cover *from, const double m[6])
+{
+    Cover *n = NULL, *moved = cover_move(from, m, m[0] != 1 || m[4] != 1, c->tw, c->th);
+    if (moved) n = select_make(c, moved, &(Selection){ .kind = SELECT_SHIFT });       /* cuts it at the edges of the canvas */
+    cover_free(moved);
+    cover_free(c->selected);
+    c->selected = n;
 }
 
 static void resize(Canvas *c, int w, int h, int dx, int dy)
@@ -98,6 +117,7 @@ static void resize(Canvas *c, int w, int h, int dx, int dy)
     c->tw = (c->w + TILE - 1) / TILE;
     c->th = (c->h + TILE - 1) / TILE;
     for (int i = 0; i < c->layer.n; i++) shift(c, &c->layer.v[i], &c->layer.v[i], dx, dy);
+    select_again(c, c->selected, (const double[6]){ 1, 0, dx, 0, 1, dy });
     for (int i = 0; i < c->guide.n; i++) {
         Guide *g = &c->guide.v[i];
         g->at += g->vertical ? dx : dy;
@@ -123,9 +143,11 @@ static void turn_canvas(Canvas *c, Turn t, double aspect)
         c->th = (c->h + TILE - 1) / TILE;
     }
     for (int i = 0; i < c->layer.n; i++) {
+        if (c->layer.v[i].mask) put_mask(&c->layer.v[i], cover_move(c->layer.v[i].mask, a.m, false, c->tw, c->th));
         put_store(&c->layer.v[i], store_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
         carry(&c->layer.v[i], c->layer.v[i].origin, &a);
     }
+    select_again(c, c->selected, a.m);
     for (int i = 0; i < c->guide.n; i++) guide_turn(&c->guide.v[i], a.m, aspect);
     surface_free(c->surface);
     c->surface = surface_new(c->tw * c->th);
@@ -202,6 +224,19 @@ static bool on_canvas(Project *p, int i, const Edit *e)
     }
     if (old->w == e->a && old->h == e->b && !e->c && !e->d) return false;
     resize(project_edit(p, i), e->a, e->b, e->c, e->d);
+    return true;
+}
+
+static bool on_selection(Project *p, int i, const Edit *e, const Project *base)
+{
+    const Canvas *c = p->canvas.v[i];
+    int b = base ? project_find(base, c->id) : -1;
+    if (!e->select) return false;
+    Cover *n = select_make(c, b >= 0 ? base->canvas.v[b]->selected : c->selected, e->select);
+    if (!n && !c->selected) return false;
+    Canvas *own = project_edit(p, i);
+    cover_free(own->selected);
+    own->selected = n;
     return true;
 }
 
@@ -326,6 +361,21 @@ static bool on_origin(Project *p, int i, const Edit *e, const char **refused)
     return true;
 }
 
+/* Only what is selected of it goes there, and the selection with it. */
+static void transform_part(Canvas *c, Layer *l, const Canvas *was, const Layer *from, const Edit *e, const Affine *a)
+{
+    if (e->kind == EDIT_LAYER_SHIFT && !e->a && !e->b) put_store(l, store_copy(from->store));
+    else {
+        Store *part = part_take(from->store, was->selected, false), *rest = part_take(from->store, was->selected, true);
+        Store *moved = e->kind == EDIT_LAYER_SHIFT ? store_shift(part, e->a, e->b, c->tw, c->th) : store_affine(part, a, e->kind == EDIT_LAYER_SCALE && e->b, c->tw, c->th);
+        put_store(l, part_join(rest, moved, c->tw, c->th));
+        store_free(part);
+        store_free(rest);
+        store_free(moved);
+    }
+    select_again(c, was->selected, a->m);
+}
+
 /* Shift, turn or scale one layer: from how it is, or how it was in `base`. */
 static void transform(Project *p, Canvas *c, Layer *l, const Project *base, const Edit *e, const Affine *a)
 {
@@ -333,10 +383,12 @@ static void transform(Project *p, Canvas *c, Layer *l, const Project *base, cons
     const Layer *from = bl >= 0 ? &base->canvas.v[b]->layer.v[bl] : l;
     if (e->kind == EDIT_LAYER_SHIFT) { shift(c, l, from, e->a, e->b); return; }
     if (e->kind == EDIT_LAYER_TURN) {
+        if (l->mask) put_mask(l, cover_move(l->mask, a->m, false, c->tw, c->th));
         put_store(l, store_affine(l->store, a, false, c->tw, c->th));
         carry(l, l->origin, a);
         return;
     }
+    if (from->mask) put_mask(l, cover_move(from->mask, a->m, e->b != 0, c->tw, c->th));
     const Store *store = from->store;
     bool had = from->origin != NULL;
     carry(l, from->origin, a);
@@ -352,7 +404,8 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     if (k < 0) return false;
     const Layer *was = &old->layer.v[k];
     bool touches = e->kind == EDIT_LAYER_DELETE || e->kind == EDIT_LAYER_CLEAR || e->kind == EDIT_LAYER_SHIFT || e->kind == EDIT_LAYER_MERGE
-                || e->kind == EDIT_LAYER_TURN || e->kind == EDIT_LAYER_SCALE || e->kind == EDIT_LAYER_RASTER;
+                || e->kind == EDIT_LAYER_TURN || e->kind == EDIT_LAYER_SCALE || e->kind == EDIT_LAYER_RASTER || e->kind == EDIT_LAYER_MASK || e->kind == EDIT_LAYER_MASK_BAKE;
+    bool part = old->selected && !was->origin;
     int box[4];
     if (was->follow && (e->kind == EDIT_LAYER_SHIFT || e->kind == EDIT_LAYER_TURN || e->kind == EDIT_LAYER_SCALE)) { *refused = "layer.follows"; return false; }
     if (touches && (was->locked || (e->kind == EDIT_LAYER_MERGE && k > 0 && old->layer.v[k - 1].locked))) { *refused = "layer.is.locked"; return false; }
@@ -370,7 +423,14 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_KEEP_ALPHA: if (was->keep_alpha == !!e->a) return false; break;
     case EDIT_LAYER_RASTER: if (!was->origin) return false; break;
     case EDIT_LAYER_UNTOUCH: if (!was->origin || !was->origin->touches) return false; break;
-    case EDIT_LAYER_CLEAR: if (!store_bytes(was->store)) return false; break;
+    case EDIT_LAYER_CLEAR:
+        if (!store_bytes(was->store)) return false;
+        if (old->selected && was->origin) { *refused = was->origin->kind == ORIGIN_TEXT ? "layer.is.text" : "layer.is.image"; return false; }
+        break;
+    case EDIT_LAYER_MASK: if (e->a < 0 || e->a > 3 || (!was->mask && (!e->a || e->a == 3))) return false; break;
+    case EDIT_LAYER_MASK_BAKE: if (!was->mask) return false; break;
+    case EDIT_LAYER_MASK_OFF: if (!was->mask || was->mask_off == !!e->a) return false; break;
+    case EDIT_LAYER_ON_MASK: if (!was->mask || was->on_mask == !!e->a) return false; break;
     case EDIT_LAYER_SHIFT: if (!base && !e->a && !e->b) return false; break;
     case EDIT_LAYER_TURN: if (e->a < 0 || e->a >= TURN_COUNT || !store_bounds(was->store, box)) return false; break;
     case EDIT_LAYER_EFFECTS: if (effects_same(was->fx, e->fx)) return false; break;
@@ -397,7 +457,10 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         n.id = doc_new_id();
         layer_hold(&n);
         put_store(&n, store_copy(l->store));
-        if (l->shown) put_shown(&n, store_copy(l->shown));
+        if (part) {
+            put_store(&n, part_take(l->store, c->selected, false));
+            put_mask(&n, NULL);
+        } else if (l->shown) put_shown(&n, store_copy(l->shown));
         n.locked = false;
         add_name(n.name, sizeof n.name, l->name, e->text);
         vec_insert(&c->layer, k + 1, n);
@@ -425,6 +488,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         put_store(&c->layer.v[k - 1], join(c, k - 1, k, true));
         put_origin(&c->layer.v[k - 1], NULL);
         put_effects(&c->layer.v[k - 1], NULL);
+        put_mask(&c->layer.v[k - 1], NULL);
         for (int q = 0; q < c->layer.n; q++) if (q != k - 1 && c->layer.v[q].follow == c->layer.v[k].id) c->layer.v[q].follow = c->layer.v[k - 1].id;
         canvas_remove_layer(c, k);
         c->active = k - 1;
@@ -437,7 +501,25 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         c->active = 0;
         break;
     }
-    case EDIT_LAYER_CLEAR: put_store(l, store_new(0, 0, c->tw, c->th)); put_origin(l, NULL); break;
+    case EDIT_LAYER_CLEAR:
+        put_store(l, c->selected ? part_take(l->store, c->selected, true) : store_new(0, 0, c->tw, c->th));
+        put_origin(l, NULL);
+        break;
+    case EDIT_LAYER_MASK: {
+        Cover *m = NULL;
+        if (e->a == 3) m = cover_not(l->mask);
+        else if (e->a) {
+            m = c->selected ? cover_ref(c->selected) : cover_new(0, 0, c->tw, c->th, true);
+            if (e->a == 2) { Cover *no = cover_not(m); cover_free(m); m = no; }
+        }
+        put_mask(l, m);
+        l->on_mask = m != NULL;
+        l->mask_off = false;
+        break;
+    }
+    case EDIT_LAYER_MASK_BAKE: put_store(l, part_take(l->store, l->mask, false)); put_mask(l, NULL); put_origin(l, NULL); break;
+    case EDIT_LAYER_MASK_OFF: l->mask_off = e->a != 0; break;
+    case EDIT_LAYER_ON_MASK: l->on_mask = e->a != 0; break;
     case EDIT_LAYER_RASTER: put_origin(l, NULL); break;
     case EDIT_LAYER_UNTOUCH: {
         Origin like = *l->origin;
@@ -459,12 +541,20 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_FOLLOW: l->follow = (u32)e->a; break;
     case EDIT_LAYER_TURN: case EDIT_LAYER_SHIFT: case EDIT_LAYER_SCALE: {
         Affine a = { { 1, 0, 0, 0, 1, 0 } };
-        if (e->kind == EDIT_LAYER_TURN) a = affine_turn((Turn)e->a, box);
-        if (e->kind == EDIT_LAYER_SCALE) {
-            int b = base ? project_find(base, c->id) : -1, bl = b < 0 ? -1 : canvas_find_layer(base->canvas.v[b], l->id);
-            if (!store_bounds(bl >= 0 ? base->canvas.v[b]->layer.v[bl].store : l->store, box)) break;
-            a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
+        int bi = base ? project_find(base, c->id) : -1, bk = bi < 0 ? -1 : canvas_find_layer(base->canvas.v[bi], l->id);
+        const Canvas *from = bk >= 0 ? base->canvas.v[bi] : c;
+        const Layer *whole = bk >= 0 ? &from->layer.v[bk] : l;
+        part = from->selected && !whole->origin;
+        if (e->kind != EDIT_LAYER_SHIFT) {
+            Store *only = part ? part_take(whole->store, from->selected, false) : NULL;
+            bool any = store_bounds(only ? only : whole->store, box);
+            store_free(only);
+            if (!any) break;
         }
+        if (e->kind == EDIT_LAYER_SHIFT) { a.m[2] = e->a; a.m[5] = e->b; }
+        if (e->kind == EDIT_LAYER_TURN) a = affine_turn((Turn)e->a, box);
+        if (e->kind == EDIT_LAYER_SCALE) a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
+        if (part) { transform_part(c, l, from, whole, e, &a); break; }
         for (int q = 0; q < c->layer.n; q++) if (q == k || canvas_follows(c, c->layer.v[q].id, l->id)) transform(p, c, &c->layer.v[q], base, e, &a);
         break;
     }
@@ -504,7 +594,7 @@ static bool on_guides(Project *p, int i, const Edit *e)
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused)
 {
     int i = e->canvas ? project_find(now, e->canvas) : now->active;
-    *undoable = e->kind != EDIT_CANVAS_CHOOSE && e->kind != EDIT_LAYER_CHOOSE;
+    *undoable = e->kind != EDIT_CANVAS_CHOOSE && e->kind != EDIT_LAYER_CHOOSE && e->kind != EDIT_LAYER_ON_MASK;
     if (i < 0) return NULL;
     Project *p = project_copy(now);
     bool changed;
@@ -528,6 +618,7 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
         if (changed) vec_remove(&p->res, e->a);
     }
     else if (e->kind == EDIT_CANVAS_NAME || e->kind == EDIT_CANVAS_SIZE || e->kind == EDIT_CANVAS_PAPER || e->kind == EDIT_CANVAS_TURN) changed = on_canvas(p, i, e);
+    else if (e->kind == EDIT_SELECT) changed = on_selection(p, i, e, base);
     else if (e->kind < EDIT_LAYER_ADD) changed = on_canvases(p, i, e);
     else if (e->kind == EDIT_LAYER_ORIGIN || (e->kind == EDIT_LAYER_RASTER && e->store)) changed = on_origin(p, i, e, refused);
     else if (e->kind == EDIT_LAYER_TWIN) changed = on_twin(p, i, e);
@@ -549,5 +640,14 @@ void edit_free(Edit *e)
     origin_free(e->origin);
     store_free(e->store);
     effects_free(e->fx);
+    if (e->select) vec_free(&e->select->pt);
+    mem_free(e->select);
     mem_free(e);
+}
+
+void edit_select(Selection s, u32 gesture)
+{
+    Selection *own = mem_alloc(sizeof *own);
+    *own = s;
+    edit_do((Edit){ .kind = EDIT_SELECT, .select = own, .gesture = gesture });
 }

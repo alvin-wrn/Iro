@@ -13,6 +13,7 @@
 #include "color/modes.h"
 #include "core/base.h"
 #include "doc/blend.h"
+#include "doc/cover.h"
 #include "doc/effects.h"
 #include "doc/guide.h"
 #include "doc/origin.h"
@@ -22,7 +23,6 @@
 #define TILE 256
 #define TILE_LEVELS 9                               /* 256, 128, ... 1 */
 #define TILE_PIXELS (TILE * TILE * 4 / 3 + 1)       /* all the levels, one after another */
-#define THUMB 48                                    /* the longest side of a miniature */
 #define CANVAS_MOST 32768                           /* pixels on a side */
 
 /* ---- pixels ---- */
@@ -34,9 +34,6 @@ Block *block_copy(const Block *b);
 Block *block_ref(Block *b);             /* both accept NULL */
 void block_free(Block *b);
 
-/* The paint thread fills it when somebody wants it. */
-typedef struct { SRWLOCK lock; volatile LONG rev, made, want; u32 px[THUMB * THUMB]; } Thumb;
-void thumb_size(int w, int h, int *tw, int *th);
 
 /* The pixels of a layer: a grid of blocks, NULL where nothing is painted. It
    always covers the canvas, and more when the layer was moved out of it. */
@@ -95,6 +92,8 @@ typedef struct {
     Store *shown;                       /* what they make of `store`; NULL when there is nothing to do, or nobody sees it */
     u32 follow;                         /* the layer it moves with, or 0. It does not move, nor is touched, by itself */
     u32 twins;                          /* texts with the same number, not 0, say the same */
+    Cover *mask;                        /* how much of it is seen; NULL: all */
+    bool mask_off, on_mask;             /* it is there but does nothing; the brush paints on it and not on the pixels */
 } Layer;
 
 typedef struct {
@@ -106,6 +105,7 @@ typedef struct {
     VEC(Layer) layer;                   /* from the bottom up; never empty */
     int active;
     VEC(Guide) guide;
+    Cover *selected;                    /* what can be touched; NULL: everything */
     Surface *surface;
 } Canvas;
 
@@ -155,6 +155,7 @@ int canvas_find_layer(const Canvas *c, u32 layer);
 void canvas_remove_layer(Canvas *c, int i);
 static inline Layer *canvas_layer(const Canvas *c) { return &c->layer.v[c->active]; }
 static inline Store *layer_seen(const Layer *l) { return l->shown ? l->shown : l->store; }
+static inline const Cover *layer_mask(const Layer *l) { return l->mask_off ? NULL : l->mask; }
 /* Layers share what they hold: one more that holds it, and one less. */
 void layer_hold(const Layer *l);
 void layer_leave(Layer *l);

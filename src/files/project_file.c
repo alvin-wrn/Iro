@@ -164,7 +164,38 @@ static void index_effects(JsonOut *w, const Effects *e)
     jw_end(w, ']');
 }
 
-static void index_canvas(JsonOut *w, const Canvas *c, int *first, const int *counts)
+/* A byte for each tile, 0, 1 for all 255, or 2; and then those that are 2. */
+static void index_mask(Out *o, JsonOut *w, const Layer *l)
+{
+    const Cover *c = l->mask;
+    size_t n = (size_t)c->w * (size_t)c->h, some = 0;
+    for (size_t i = 0; i < n; i++) some += c->at[i] && c->at[i] != &cover_full;
+    size_t raw = n + some * TILE * TILE;
+    u8 *all = mem_alloc(raw), *to = all + n;
+    for (size_t i = 0; i < n; i++) {
+        all[i] = !c->at[i] ? 0 : c->at[i] == &cover_full ? 1 : 2;
+        if (all[i] == 2) { memcpy(to, c->at[i]->v, TILE * TILE); to += TILE * TILE; }
+    }
+    StrBuf z = { 0 };
+    deflate_piece(&z, all, raw, true);
+    mem_free(all);
+    jw_begin(w, "mask", '{');
+    jw_num(w, "x", c->x0);
+    jw_num(w, "y", c->y0);
+    jw_num(w, "width", c->w);
+    jw_num(w, "height", c->h);
+    jw_bool(w, "outside", c->outside != 0);
+    if (l->mask_off) jw_bool(w, "off", true);
+    jw_num(w, "place", (double)at(o));
+    jw_num(w, "size", (double)z.n);
+    jw_num(w, "length", (double)raw);
+    jw_num(w, "crc", crc32_add(0, z.s, z.n));
+    jw_end(w, '}');
+    add(o, z.s, z.n);
+    sb_free(&z);
+}
+
+static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const int *counts)
 {
     jw_begin(w, NULL, '{');
     jw_str(w, "name", c->name);
@@ -209,6 +240,7 @@ static void index_canvas(JsonOut *w, const Canvas *c, int *first, const int *cou
         jw_num(w, "blocks", counts[i]);
         if (l->origin) index_origin(w, l->origin);
         if (l->fx && l->fx->n) index_effects(w, l->fx);
+        if (l->mask) index_mask(o, w, l);
         if (l->follow) jw_num(w, "follows", canvas_find_layer(c, l->follow));
         if (l->twins) jw_num(w, "sameText", l->twins);
         *first += counts[i];
@@ -271,7 +303,7 @@ static void write(const Project *p, Out *f, char (*rel)[520])
     }
     jw_num(&w, "activeCanvas", p->active);
     jw_begin(&w, "canvases", '[');
-    for (int i = 0; i < p->canvas.n; i++) { index_canvas(&w, p->canvas.v[i], &first, counts.v + k); k += p->canvas.v[i]->layer.n; }
+    for (int i = 0; i < p->canvas.n; i++) { index_canvas(f, &w, p->canvas.v[i], &first, counts.v + k); k += p->canvas.v[i]->layer.n; }
     jw_end(&w, ']');
     jw_end(&w, '}');
     Tail t = { .table = at(f), .entries = (u32)table.n, .index_size = (u32)w.sb.n, .index_crc = crc32_add(0, w.sb.s, w.sb.n), .version = VERSION };
@@ -426,6 +458,36 @@ static Effects *read_effects(const Json *j)
     return NULL;
 }
 
+/* False when it is broken. */
+static bool read_mask(const Json *j, const FsMap *m, const Canvas *c, Layer *l)
+{
+    if (!j) return true;
+    double from = json_num(j, "place", -1), size = json_num(j, "size", 0), length = json_num(j, "length", 0);
+    int x = number(j, "x", -4096, 0, 0), y = number(j, "y", -4096, 0, 0), w = number(j, "width", 0, 8192, 0), h = number(j, "height", 0, 8192, 0);
+    size_t n = (size_t)w * (size_t)h, some = 0;
+    if (x + w < c->tw || y + h < c->th || !(from >= 0 && size > 0 && from + size <= (double)m->n) || !(length >= (double)n && length <= (double)(1u << 31))) return false;
+    if (crc32_add(0, m->p + (u64)from, (size_t)size) != (u32)json_num(j, "crc", 0)) return false;
+    u8 *all = malloc((size_t)length);
+    bool ok = all && inflate_exact(all, (size_t)length, m->p + (u64)from, (size_t)size);
+    for (size_t i = 0; ok && i < n; i++) some += all[i] == 2;
+    ok = ok && n + some * TILE * TILE == (size_t)length;
+    if (ok) {
+        const u8 *px = all + n;
+        l->mask = cover_new(x, y, w, h, false);
+        l->mask->outside = json_bool(j, "outside", false) ? 255 : 0;
+        l->mask_off = json_bool(j, "off", false);
+        for (int i = 0; i < w * h; i++) {
+            if (all[i] == 1) l->mask->at[i] = &cover_full;
+            if (all[i] != 2) continue;
+            u8 *to = cover_own(l->mask, i);
+            if (to) memcpy(to, px, TILE * TILE);
+            px += TILE * TILE;
+        }
+    }
+    free(all);
+    return ok;
+}
+
 /* Numbers of the file become those of this session. */
 static void read_links(Project *p)
 {
@@ -467,7 +529,9 @@ static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, L
     a.fx = read_effects(json_get(j, "effects"));
     a.follow = (u32)number(j, "follows", -1, 1 << 30, -1) + 1;      /* its place, until all are read */
     a.twins = a.origin && a.origin->kind == ORIGIN_TEXT ? (u32)number(j, "sameText", 0, INT_MAX, 0) : 0;
+    bool whole = read_mask(json_get(j, "mask"), l->m, c, &a);
     vec_push(&c->layer, a);
+    if (!whole) return false;
     for (u32 i = 0; i < count; i++) l->v[(*n)++] = (Want){ a.store, table + (first + i) * sizeof(Entry) };
     return true;
 }
