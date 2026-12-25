@@ -12,6 +12,8 @@ bool fx_by_shape(const Effects *e);
 
 /* All of the layer; NULL when there is no memory for it. Over a canvas of tw by th tiles. */
 Store *fx_render(const Store *from, const Effects *e, int tw, int th);
+/* Only the tiles that box touches, and made from what \rom\ has around it. */
+Store *fx_part(const Store *from, const Effects *e, const int shape[4], const int box[4]);
 /* Only that part, in pixels of the canvas. `shape` is where the layer has something. */
 void fx_update(const Store *from, const Effects *e, const int shape[4], Store *to, const int box[4]);
 

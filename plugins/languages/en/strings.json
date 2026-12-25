@@ -714,5 +714,6 @@
   "harmony.square": "Square",
   "harmony.tetrad": "Tetrad",
   "harmony.analogous": "Analogous",
-  "harmony.one": "Monochromatic"
+  "harmony.one": "Monochromatic",
+  "view.pixels": "Pixel preview"
 }

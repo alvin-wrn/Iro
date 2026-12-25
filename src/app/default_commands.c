@@ -139,6 +139,7 @@ ACT(snap, flip(&assist.snap))
 ACT(guides_lock, flip(&assist.locked))
 ACT(grid, flip(&assist.grid))
 ACT(aspect, flip(&assist.aspect))
+ACT(pixels, flip(&assist.pixels))
 ACT(grid_settings, dock_open("guides"))
 ACT(overlay_turn, assist.overlay_turn = (assist.overlay_turn + 1) % 4; ui_dirty_all())
 static void overlay(void *i) { flip(&assist.overlay[(intptr_t)i]); }
@@ -175,6 +176,7 @@ ASK(has_snap, assist.snap)
 ASK(has_lock, assist.locked)
 ASK(has_grid, assist.grid)
 ASK(has_aspect, assist.aspect)
+ASK(has_pixels, assist.pixels)
 ASK(not_square, project_current() && project_current()->aspect != 1)
 ASK(can_turn, assist.overlay[OVER_SPIRAL] || assist.overlay[OVER_TRIANGLES])
 ASK(any_guide, project_canvas() && project_canvas()->guide.n > 0)
@@ -274,6 +276,7 @@ void commands_register(void)
         { .id = "view.home", .label = "view.home", .icon = "view-home", .menu = "view canvas", .group = 1, .run = home, .enabled = has },
         { .id = "view.straight", .label = "view.straight", .icon = "view-straight", .menu = "view canvas", .group = 1, .run = straight, .enabled = is_turned },
         { .id = "view.actual", .label = "view.actual", .icon = "actual", .menu = "view canvas", .group = 1, .key = '1', .ctrl = true, .run = actual, .enabled = has },
+        { .id = "view.pixels", .label = "view.pixels", .icon = "view-pixels", .menu = "view canvas", .group = 1, .key = 'Y', .ctrl = true, .shift = true, .run = pixels, .checked = has_pixels },
         { .id = "view.rulers", .label = "view.rulers", .icon = "ruler", .menu = "view canvas", .group = 2, .key = 'R', .ctrl = true, .run = rulers, .checked = has_rulers },
         { .id = "view.guides", .label = "view.guides", .icon = "guide", .menu = "view canvas", .group = 2, .key = 'H', .ctrl = true, .run = guides, .checked = has_guides },
         { .id = "view.snap", .label = "view.snap", .icon = "magnet", .menu = "view canvas", .group = 2, .key = 'M', .ctrl = true, .run = snap, .checked = has_snap },

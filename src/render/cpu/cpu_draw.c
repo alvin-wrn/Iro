@@ -272,7 +272,7 @@ static void draw_turned_image(u32 *px, int stride, IRect a, const Cmd *c)
 {
     const Texture *t = texture_get(c->tex);
     if (!t || !t->px) return;
-    float bw = c->uv.x1, bh = c->uv.y1, su = c->part[0] * (float)t->w / bw, sv = c->part[1] * (float)t->h / bh;
+    float edge = (float)c->color[1], bw = c->uv.x1, bh = c->uv.y1, su = c->part[0] * ((float)t->w - 2 * edge) / bw, sv = c->part[1] * ((float)t->h - 2 * edge) / bh;
     const u32 *src = t->px;
     int w = t->w, h = t->h;
     for (int l = 1; l < t->levels && su >= 1.5f; l++) {
@@ -291,7 +291,7 @@ static void draw_turned_image(u32 *px, int stride, IRect a, const Cmd *c)
             float n = (float)(x - r.from), lx = r.x + n * r.dx, ly = r.y + n * r.dy;
             float k = side(lx, soft & 1) * side(ly, soft & 2) * side(bw - lx, soft & 4) * side(bh - ly, soft & 8);
             if (k <= 0) continue;
-            float u = fclamp(lx, 0, bw) * su, v = fclamp(ly, 0, bh) * sv;
+            float u = fclamp(lx, 0, bw) * su + edge, v = fclamp(ly, 0, bh) * sv + edge;
             u32 s;
             if (hard) s = src[(size_t)imin((int)v, h - 1) * (size_t)w + (size_t)imin((int)u, w - 1)];
             else {

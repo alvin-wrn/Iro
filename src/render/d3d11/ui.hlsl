@@ -112,7 +112,9 @@ float4 ps(V i) : SV_Target
         uint4 soft = c.color.x & uint4(1, 2, 4, 8);
         k = float4(soft.x ? k.x : hard.x, soft.y ? k.y : hard.y, soft.z ? k.z : hard.z, soft.w ? k.w : hard.w);
         float all_ = k.x * k.y * k.z * k.w;
-        tuv = clamp(tuv, 0, part);
+        float2 dim;
+        image.GetDimensions(dim.x, dim.y);
+        tuv = (clamp(tuv, 0, part) * (dim - 2 * (float)c.color.y) + (float)c.color.y) / dim;
         if (c.a != 0) return image.SampleLevel(hard_s, tuv, 0) * all_;
         return image.SampleGrad(smooth_s, tuv, tdx, tdy) * all_;
     }

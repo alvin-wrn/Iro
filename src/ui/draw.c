@@ -109,9 +109,10 @@ static Cmd *turned(CmdKind kind, Turned t, float m)
     return c;
 }
 
-void draw_turned_image(Turned t, float u, float v, u32 tex, u32 rev, bool hard, int soft)
+void draw_turned_image(Turned t, float u, float v, u32 tex, u32 rev, bool hard, int soft, int edge)
 {
     Cmd *c = turned(CMD_TURNED_IMAGE, t, 1);
+    c->color[1] = (u32)edge;
     c->part[0] = u;
     c->part[1] = v;
     c->tex = tex;

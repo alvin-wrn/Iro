@@ -8,7 +8,7 @@ const char *const overlay_ids[OVERLAYS] = { "thirds", "golden", "spiral", "diago
 static const struct { const char *key; bool *v; } flags[] = {
     { "rulers", &assist.rulers }, { "guides", &assist.guides }, { "locked", &assist.locked }, { "snap", &assist.snap },
     { "toGuides", &assist.to_guides }, { "toEdges", &assist.to_edges }, { "toMiddle", &assist.to_middle }, { "strokes", &assist.strokes },
-    { "grid", &assist.grid }, { "toGrid", &assist.to_grid }, { "aspect", &assist.aspect }, { "ties", &assist.ties }, { "percent", &assist.percent },
+    { "grid", &assist.grid }, { "toGrid", &assist.to_grid }, { "aspect", &assist.aspect }, { "ties", &assist.ties }, { "percent", &assist.percent }, { "pixels", &assist.pixels },
 };
 
 void assist_save(JsonOut *w, const char *key)

@@ -1,6 +1,7 @@
 /* Only the tiles in view have a texture, only those that changed are sent again,
    and the paint thread keeps no others put together. */
 #include "canvas/picture.h"
+#include "canvas/sharp.h"
 #include "doc/paint.h"
 
 typedef struct { u32 tex; LONG rev; u32 epoch; bool paper; } Shown;
@@ -9,7 +10,9 @@ static Surface *surface;                /* the one the textures are of */
 static Shown *shown;
 static int nshown;
 
-void picture_forget(void)
+static LONG version(int i) { return shown[i].rev; }
+
+static void forget(void)
 {
     for (int i = 0; i < nshown; i++) texture_free(shown[i].tex);
     mem_free(shown);
@@ -19,10 +22,16 @@ void picture_forget(void)
     nshown = 0;
 }
 
+void picture_forget(void)
+{
+    sharp_forget();
+    forget();
+}
+
 static void follow(const Canvas *c)
 {
     if (c->surface == surface) return;
-    picture_forget();
+    forget();
     surface = surface_ref(c->surface);
     nshown = surface->n;
     shown = mem_alloc((size_t)nshown * sizeof *shown);
@@ -100,7 +109,7 @@ void picture_draw(const Canvas *c)
             float dx = (float)x * wide, dy = (float)y * step, w = fmin2(wide, pw - dx), h = fmin2(step, ph - dy);
             int soft = (x ? 0 : SOFT_LEFT) | (y ? 0 : SOFT_TOP) | (x < c->tw - 1 ? 0 : SOFT_RIGHT) | (y < c->th - 1 ? 0 : SOFT_BOTTOM);
             Turned at = { whole.x + dx * v->c - dy * v->s, whole.y + dx * v->s + dy * v->c, w, h, v->c, v->s };
-            if (s->tex) draw_turned_image(at, w / wide, h / step, s->tex, (u32)s->rev, v->zoom >= (v->c * v->s == 0 && v->ax == 1 ? 1 : 3), soft);
+            if (s->tex) draw_turned_image(at, w / wide, h / step, s->tex, (u32)s->rev, v->zoom >= (v->c * v->s == 0 && v->ax == 1 ? 1 : 3), soft, 0);
             continue;
         }
         /* whole pixels, shared by neighbours, so that no seam shows */
@@ -111,6 +120,7 @@ void picture_draw(const Canvas *c)
         Rect uv = { (r.x0 - ex) / wide, (r.y0 - ey) / step, (r.x1 - ex) / wide, (r.y1 - ey) / step };
         if (s->tex) draw_image(r, uv, s->tex, (u32)s->rev, v->zoom >= (v->ax == 1 ? 1 : 2));
     }
+    sharp_draw(c, whole, see, version);
     clip_pop();
     if (ask) paint_show();
     if (late) ui_wake_after(.003);

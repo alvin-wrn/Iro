@@ -78,7 +78,8 @@ static void fill(int i, void *ctx)
 
 static int by_glyph(const void *a, const void *b) { return ((const Shape *)a)->glyph - ((const Shape *)b)->glyph; }
 
-Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
+/* only: nothing out of that box is wanted. Without it, all of them, over a canvas of tw by th tiles. */
+static Store *draw(const Project *p, const Origin *o, int tw, int th, const int *only)
 {
     Typeface *face = letters_face(p, o);
     if (!face) return NULL;
@@ -102,8 +103,9 @@ Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
         if (!s->path.pt.n) continue;
         Put q = { .s = s, .x = m[0] * l->x + m[1] * l->y + m[2], .y = m[3] * l->x + m[4] * l->y + m[5] };
         /* what is far away is not kept: nobody will come to see it */
-        const double most = 4 * CANVAS_MOST;
+        const double most = only ? 1e9 : 4 * CANVAS_MOST;
         if (q.x + s->box[2] < -most || q.x + s->box[0] > most || q.y + s->box[3] < -most || q.y + s->box[1] > most) continue;
+        if (only && (q.x + s->box[2] < only[0] || q.x + s->box[0] > only[2] || q.y + s->box[3] < only[1] || q.y + s->box[1] > only[3])) continue;
         q.x0 = (int)floor(q.x + s->box[0]); q.y0 = (int)floor(q.y + s->box[1]);
         q.x1 = (int)ceil(q.x + s->box[2]); q.y1 = (int)ceil(q.y + s->box[3]);
         box[0] = imin(box[0], imax(q.x0, -CANVAS_MOST)); box[1] = imin(box[1], imax(q.y0, -CANVAS_MOST));
@@ -119,8 +121,9 @@ Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
         box[0] = imin(box[0], imax(b[0], -CANVAS_MOST)); box[1] = imin(box[1], imax(b[1], -CANVAS_MOST));
         box[2] = imax(box[2], imin(b[2], 2 * CANVAS_MOST)); box[3] = imax(box[3], imin(b[3], 2 * CANVAS_MOST));
     }
+    if (only) memcpy(box, only, sizeof box);
     int x0 = (int)floor(box[0] / (double)TILE), y0 = (int)floor(box[1] / (double)TILE);
-    int x1 = (box[2] + TILE - 1) / TILE, y1 = (box[3] + TILE - 1) / TILE;
+    int x1 = (int)ceil(box[2] / (double)TILE), y1 = (int)ceil(box[3] / (double)TILE);
     Store *s = store_new(x0, y0, x1 - x0, y1 - y0);
     if (puts || overs) jobs_for(s->w * s->h, fill, &(Fill){ s, put, puts, o->color, over, overs });
     mem_free(over);
@@ -131,3 +134,6 @@ Store *letters_draw(const Project *p, const Origin *o, int tw, int th)
     typeface_free(face);
     return s;
 }
+
+Store *letters_draw(const Project *p, const Origin *o, int tw, int th) { return draw(p, o, tw, th, NULL); }
+Store *letters_part(const Project *p, const Origin *o, const int box[4]) { return draw(p, o, 0, 0, box); }

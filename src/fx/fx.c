@@ -147,18 +147,30 @@ void fx_update(const Store *from, const Effects *e, const int shape[4], Store *t
     if (b[0] < b[2] && b[1] < b[3]) part(from, e, shape, to, b);
 }
 
+static Store *room_for(const Effects *e, int x0, int y0, int x1, int y1)
+{
+    Store *to = store_new(x0, y0, x1 - x0, y1 - y0), *last = to;
+    for (int i = 0; i < e->n; i++) if (by_itself(&e->v[i])) {
+        last = last->under = store_new(x0, y0, x1 - x0, y1 - y0);
+        last->how = (Blend)e->v[i].v[HALO_BLEND];
+    }
+    return to;
+}
+
 Store *fx_render(const Store *from, const Effects *e, int tw, int th)
 {
     int shape[4], reach = fx_reach(e);
     bool some = store_bounds(from, shape);
     if (!some) shape[0] = shape[1] = shape[2] = shape[3] = 0;
     const int box[4] = { shape[0] - reach, shape[1] - reach, shape[2] + reach, shape[3] + reach };
-    int x0 = imin(0, down(box[0])), y0 = imin(0, down(box[1])), x1 = imax(tw, down(box[2] - 1) + 1), y1 = imax(th, down(box[3] - 1) + 1);
-    Store *to = store_new(x0, y0, x1 - x0, y1 - y0), *last = to;
-    for (int i = 0; i < e->n; i++) if (by_itself(&e->v[i])) {
-        last = last->under = store_new(x0, y0, x1 - x0, y1 - y0);
-        last->how = (Blend)e->v[i].v[HALO_BLEND];
-    }
+    Store *to = room_for(e, imin(0, down(box[0])), imin(0, down(box[1])), imax(tw, down(box[2] - 1) + 1), imax(th, down(box[3] - 1) + 1));
     if (some && !part(from, e, shape, to, box)) { store_free(to); return NULL; }
+    return to;
+}
+
+Store *fx_part(const Store *from, const Effects *e, const int shape[4], const int box[4])
+{
+    Store *to = room_for(e, down(box[0]), down(box[1]), down(box[2] - 1) + 1, down(box[3] - 1) + 1);
+    if (!part(from, e, shape, to, box)) { store_free(to); return NULL; }
     return to;
 }

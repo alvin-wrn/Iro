@@ -21,6 +21,7 @@ typedef struct {
     double grid_strength;               /* 0 to 100 */
     u32 grid_color;
     bool ties;                          /* the dimensions between guides are seen */
+    bool pixels;                        /* what is not made of pixels is seen with those it will have, too */
     bool percent;                       /* lengths are shown as a part of the canvas */
     int angle_unit;                     /* AngleUnit */
     bool aspect;                        /* pixels that are not square are seen as they are */

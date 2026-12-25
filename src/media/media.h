@@ -16,5 +16,6 @@ void placed_forget(void);
 
 /* letters.c */
 Store *letters_draw(const Project *p, const Origin *o, int tw, int th);
+Store *letters_part(const Project *p, const Origin *o, const int box[4]);      /* only the tiles that box touches */
 
 #endif
