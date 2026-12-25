@@ -16,8 +16,8 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 | `src/window` | The frameless window: moving, resizing and snapping |
 | `src/dock` | The tree of panels, the dragging of tabs, floating groups |
 | `src/fx` | The effects of a layer: blur, halo (how far the edge is, towards where, the islands of a layer), levels and color |
-| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming |
-| `src/canvas` | How a canvas is seen: view, rulers, guides, magnet, grid and composition |
+| `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming; relations and what makes them true; live layers |
+| `src/canvas` | How a canvas is seen: view, rulers, guides, dimensions, magnet, grid and composition |
 | `src/files` | The project file, its resources, ZIP, WOFF, and one file for each format to read (`read_*.c`, `jxl/`) or to export |
 | `src/media` | The pixels of placed pictures and of text; the fonts there are, and setting text in lines |
 | `src/tools`, `src/panels` | One file for each family of tools, and for each panel |

@@ -1,4 +1,5 @@
 #include "doc/dress.h"
+#include "doc/live.h"
 #include "fx/fx.h"
 
 void layer_dress(const Canvas *c, Layer *l)
@@ -8,6 +9,7 @@ void layer_dress(const Canvas *c, Layer *l)
 
 void canvas_dress(Canvas *c)
 {
+    live_make(c);
     for (int i = 0; i < c->layer.n; i++) if (!c->layer.v[i].hidden && c->layer.v[i].opacity) layer_dress(c, &c->layer.v[i]);
 }
 

@@ -18,4 +18,7 @@ bool affine_invert(const Affine *a, Affine *out);
    neighbours; without it each pixel is taken as it is, which is exact for turns. */
 Store *store_affine(const Store *s, const Affine *a, bool smooth, int tw, int th);
 
+/* The same, but only of the tiles of `to` that box touches; what it was made of changed there. */
+void store_affine_again(const Store *s, Store *to, const Affine *a, bool smooth, const int box[4]);
+
 #endif

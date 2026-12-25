@@ -17,6 +17,7 @@
 #include "doc/effects.h"
 #include "doc/guide.h"
 #include "doc/origin.h"
+#include "doc/relation.h"
 #include "doc/units.h"
 #include "platform/win.h"
 
@@ -85,6 +86,18 @@ void tile_make_levels(u32 *px, const int box[4]);       /* only what is under th
 
 /* ---- the project ---- */
 
+/* A layer that shows what another one of its canvas has, always: its pixels, its mask and its
+   effects are those, seen from here. What is done on it is done on the other. */
+typedef struct {
+    u32 of;                             /* that layer; 0: it is not one of these */
+    u32 axis;                           /* the guide it is reflected in, or 0, and then: */
+    bool flip;                          /* seen in a mirror */
+    double px, py;                      /* the point that everything else is around, and goes with the other layer */
+    double angle, size;                 /* degrees clockwise, and times as big */
+    double x, y;                        /* how far from the other one */
+    double m[6];                        /* all that together: from there to here (live_place) */
+} Live;
+
 typedef struct {
     u32 id;                             /* never repeated */
     char name[64];
@@ -99,9 +112,12 @@ typedef struct {
     u32 twins;                          /* texts with the same number, not 0, say the same */
     Cover *mask;                        /* how much of it is seen; NULL: all */
     bool mask_off, on_mask;             /* it is there but does nothing; the brush paints on it and not on the pixels */
+    double rest[2];                     /* what is missing to where it should be: pixels only move whole ones */
+    Live live;
+    struct { Store *store; Cover *mask; double m[6]; } made;    /* what its pixels were made from, if it shows another */
 } Layer;
 
-typedef struct {
+typedef struct Canvas {
     volatile LONG refs;
     u32 id;
     char name[64];
@@ -110,6 +126,7 @@ typedef struct {
     VEC(Layer) layer;                   /* from the bottom up; never empty */
     int active;
     VEC(Guide) guide;
+    VEC(Relation) relation;             /* always true, all of them */
     Cover *selected;                    /* what can be touched; NULL: everything */
     Surface *surface;
 } Canvas;
@@ -158,13 +175,15 @@ Canvas *project_edit(Project *p, int i);
 int project_find(const Project *p, u32 canvas);         /* -1 when it is not there */
 int canvas_find_layer(const Canvas *c, u32 layer);
 void canvas_remove_layer(Canvas *c, int i);
+int canvas_find_guide(const Canvas *c, u32 guide);
+void canvas_remove_guide(Canvas *c, int i);             /* and what tied it to others */
 static inline Layer *canvas_layer(const Canvas *c) { return &c->layer.v[c->active]; }
 static inline Store *layer_seen(const Layer *l) { return l->shown ? l->shown : l->store; }
 static inline const Cover *layer_mask(const Layer *l) { return l->mask_off ? NULL : l->mask; }
 /* Layers share what they hold: one more that holds it, and one less. */
 void layer_hold(const Layer *l);
 void layer_leave(Layer *l);
-/* Does that layer move with the other one, itself or through others? */
+/* Does that layer move with the other one, itself or through others? One that shows another does. */
 bool canvas_follows(const Canvas *c, u32 layer, u32 other);
 /* With pixels of its own, that painting will not change. From the paint thread. */
 Project *project_freeze(const Project *p);

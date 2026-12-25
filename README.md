@@ -25,6 +25,8 @@ Iro is young, and still being built from the ground up.
 - **Transform** a layer or a canvas: flip, turn by any angle and scale.
 - **Color modes**: RGB, HSB, CMYK, grayscale and bitmap. The screen shows what each one can give.
 - **Layers** with blend modes, opacity, locking of the layer or of its transparency, merging and flattening.
+- **Relations**, as in a mechanical drawing: a dimension between two guides, two layers or either and the origin, changed with a double click on it; an angle, parallels, perpendiculars and tangents. When one moves, the other keeps it, and a dimension that contradicts others is refused, with those in red. A guide can also go with a layer.
+- **Live layers**: a copy or a mirror of another layer, at a distance, an angle and a size, or reflected in a guide. What is done on one appears on the other.
 - **Rulers, guides and a magnet** whose reach and force can be set. Guides can also be **slanted**, at any angle, or **arcs and circles** of a given radius. And a **grid** with the thirds, the golden section and spiral, diagonals and safe areas over it.
 - **Saves** its own [project file](docs/project-format.md) and **exports** PNG, JPEG, TIFF and BMP, with the color profile inside: sRGB, Display P3, Adobe RGB compatible, CMYK, gray or bitmap.
 - **A workspace of your own.** Panels can be docked at any side, grouped in tabs, or left floating.

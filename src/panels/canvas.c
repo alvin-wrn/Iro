@@ -7,6 +7,7 @@
 #include "canvas/picture.h"
 #include "canvas/rulers.h"
 #include "canvas/snap.h"
+#include "canvas/ties.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
 #include "panels/panel.h"
@@ -126,9 +127,10 @@ static void draw(Rect r, void *user)
     view_place(c, r);
     const Tool *tool = tool_current();
     bool taking = in.ctrl || !strcmp(tool->id, "move") || !strcmp(tool->id, "guide");
-    bool guiding = guides_mouse(p, c, top, left, corner, !panning && !drawing && !view_has_hand(), taking);
+    bool idle = !panning && !drawing && !view_has_hand(), tying = taking && ties_mouse(p, c, idle);
+    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, taking) || tying;
     mouse(r, guiding);
-    if (ui_over(r) && in.released[MOUSE_RIGHT]) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });
+    if (ui_over(r) && in.released[MOUSE_RIGHT] && !tying) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });
 
     clip_push(r);
     draw_rect(r, 0, theme.pasteboard);
@@ -136,6 +138,7 @@ static void draw(Rect r, void *user)
     grid_draw(c);
     ants_draw(c);
     guides_draw(p, c, taking);
+    ties_draw(p, c, taking);
     ToolEvent e = event();
     if (!guiding && (ui_over(r) || drawing)) pointer(tool);
     if (tool->over) tool->over(&e, !guiding && !panning && !view_has_hand() && ui_over(r), tool->user);

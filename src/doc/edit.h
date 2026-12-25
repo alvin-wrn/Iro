@@ -47,6 +47,8 @@ typedef enum {
                                Goes to its colour effect, which is added when it has none */
     EDIT_LAYER_FOLLOW,      /* a: the id of the layer it moves with, or 0 */
     EDIT_LAYER_TWIN,        /* a: the id of the text that says the same, in any canvas, or 0 */
+    EDIT_LAYER_LIVE,        /* a: 0, a new one that shows this one, called text and with the kind, angle, size and distance of `live`
+                               (b: beside it); 1, how this one is seen from now on */
     EDIT_LAYER_UNTOUCH,     /* nothing is painted on its letters any more */
     /* With a selection, CLEAR, SHIFT, TURN and SCALE only touch that part of a painted layer,
        and COPY only takes that part */
@@ -58,7 +60,12 @@ typedef enum {
     EDIT_GUIDE_ADD,         /* b: is it vertical; v: where */
     EDIT_GUIDE_MOVE,        /* v: where */
     EDIT_GUIDE_PUT,         /* guide: how it is now; a: -1, a new one */
-    EDIT_GUIDE_DELETE, EDIT_GUIDE_CLEAR
+    EDIT_GUIDE_DELETE, EDIT_GUIDE_CLEAR,
+    EDIT_GUIDE_LAYER,       /* b: the id of the layer it goes with, or 0 */
+    /* what ties guides, layers and the origin; those that cannot be true with the others are refused */
+    EDIT_RELATION_ADD,      /* relation; b, c: for the ends that are layers, which point of what they have: 0 to 8 by rows, 4 the middle */
+    EDIT_RELATION_VALUE,    /* a: its id; v: how much from now on; less than 0, on the other side */
+    EDIT_RELATION_DELETE    /* a: its id, or 0 for all */
 } EditKind;
 
 typedef struct {
@@ -73,6 +80,8 @@ typedef struct {
     Store *store;
     Effects *fx;
     Guide guide;
+    Relation relation;
+    Live live;
     u32 gesture;            /* those with the same one, not 0, are undone together */
 } Edit;
 
@@ -84,5 +93,10 @@ void edit_select(Selection s, u32 gesture);     /* takes its points */
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused);
 
 void edit_free(Edit *e);
+
+/* The relations that did not let the last refused edit be done, for showing them. Returns
+   how many; *when changes each time. From any thread. */
+#define BLAMED_MOST 8
+int edit_blamed(u32 id[BLAMED_MOST], u32 *when);
 
 #endif

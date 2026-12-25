@@ -231,7 +231,7 @@ static void plane(void)
             CHECK(g.points > 0 && !memcmp(&again, &g, sizeof g));
             halo_map(m, &g);
             float worst = 0, past = 0, most[4] = { 0 };
-            for (int k = 0; k < g.points; k++) for (int c = 0; c < 4; c++) most[c] = fmax2(most[c], (c < 3 ? (float)(g.point[k].color >> 8 * c & 255) / 255 : 1) * (float)(g.point[k].color >> 24) / 255);
+            for (int k = 0; k < g.points; k++) for (int c = 0; c < 4; c++) most[c] = fmax2(most[c], (float)(g.point[k].color >> 8 * c & 255) / 255);
             for (int k = 0; k < g.points; k++) {
                 float at[4][2], a = (float)(g.point[k].color >> 24) / 255;
                 for (int j = 0, n = halo_copies(&g, k, at); j < n; j++) {
@@ -242,7 +242,7 @@ static void plane(void)
             for (int k = 0; k < 4000; k++) {
                 float a = (float)k * .37f;
                 halo_look(m, cosf(a), sinf(a), (float)(k % 101) / 100, 1, o);
-                for (int c = 0; c < 4; c++) past = fmax2(past, fmax2(o[c] - most[c], -o[c]));
+                for (int c = 0; c < 4; c++) past = fmax2(past, fmax2(o[c] - most[c] * (c < 3 ? o[3] : 1), -o[c]));
                 /* what is told to be the same at the other side is */
                 if (even == EVEN_BOTH || even == EVEN_SIDES) { halo_look(m, -cosf(a), sinf(a), (float)(k % 101) / 100, 1, q); past = fmax2(past, fabsf(q[3] - o[3]) - .002f); }
                 if (even == EVEN_BOTH || even == EVEN_UPDOWN) { halo_look(m, cosf(a), -sinf(a), (float)(k % 101) / 100, 1, q); past = fmax2(past, fabsf(q[3] - o[3]) - .002f); }
@@ -250,6 +250,17 @@ static void plane(void)
             if (worst > .05f || past > 1e-4f) printf("fx       halo %d, %s: %.3f from its points, %.4f past them\n", i, even_ids[even], worst, past);
             CHECK(worst <= .05f && past <= 1e-4f);
         }
+    }
+    /* towards a green that is not seen, a red fades and turns green, in a ring as in any place */
+    for (int even = 0; even < EVEN_COUNT; even++) {
+        Fx f = halo_preset(3);
+        f.points = 0;
+        f.v[HALO_SYMMETRY] = (float)even;
+        halo_add(&f, (HaloPoint){ 0, 0, 0xFFFF0000 });
+        halo_add(&f, (HaloPoint){ .8f, 0, 0x0000FF00 });
+        halo_map(m, &f);
+        halo_look(m, .4f, 0, .4f, 1, o);
+        CHECK(o[3] > .2f && o[3] < .8f && o[1] / o[3] > .2f && o[2] / o[3] > .2f && o[0] < .01f);
     }
     mem_free(m);
 }

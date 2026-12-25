@@ -18,6 +18,8 @@ typedef struct {
     double x, y;                        /* a point of the line, or the middle of the arc */
     double angle;                       /* of the line, or where the arc begins */
     double radius, sweep;               /* of the arc: 360 is the whole circle */
+    u32 id;                             /* not repeated in its canvas */
+    u32 layer;                          /* the one it goes with, or 0 */
 } Guide;
 
 /* Within what can be drawn and saved; false when it makes no sense. */
@@ -35,5 +37,7 @@ double guide_angle_to(double cx, double cy, double aspect, double x, double y); 
 /* After moving everything with x' = m[0] x + m[1] y + m[2], y' = m[3] x + m[4] y + m[5],
    which has to be a quarter turn or a flip. */
 void guide_turn(Guide *g, const double m[6], double aspect);
+/* The same with any other: a straight one that is no longer so becomes a line at an angle. */
+void guide_move(Guide *g, const double m[6], double aspect);
 
 #endif

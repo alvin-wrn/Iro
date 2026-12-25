@@ -45,6 +45,12 @@ static void one(Rect *c, const Project *p, const Guide *old, int i)
     Rect row = cut_top(c, dp(ROW_H));
     cut_top(c, dp(2));
     if (small_button(ui_id("delete", i), cut_right(&row, dp(ROW_H)), "clear", tr("guides.delete"), true)) edit_do((Edit){ .kind = EDIT_GUIDE_DELETE, .a = i });
+    const Canvas *cv = project_canvas();
+    int with = g.layer ? canvas_find_layer(cv, g.layer) : -1;
+    char tip[160];
+    snprintf(tip, sizeof tip, "%s: %s", tr(with < 0 ? "guide.layer" : "guide.layer.now"), cv->layer.v[with < 0 ? cv->active : with].name);
+    if (icon_button(ui_id("layer", i), cut_right(&row, dp(ROW_H)), "anchor", tip, with >= 0)) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = i, .b = with < 0 ? (int)canvas_layer(cv)->id : 0 });
+    cut_right(&row, dp(2));
     draw_text(cut_left(&row, dp(72)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, straight ? theme.muted : theme.text, tr(name));
     if (straight) {
         double v = g.at / k;

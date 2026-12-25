@@ -1,5 +1,6 @@
 /* Strokes and filters, on the active layer. */
 #include "doc/dress.h"
+#include "doc/live.h"
 #include "doc/paint_internal.h"
 #include "jobs/jobs.h"
 #include "media/retouch.h"
@@ -15,6 +16,11 @@ static Brush brush;
 static bool stroking, has_last, keep_alpha;
 static Canvas *canvas;                  /* those of `work` at the beginning of the stroke */
 static const Layer *layer;
+static int which;                       /* its place in the canvas */
+static const Cover *within;             /* what is selected of it; `own_within` when it was made for this */
+static Cover *own_within;
+static Affine through;                  /* from where the mouse is to there: painting on a layer that shows another is painting on that one */
+static float finer;
 static Store *store;
 /* On a text, what is painted goes to its letters. Until the stroke ends it is over a copy of
    the layer, and so it is with a mask; this is the project without it. */
@@ -25,12 +31,41 @@ static float last_x, last_y, last_p, rest;      /* rest: how much of the way to 
 static VEC(Touched) touched;
 static VEC(Dab) dabs;
 
+/* Those that show it get pixels of their own: the ones there are belong also to the project before. */
+static void apart(Canvas *c, u32 of)
+{
+    for (int k = 0; k < c->layer.n; k++) {
+        Layer *l = &c->layer.v[k];
+        if (l->live.of != of) continue;
+        Store *s = store_copy(l->store), *seen = l->shown ? store_copy(l->shown) : NULL;
+        store_free(l->store);
+        store_free(l->shown);
+        l->store = s;
+        l->shown = seen;
+    }
+}
+
 static bool can_paint(bool letters)
 {
     if (!work) return false;
     canvas = work->canvas.v[work->active];
-    const Layer *l = canvas_layer(canvas);
+    which = canvas->active;
+    const Layer *l = &canvas->layer.v[which];
+    through = (Affine){ { 1, 0, 0, 0, 1, 0 } };
+    finer = 1;
+    within = canvas->selected;
+    cover_free(own_within);
+    own_within = NULL;
     if (l->follow) { work_refuse("layer.follows"); return false; }
+    if (l->live.of) {
+        if (l->locked) { work_refuse("layer.is.locked"); return false; }
+        if (l->hidden) { work_refuse("layer.is.hidden"); return false; }
+        which = canvas_find_layer(canvas, l->live.of);
+        through = live_back(&l->live);
+        finer = (float)sqrt(fabs(through.m[0] * through.m[4] - through.m[1] * through.m[3]));
+        if (within) within = own_within = cover_move(within, through.m, true, canvas->tw, canvas->th);
+        l = &canvas->layer.v[which];
+    }
     if (l->locked) { work_refuse("layer.is.locked"); return false; }
     bool on_mask = letters && l->mask && l->on_mask, text = !on_mask && l->origin && l->origin->kind == ORIGIN_TEXT;
     mask = NULL;
@@ -41,19 +76,21 @@ static bool can_paint(bool letters)
         unwritten = work;
         work = project_copy(unwritten);
         canvas = project_edit(work, work->active);
-        Layer *own = canvas_layer(canvas);
+        Layer *own = &canvas->layer.v[which];
+        apart(canvas, own->id);
         Store *s = store_copy(own->store), *seen = own->shown ? store_copy(own->shown) : NULL;
         store_free(own->store);
         store_free(own->shown);
         own->store = s;
         own->shown = seen;
         l = own;
+        for (int k = 0; k < canvas->layer.n; k++) if (canvas->layer.v[k].live.of == own->id) { store_free(canvas->layer.v[k].made.store); canvas->layer.v[k].made.store = store_ref(s); }
     }
     if (on_mask) {
         unwritten = work;
         work = project_copy(unwritten);
         canvas = project_edit(work, work->active);
-        Layer *own = canvas_layer(canvas);
+        Layer *own = &canvas->layer.v[which];
         mask = cover_copy(own->mask);
         cover_free(own->mask);
         own->mask = mask;
@@ -117,7 +154,7 @@ static void work_tile(int i, void *ctx)
     box[2] = imin(box[2], canvas->w - t->tx * TILE);
     box[3] = imin(box[3], canvas->h - t->ty * TILE);
     if (box[0] >= box[2] || box[1] >= box[3]) return;
-    const u8 *only = canvas->selected ? cover_tile(canvas->selected, t->tx, t->ty) : NULL;
+    const u8 *only = within ? cover_tile(within, t->tx, t->ty) : NULL;
     u32 opacity = (u32)(brush.opacity * 65535 + .5f), *px = mask ? NULL : store_get(store, t->tx, t->ty)->px;
     for (int y = box[1]; y < box[3]; y++) {
         const u16 *c = t->cover + y * TILE;
@@ -137,7 +174,7 @@ static void work_tile(int i, void *ctx)
 static void touch(int tx, int ty)
 {
     for (int i = 0; i < touched.n; i++) if (touched.v[i].tx == tx && touched.v[i].ty == ty) return;
-    if (canvas->selected && cover_none(canvas->selected, tx, ty)) return;
+    if (within && cover_none(within, tx, ty)) return;
     if (mask) {
         Touched t = { .tx = tx, .ty = ty, .cover = calloc(TILE * TILE, sizeof(u16)), .was = malloc(TILE * TILE) };
         if (!t.was || !t.cover) { free(t.was); free(t.cover); return; }
@@ -178,6 +215,7 @@ void stroke_flush(void)
     }
     jobs_for(touched.n, work_tile, NULL);
     dabs.n = 0;
+    if (!mask) work_lives(canvas, layer, box);
     if (layer->shown && !mask) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, seen); }
     view_refresh(false);
     work_notify(false);
@@ -185,7 +223,8 @@ void stroke_flush(void)
 
 static void dab(float x, float y, float r, float alpha)
 {
-    vec_push(&dabs, ((Dab){ x, y, r, alpha }));
+    const double *m = through.m;
+    vec_push(&dabs, ((Dab){ (float)(m[0] * x + m[1] * y + m[2]), (float)(m[3] * x + m[4] * y + m[5]), r * finer, alpha }));
     if (dabs.n >= 64) stroke_flush();           /* so that a long line is seen growing */
 }
 
@@ -232,6 +271,8 @@ void stroke_begin(const Brush *b)
 static void settle(bool any)
 {
     if (any) {
+        canvas_dress(canvas);              /* a mask is seen in those that show it when the stroke ends */
+        view_mark_changes(unwritten, work);
         history_push_project(unwritten, work, 0);
         work_changed();
     } else {
@@ -263,11 +304,11 @@ static void write_down(void)
     VEC(Inked) v = { 0 };
     for (int i = 0; i < touched.n; i++) {
         const Touched *t = &touched.v[i];
-        const u8 *only = canvas->selected ? cover_tile(canvas->selected, t->tx, t->ty) : NULL;
+        const u8 *only = within ? cover_tile(within, t->tx, t->ty) : NULL;
         for (int k = 0; only && k < TILE * TILE; k++) t->cover[k] = (u16)(t->cover[k] * only[k] / 255);
         vec_push(&v, ((Inked){ t->tx, t->ty, t->cover, keep_alpha && t->before ? t->before->px : NULL }));
     }
-    Layer *own = canvas_layer(canvas);
+    Layer *own = &canvas->layer.v[which];
     Origin *o = retouch_take(work, own->origin, &(Ink){ v.v, v.n, brush.color, brush.opacity, brush.erase });
     for (int i = 0; i < touched.n; i++) { block_free(touched.v[i].before); free(touched.v[i].cover); }
     vec_free(&v);
@@ -312,7 +353,7 @@ static void filter_tile(int i, void *ctx)
     Block **at = &store->at[store_index(store, tx, ty)], *b = *at ? block_copy(*at) : block_new();
     f->saved[i].tx = -1;
     if (!b) return;
-    const Cover *sel = canvas->selected;
+    const Cover *sel = within;
     if (sel && cover_none(sel, tx, ty)) { block_free(b); return; }
     f->fn(b->px, TILE, x, y, imin(TILE, canvas->w - x), imin(TILE, canvas->h - y), f->user);
     const u8 *only = sel ? cover_tile(sel, tx, ty) : NULL;
@@ -337,6 +378,7 @@ void filter_run(PaintFilter fn, void *user)
     mem_free(f.saved);
     bool any = v.n > 0;
     int seen[4];
+    if (any) work_lives(canvas, layer, (const int[4]){ 0, 0, canvas->w, canvas->h });
     if (any && layer->shown) { layer_dress_again(canvas, layer, NULL, seen); view_area(canvas, seen); }
     history_push_blocks(canvas->id, store, &v);
     if (any) work_changed();

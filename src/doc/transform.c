@@ -42,7 +42,7 @@ bool affine_invert(const Affine *a, Affine *o)
     return true;
 }
 
-typedef struct { const Store *from; Store *to; Affine back; bool smooth; int sub; } Work;
+typedef struct { const Store *from; Store *to; Affine back; bool smooth; int sub, x0, y0, w; } Work;        /* x0, y0, w: the tiles of 	o that are made */
 typedef struct { const Store *s; const Block *b; int tx, ty; } Eye;     /* remembers the block it looked at */
 
 static int down(int v) { return v >= 0 ? v / TILE : -((-v + TILE - 1) / TILE); }
@@ -76,10 +76,17 @@ static u32 soft(const Work *w, Eye *e, double dx, double dy)
     return out >> 24 ? out : 0;
 }
 
+static void put(const Work *w, int tx, int ty, Block *b)
+{
+    Block **at = &w->to->at[store_index(w->to, tx, ty)], *old = *at;
+    *at = b;
+    block_free(old);
+}
+
 static void tile(int i, void *ctx)
 {
     const Work *w = ctx;
-    int tx = w->to->x0 + i % w->to->w, ty = w->to->y0 + i / w->to->w;
+    int tx = w->x0 + i % w->w, ty = w->y0 + i / w->w;
     const double *m = w->back.m;
     /* the part of the picture that falls here; most tiles have none */
     double x0 = 1e18, y0 = 1e18, x1 = -1e18, y1 = -1e18;
@@ -94,7 +101,7 @@ static void tile(int i, void *ctx)
     from_x = imax(from_x, w->from->x0); to_x = imin(to_x, w->from->x0 + w->from->w - 1);
     from_y = imax(from_y, w->from->y0); to_y = imin(to_y, w->from->y0 + w->from->h - 1);
     for (int y = from_y; y <= to_y && !any; y++) for (int x = from_x; x <= to_x && !any; x++) any = store_get(w->from, x, y) != NULL;
-    if (!any) return;
+    if (!any) { put(w, tx, ty, NULL); return; }
     Block *b = block_new();
     if (!b) return;
     Eye e = { w->from, NULL, 1 << 30, 0 };
@@ -106,8 +113,12 @@ static void tile(int i, void *ctx)
                 : look(&e, (int)floor(m[0] * (dx + .5) + m[1] * (dy + .5) + m[2]), (int)floor(m[3] * (dx + .5) + m[4] * (dy + .5) + m[5]));
             seen |= b->px[y * TILE + x] = c;
         }
-    if (seen) w->to->at[i] = b; else block_free(b);
+    if (!seen) block_free(b);
+    put(w, tx, ty, seen ? b : NULL);
 }
+
+/* How many places to look at inside each pixel, on a side. */
+static int finer(const Affine *back) { return iclamp((int)ceil(fmax(hypot(back->m[0], back->m[3]), hypot(back->m[1], back->m[4])) - .01), 1, 8); }
 
 Store *store_affine(const Store *s, const Affine *a, bool smooth, int tw, int th)
 {
@@ -124,9 +135,24 @@ Store *store_affine(const Store *s, const Affine *a, bool smooth, int tw, int th
     x0 = imin(x0, down((int)LIMIT(floor(lx)) - 1)); x1 = imax(x1, down((int)LIMIT(ceil(hx)) + 1) + 1);
     y0 = imin(y0, down((int)LIMIT(floor(ly)) - 1)); y1 = imax(y1, down((int)LIMIT(ceil(hy)) + 1) + 1);
 #undef LIMIT
-    double shrink = fmax(hypot(w.back.m[0], w.back.m[3]), hypot(w.back.m[1], w.back.m[4]));
-    w.sub = iclamp((int)ceil(shrink - .01), 1, 8);
+    w.sub = finer(&w.back);
     w.to = store_new(x0, y0, x1 - x0, y1 - y0);
+    w.x0 = x0;
+    w.y0 = y0;
+    w.w = x1 - x0;
     jobs_for(w.to->w * w.to->h, tile, &w);
     return w.to;
+}
+
+void store_affine_again(const Store *s, Store *to, const Affine *a, bool smooth, const int box[4])
+{
+    Work w = { .from = s, .to = to, .smooth = smooth };
+    if (!affine_invert(a, &w.back)) return;
+    w.sub = finer(&w.back);
+    w.x0 = imax(to->x0, down(box[0]));
+    w.y0 = imax(to->y0, down(box[1]));
+    int x1 = imin(to->x0 + to->w, down(box[2] - 1) + 1), y1 = imin(to->y0 + to->h, down(box[3] - 1) + 1);
+    if (x1 <= w.x0 || y1 <= w.y0) return;
+    w.w = x1 - w.x0;
+    jobs_for(w.w * (y1 - w.y0), tile, &w);
 }

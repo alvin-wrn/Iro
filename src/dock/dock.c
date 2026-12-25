@@ -192,6 +192,7 @@ static void apply(const DockOp *o)
         if (n) {                /* together with the layers, which stay in front */
             tree_add_tab(n, "canvases", -1);
             tree_add_tab(n, "guides", -1);
+            tree_add_tab(n, "relations", -1);
             n->active = 0;
         }
         if ((n = tree_find(&dock_tree, "tool-options", NULL)) != NULL) { tree_add_tab(n, "effects", -1); n->active = 0; }

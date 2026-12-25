@@ -33,6 +33,7 @@ void panel_canvases_register(void);
 void panel_layers_register(void);
 void panel_effects_register(void);
 void panel_guides_register(void);
+void panel_relations_register(void);
 void panel_resources_register(void);
 void panel_color_register(void);
 void panel_tool_options_register(void);

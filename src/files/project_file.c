@@ -4,6 +4,7 @@
 #include "core/json.h"
 #include "doc/compose.h"
 #include "doc/dress.h"
+#include "doc/live.h"
 #include "files/effects_json.h"
 #include "files/resources.h"
 #include "files/zip.h"
@@ -178,6 +179,66 @@ static void index_mask(Out *o, JsonOut *w, const Layer *l)
     sb_free(&z);
 }
 
+/* In the file guides are called by their order in the canvas, from 1. */
+static int guide_name(const Canvas *c, u32 id) { return canvas_find_guide(c, id) + 1; }
+
+/* That number, when something names it, and the layer it goes with. */
+static void index_guide(JsonOut *w, const Canvas *c, const Guide *g)
+{
+    bool named = false;
+    for (int i = 0; i < c->relation.n; i++) named |= relation_has(&c->relation.v[i], END_GUIDE, g->id);
+    for (int i = 0; i < c->layer.n; i++) named |= c->layer.v[i].live.of && c->layer.v[i].live.axis == g->id;
+    if (named) jw_num(w, "id", guide_name(c, g->id));
+    if (g->layer) jw_num(w, "layer", canvas_find_layer(c, g->layer));
+}
+
+static void index_end(JsonOut *w, const char *key, const Canvas *c, const End *e)
+{
+    jw_begin(w, key, '{');
+    if (e->kind == END_GUIDE) jw_num(w, "guide", guide_name(c, e->id));
+    if (e->kind == END_LAYER) {
+        jw_num(w, "layer", canvas_find_layer(c, e->id));
+        jw_num(w, "x", e->x);
+        jw_num(w, "y", e->y);
+    }
+    jw_end(w, '}');
+}
+
+static const char *const alongs[ALONG_KINDS] = { "line", "x", "y" };
+
+static void index_relations(JsonOut *w, const Canvas *c)
+{
+    if (!c->relation.n) return;
+    jw_begin(w, "relations", '[');
+    for (int i = 0; i < c->relation.n; i++) {
+        const Relation *r = &c->relation.v[i];
+        jw_begin(w, NULL, '{');
+        jw_str(w, "kind", relation_ids[r->kind]);
+        if (r->along) jw_str(w, "along", alongs[r->along]);
+        index_end(w, "from", c, &r->a);
+        index_end(w, "to", c, &r->b);
+        if (r->kind == REL_DISTANCE || r->kind == REL_ANGLE) jw_num(w, "value", r->value);
+        if (r->inside) jw_bool(w, "inside", true);
+        jw_end(w, '}');
+    }
+    jw_end(w, ']');
+}
+
+static void index_live(JsonOut *w, const Canvas *c, const Live *v)
+{
+    jw_begin(w, "shows", '{');
+    jw_num(w, "layer", canvas_find_layer(c, v->of));
+    if (canvas_find_guide(c, v->axis) >= 0) jw_num(w, "guide", guide_name(c, v->axis));
+    jw_bool(w, "mirror", v->flip);
+    jw_num(w, "x", v->x);
+    jw_num(w, "y", v->y);
+    jw_num(w, "angle", v->angle);
+    jw_num(w, "size", v->size);
+    jw_num(w, "aroundX", v->px);
+    jw_num(w, "aroundY", v->py);
+    jw_end(w, '}');
+}
+
 static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const int *counts)
 {
     jw_begin(w, NULL, '{');
@@ -193,6 +254,7 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         jw_begin(w, NULL, '{');
         jw_bool(w, "vertical", c->guide.v[i].vertical);
         jw_num(w, "at", c->guide.v[i].at);
+        index_guide(w, c, &c->guide.v[i]);
         jw_end(w, '}');
     }
     jw_end(w, ']');
@@ -206,9 +268,11 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         jw_num(w, "y", g->y);
         jw_num(w, "angle", g->angle);
         if (g->shape == GUIDE_ARC) { jw_num(w, "radius", g->radius); jw_num(w, "sweep", g->sweep); }
+        index_guide(w, c, g);
         jw_end(w, '}');
     }
     if (free_) jw_end(w, ']');
+    index_relations(w, c);
     jw_begin(w, "layers", '[');
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
@@ -226,6 +290,8 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         if (l->mask) index_mask(o, w, l);
         if (l->follow) jw_num(w, "follows", canvas_find_layer(c, l->follow));
         if (l->twins) jw_num(w, "sameText", l->twins);
+        if (l->live.of) index_live(w, c, &l->live);
+        if (l->rest[0] || l->rest[1]) { jw_num(w, "restX", l->rest[0]); jw_num(w, "restY", l->rest[1]); }
         *first += counts[i];
         jw_end(w, '}');
     }
@@ -460,6 +526,9 @@ static void read_links(Project *p)
             Layer *l = &c->layer.v[k];
             int to = (int)l->follow - 1, q = 0;
             l->follow = 0;
+            int of = (int)l->live.of - 1;
+            l->live.of = of >= 0 && of < c->layer.n && of != k ? c->layer.v[of].id : 0;
+            if (l->live.of) continue;
             if (to >= 0 && to < c->layer.n && to != k && !canvas_follows(c, c->layer.v[to].id, l->id)) l->follow = c->layer.v[to].id;
             if (!l->twins) continue;
             while (q < known.n && known.v[q].from != l->twins) q++;
@@ -470,6 +539,49 @@ static void read_links(Project *p)
     vec_free(&known);
 }
 
+/* Within what makes sense for a place. */
+static double far_num(const Json *j, const char *key) { return fmin(1e6, fmax(-1e6, json_num(j, key, 0))); }
+
+static End read_end(const Json *j, const Canvas *c)
+{
+    if (json_get(j, "guide")) return (End){ .kind = END_GUIDE, .id = (u32)number(j, "guide", 0, INT_MAX, 0) };
+    if (!json_get(j, "layer")) return (End){ .kind = END_ORIGIN };
+    int k = number(j, "layer", -1, 1 << 30, -1);
+    return (End){ .kind = END_LAYER, .id = k >= 0 && k < c->layer.n ? c->layer.v[k].id : 0, .x = far_num(j, "x"), .y = far_num(j, "y") };
+}
+
+/* Once the layers are there: what ties guides and layers. What is not true, or of something that
+   is not there, is left out: with it nothing could be moved. */
+static void read_ties(const Json *cj, Canvas *c, double aspect)
+{
+    for (int i = 0; i < c->guide.n; i++) {
+        int k = (int)c->guide.v[i].layer - 1;
+        c->guide.v[i].layer = k >= 0 && k < c->layer.n ? c->layer.v[k].id : 0;
+    }
+    json_each(j, json_get(cj, "relations")) {
+        Relation r = { .kind = REL_KINDS, .id = doc_new_id(), .a = read_end(json_get(j, "from"), c), .b = read_end(json_get(j, "to"), c), .value = json_num(j, "value", NAN) };
+        for (int i = 0; i < REL_KINDS; i++) if (!strcmp(json_str(j, "kind", ""), relation_ids[i])) r.kind = (RelationKind)i;
+        for (int i = 0; i < ALONG_KINDS; i++) if (!strcmp(json_str(j, "along", ""), alongs[i])) r.along = (Along)i;
+        double now, value = r.value;
+        RelationKind kind = r.kind;
+        if (!relation_tidy(c, aspect, &r) || r.kind != kind) continue;
+        r.inside = json_bool(j, "inside", r.inside);
+        if (isfinite(value) && (!relation_measure(c, aspect, &r, &now) || fabs(now - value) > .01)) continue;
+        vec_push(&c->relation, r);
+    }
+    /* and their numbers become those of this session, all at once */
+    u32 *id = mem_alloc((size_t)(c->guide.n + 1) * sizeof *id);
+    for (int i = 0; i < c->guide.n; i++) id[i] = doc_new_id();
+#define RENAME(v) do { int at = canvas_find_guide(c, (v)); (v) = at < 0 ? 0 : id[at]; } while (0)
+    for (int k = 0; k < c->relation.n; k++) for (int q = 0; q < 2; q++) {
+        End *e = q ? &c->relation.v[k].b : &c->relation.v[k].a;
+        if (e->kind == END_GUIDE) RENAME(e->id);
+    }
+    for (int k = 0; k < c->layer.n; k++) if (c->layer.v[k].live.axis) RENAME(c->layer.v[k].live.axis);
+#undef RENAME
+    for (int i = 0; i < c->guide.n; i++) c->guide.v[i].id = id[i];
+    mem_free(id);
+}
 static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, Load *l, int *n)
 {
     u32 first = (u32)number(j, "firstBlock", 0, 1 << 30, 0), count = (u32)number(j, "blocks", 0, 1 << 30, 0);
@@ -489,12 +601,25 @@ static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, L
     a.origin = read_origin(json_get(j, "origin"));
     a.fx = effects_read(json_get(j, "effects"));
     a.follow = (u32)number(j, "follows", -1, 1 << 30, -1) + 1;      /* its place, until all are read */
+    a.rest[0] = fmin(1, fmax(-1, json_num(j, "restX", 0)));
+    a.rest[1] = fmin(1, fmax(-1, json_num(j, "restY", 0)));
+    const Json *v = json_get(j, "shows");
+    if (v) {
+        a.live = (Live){ .of = (u32)number(v, "layer", -1, 1 << 30, -1) + 1, .axis = (u32)number(v, "guide", 0, INT_MAX, 0), .flip = json_bool(v, "mirror", false), .size = fmin(100, fmax(.01, json_num(v, "size", 1))),
+                         .angle = far_num(v, "angle"), .x = far_num(v, "x"), .y = far_num(v, "y"), .px = far_num(v, "aroundX"), .py = far_num(v, "aroundY") };
+    }
     a.twins = a.origin && a.origin->kind == ORIGIN_TEXT ? (u32)number(j, "sameText", 0, INT_MAX, 0) : 0;
     bool whole = read_mask(json_get(j, "mask"), l->m, c, &a);
     vec_push(&c->layer, a);
     if (!whole) return false;
     for (u32 i = 0; i < count; i++) l->v[(*n)++] = (Want){ a.store, table + (first + i) * sizeof(Entry) };
     return true;
+}
+
+static void name_guide(const Json *j, Guide *g)
+{
+    g->id = (u32)number(j, "id", 0, INT_MAX, 0);
+    g->layer = (u32)number(j, "layer", -1, 1 << 30, -1) + 1;        /* its place, until all are read */
 }
 
 static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l, int *n)
@@ -514,10 +639,11 @@ static Project *read_index(const Json *j, const u8 *table, u32 entries, Load *l,
         if (s && !parse_hex_color(s, &paper)) paper = 0xFFFFFFFF;
         Canvas *c = canvas_make(json_str(cj, "name", ""), w, h, paper, NULL);
         project_add(p, c, p->canvas.n);
-        json_each(g, json_get(cj, "guides")) { Guide a = { .vertical = json_bool(g, "vertical", false), .at = json_num(g, "at", 0) }; if (guide_tidy(&a)) vec_push(&c->guide, a); }
+        json_each(g, json_get(cj, "guides")) { Guide a = { .vertical = json_bool(g, "vertical", false), .at = json_num(g, "at", 0) }; name_guide(g, &a); if (guide_tidy(&a)) vec_push(&c->guide, a); }
         json_each(g, json_get(cj, "freeGuides")) {
             Guide a = { .shape = json_get(g, "radius") ? GUIDE_ARC : GUIDE_ANGLED, .x = json_num(g, "x", 0), .y = json_num(g, "y", 0), .angle = json_num(g, "angle", 0),
                         .radius = json_num(g, "radius", 0), .sweep = json_num(g, "sweep", 360) };
+            name_guide(g, &a);
             if (guide_tidy(&a)) vec_push(&c->guide, a);
         }
         json_each(lj, json_get(cj, "layers")) if (ok) ok = *n + number(lj, "blocks", 0, 1 << 30, 0) <= (int)entries && read_layer(lj, c, table, entries, l, n);
@@ -593,12 +719,14 @@ Project *project_load(const char *path, const char **why)
                 for (int i = 0; i < MEDIA_COUNT; i++) if (!strcmp(json_str(d.root, "media", ""), media_ids[i])) p->media = (Media)i;
                 read_resources(d.root, p, path, m.p != file.p);
                 read_links(p);
+                int at = 0;
+                json_each(cj, json_get(d.root, "canvases")) if (at < p->canvas.n) read_ties(cj, p->canvas.v[at++], p->aspect);
             }
             json_free(&d);
         }
         if (p) jobs_for(n, unpack, &l);
         if (p && l.bad) { project_free(p); p = NULL; }
-        for (int i = 0; p && i < p->canvas.n; i++) canvas_dress(p->canvas.v[i]);
+        for (int i = 0; p && i < p->canvas.n; i++) { live_place(p->canvas.v[i], p->aspect); canvas_dress(p->canvas.v[i]); }
         mem_free(l.v);
     }
     fs_unmap(&file);

@@ -25,7 +25,7 @@ bool guide_tidy(Guide *g)
 
 bool guide_same(const Guide *a, const Guide *b)
 {
-    if (a->shape != b->shape) return false;
+    if (a->shape != b->shape || a->layer != b->layer) return false;
     if (a->shape == GUIDE_STRAIGHT) return a->vertical == b->vertical && a->at == b->at;
     return a->x == b->x && a->y == b->y && a->angle == b->angle && a->radius == b->radius && a->sweep == b->sweep;
 }
@@ -89,4 +89,18 @@ void guide_turn(Guide *g, const double m[6], double aspect)
     g->x = m[0] * x + m[1] * y + m[2];
     g->y = m[3] * x + m[4] * y + m[5];
     guide_tidy(g);
+}
+
+void guide_move(Guide *g, const double m[6], double aspect)
+{
+    bool along = fabs(m[1]) < 1e-9 && fabs(m[3]) < 1e-9, across = fabs(m[0]) < 1e-9 && fabs(m[4]) < 1e-9;
+    if (g->shape == GUIDE_STRAIGHT) {
+        if (along || across) { guide_turn(g, m, aspect); return; }
+        g->shape = GUIDE_ANGLED;
+        g->x = g->vertical ? g->at : 0;
+        g->y = g->vertical ? 0 : g->at;
+        g->angle = g->vertical ? 90 : 0;
+    }
+    g->radius *= sqrt(fabs(m[0] * m[4] - m[1] * m[3]));
+    guide_turn(g, m, aspect);
 }

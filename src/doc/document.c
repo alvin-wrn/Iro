@@ -231,6 +231,8 @@ void layer_hold(const Layer *l)
     origin_ref(l->origin);
     effects_ref(l->fx);
     cover_ref(l->mask);
+    if (l->made.store) store_ref(l->made.store);
+    cover_ref(l->made.mask);
 }
 
 void layer_leave(Layer *l)
@@ -240,14 +242,17 @@ void layer_leave(Layer *l)
     origin_free(l->origin);
     effects_free(l->fx);
     cover_free(l->mask);
+    store_free(l->made.store);
+    cover_free(l->made.mask);
 }
 
 bool canvas_follows(const Canvas *c, u32 layer, u32 other)
 {
     for (int turns = 0; turns <= c->layer.n; turns++) {
         int i = canvas_find_layer(c, layer);
-        if (i < 0 || !c->layer.v[i].follow) return false;
-        if ((layer = c->layer.v[i].follow) == other) return true;
+        const Layer *l = i < 0 ? NULL : &c->layer.v[i];
+        layer = !l ? 0 : l->follow ? l->follow : l->live.of;
+        if (!layer || layer == other) return layer != 0;
     }
     return false;
 }
@@ -260,6 +265,7 @@ void canvas_free(Canvas *c)
     for (int i = 0; i < c->layer.n; i++) layer_leave(&c->layer.v[i]);
     vec_free(&c->layer);
     vec_free(&c->guide);
+    vec_free(&c->relation);
     cover_free(c->selected);
     surface_free(c->surface);
     mem_free(c);
@@ -272,9 +278,11 @@ Canvas *canvas_copy(const Canvas *c)
     n->refs = 1;
     memset(&n->layer, 0, sizeof n->layer);
     memset(&n->guide, 0, sizeof n->guide);
+    memset(&n->relation, 0, sizeof n->relation);
     vec_reserve(&n->layer, c->layer.n + 1);
     for (int i = 0; i < c->layer.n; i++) { vec_push(&n->layer, c->layer.v[i]); layer_hold(&c->layer.v[i]); }
     for (int i = 0; i < c->guide.n; i++) vec_push(&n->guide, c->guide.v[i]);
+    for (int i = 0; i < c->relation.n; i++) vec_push(&n->relation, c->relation.v[i]);
     surface_ref(n->surface);
     cover_ref(n->selected);
     return n;
@@ -384,8 +392,26 @@ void canvas_remove_layer(Canvas *c, int i)
     u32 id = c->layer.v[i].id;
     layer_leave(&c->layer.v[i]);
     vec_remove(&c->layer, i);
-    for (int k = 0; k < c->layer.n; k++) if (c->layer.v[k].follow == id) c->layer.v[k].follow = 0;
+    for (int k = 0; k < c->layer.n; k++) {
+        if (c->layer.v[k].follow == id) c->layer.v[k].follow = 0;
+        if (c->layer.v[k].live.of == id) c->layer.v[k].live.of = 0;     /* what it shows stays, and is its own */
+    }
+    for (int k = 0; k < c->guide.n; k++) if (c->guide.v[k].layer == id) c->guide.v[k].layer = 0;
+    for (int k = c->relation.n - 1; k >= 0; k--) if (relation_has(&c->relation.v[k], END_LAYER, id)) vec_remove(&c->relation, k);
     if (c->active > i || c->active >= c->layer.n) c->active = imax(0, c->active - 1);
+}
+
+int canvas_find_guide(const Canvas *c, u32 id)
+{
+    for (int i = 0; i < c->guide.n; i++) if (c->guide.v[i].id == id) return i;
+    return -1;
+}
+
+void canvas_remove_guide(Canvas *c, int i)
+{
+    u32 id = c->guide.v[i].id;
+    vec_remove(&c->guide, i);
+    for (int k = c->relation.n - 1; k >= 0; k--) if (relation_has(&c->relation.v[k], END_GUIDE, id)) vec_remove(&c->relation, k);
 }
 
 Project *project_freeze(const Project *p)
@@ -402,6 +428,15 @@ Project *project_freeze(const Project *p)
             own = store_copy(c->layer.v[k].shown);
             store_free(c->layer.v[k].shown);
             c->layer.v[k].shown = own;
+        }
+        for (int k = 0; k < c->layer.n; k++) {          /* those that show others are up to date, but of the copies */
+            Layer *l = &c->layer.v[k];
+            int of = l->live.of ? canvas_find_layer(c, l->live.of) : -1;
+            if (of < 0) continue;
+            store_free(l->made.store);
+            cover_free(l->made.mask);
+            l->made.store = store_ref(c->layer.v[of].store);
+            l->made.mask = cover_ref(c->layer.v[of].mask);
         }
     }
     return n;

@@ -10,6 +10,9 @@ void work_notify(bool structure);           /* from any thread: there is somethi
 void work_refuse(const char *why);
 void work_changed(void);                    /* one more thing to save */
 
+/* The pixels of that layer changed in that box: so do those that show it. */
+void work_lives(const Canvas *c, const Layer *l, const int box[4]);
+
 /* view.c: keeping what is on the screen up to date */
 void view_mark(Canvas *c, Store *s, int tx, int ty);            /* a block changed */
 void view_area(const Canvas *c, const int box[4]);               /* those tiles changed */

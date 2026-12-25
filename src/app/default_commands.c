@@ -4,6 +4,7 @@
 #include "app/commands.h"
 #include "app/files.h"
 #include "canvas/assist.h"
+#include "canvas/ties.h"
 #include "canvas/view.h"
 #include "core/str.h"
 #include "doc/edit.h"
@@ -76,6 +77,32 @@ static void turn_layer(void *t) { edit_do((Edit){ .kind = EDIT_LAYER_TURN, .a = 
 static void turn_canvas(void *t) { edit_do((Edit){ .kind = EDIT_CANVAS_TURN, .a = (int)(intptr_t)t }); }
 ACT(transform, transform_dialog())
 
+/* a layer that shows this one: its mirror is in the line that is chosen, if there is one */
+static void live(void *mirror)
+{
+    Edit e = { .kind = EDIT_LAYER_LIVE, .b = 1, .live = { .flip = mirror != NULL, .size = 1 } };
+    const Canvas *c = project_canvas();
+    int g = mirror && ties.n == 1 && ties.pick[0].kind == END_GUIDE ? canvas_find_guide(c, ties.pick[0].id) : -1;
+    if (g >= 0 && c->guide.v[g].shape != GUIDE_ARC) e.live.axis = c->guide.v[g].id;
+    str_copy(e.text, sizeof e.text, tr(mirror ? "live.mirror.suffix" : "live.copy.suffix"));
+    edit_do(e);
+}
+static void tie(void *kind) { ties_add(project_current(), project_canvas(), (RelationKind)(intptr_t)kind); }
+static bool can_tie(void *kind) { return project_canvas() && ties_can(project_current(), project_canvas(), (RelationKind)(intptr_t)kind); }
+ACT(tie_layer, ties_pick((End){ .kind = END_LAYER, .id = layer()->id }, true); dock_open("relations"))
+ACT(tie_edit, ties_edit())
+ACT(tie_delete, ties_remove())
+ACT(relations, dock_open("relations"))
+
+static int picked_guide(int k) { return project_canvas() && k < ties.n && ties.pick[k].kind == END_GUIDE ? canvas_find_guide(project_canvas(), ties.pick[k].id) : -1; }
+static bool with_layer(void *u) { (void)u; int g = picked_guide(0); return g >= 0 && project_canvas()->guide.v[g].layer; }
+static bool a_guide(void *u) { (void)u; return picked_guide(0) >= 0 || picked_guide(1) >= 0; }
+static void guide_layer(void *u)
+{
+    bool was = with_layer(u);
+    for (int k = 0; k < 2; k++) if (picked_guide(k) >= 0) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = picked_guide(k), .b = was ? 0 : (int)layer()->id });
+}
+
 ACT(zoom_in, view_zoom_center(1.5f))
 ACT(zoom_out, view_zoom_center(1 / 1.5f))
 ACT(fit, view_fit())
@@ -99,7 +126,8 @@ static void toggle_panel(void *id) { dock_toggle(id); }
 
 ASK(has, project_canvas() != NULL)
 ASK(can_paste, project_canvas() && bring_can_paste())
-ASK(has_origin, layer() && layer()->origin)
+ASK(has_origin, layer() && (layer()->origin || layer()->live.of))
+ASK(has_number, ties.chosen != 0)
 ASK(has_effects, layer() && layer()->fx)
 ASK(has_touches, layer() && layer()->origin && layer()->origin->touches)
 ASK(has_mask, layer() && layer()->mask)
@@ -178,6 +206,19 @@ void commands_register(void)
         { .id = "mask.invert", .label = "mask.invert", .icon = "swap", .menu = "mask", .group = 1, .run = mask, .enabled = has_mask, .user = (void *)3 },
         { .id = "mask.bake", .label = "mask.bake", .icon = "pixel", .menu = "mask", .group = 2, .run = mask_bake, .enabled = has_mask },
         { .id = "mask.delete", .label = "mask.delete", .icon = "trash", .menu = "mask", .group = 2, .run = mask, .enabled = has_mask },
+
+        { .id = "layer.live", .label = "live.new.copy", .icon = "link", .menu = "layer", .group = 0, .run = live, .enabled = has },
+        { .id = "layer.mirror", .label = "live.new.mirror", .icon = "live", .menu = "layer", .group = 0, .run = live, .enabled = has, .user = (void *)1 },
+        { .id = "relation.layer", .label = "relation.layer", .icon = "relations", .menu = "layer", .group = 1, .run = tie_layer, .enabled = has },
+        { .id = "relation.menu", .label = "relation.new", .icon = "relations", .menu = "canvas", .group = 3, .sub = "relation.new", .enabled = has },
+        { .id = "relation.distance", .label = "relation.distance", .icon = "dimension", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_DISTANCE },
+        { .id = "relation.parallel", .label = "relation.parallel", .icon = "parallel", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_PARALLEL },
+        { .id = "relation.square", .label = "relation.perpendicular", .icon = "perpendicular", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_SQUARE },
+        { .id = "relation.tangent", .label = "relation.tangent", .icon = "tangent", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_TANGENT },
+        { .id = "guide.layer", .label = "guide.with.layer", .icon = "anchor", .menu = "relation.new", .group = 1, .run = guide_layer, .enabled = a_guide, .checked = with_layer },
+        { .id = "relation.open", .label = "panel.relations", .icon = "relations", .menu = "relation.new relation", .group = 2, .run = relations, .enabled = has },
+        { .id = "relation.edit", .label = "relation.edit", .icon = "edit", .menu = "relation", .group = 0, .run = tie_edit, .enabled = has_number },
+        { .id = "relation.delete", .label = "relation.delete", .icon = "trash", .menu = "relation", .group = 0, .run = tie_delete, .enabled = has_number },
 
         { .id = "select.all", .label = "select.all", .icon = "select-rect", .menu = "select", .group = 0, .key = 'A', .ctrl = true, .run = select_kind, .enabled = has, .user = (void *)SELECT_ALL },
         { .id = "select.none", .label = "select.none", .icon = "clear", .menu = "select canvas", .group = 0, .key = 'D', .ctrl = true, .run = select_kind, .enabled = selected, .user = (void *)SELECT_NONE },

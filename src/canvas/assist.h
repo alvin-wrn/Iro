@@ -20,6 +20,8 @@ typedef struct {
     double grid_step, grid_parts;       /* pixels of the picture; in how many parts each */
     double grid_strength;               /* 0 to 100 */
     u32 grid_color;
+    bool ties;                          /* the dimensions between guides are seen */
+    int angle_unit;                     /* AngleUnit */
     bool aspect;                        /* pixels that are not square are seen as they are */
     double range;                       /* how far it reaches, in dp of the screen */
     double force;                       /* 0 to 100: see snap_pull */

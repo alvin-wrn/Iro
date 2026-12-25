@@ -1,17 +1,16 @@
 /* Between scattered points each one weighs what a sum of cones with a round tip gives it: 1
    on itself, 0 on the others. What would be negative is taken as nothing and the rest is
    shared out again, so that no colour appears that was not in the points around; and the
-   power leaves every point without a peak on it. */
+   power leaves every point without a peak on it.
+
+   Colour and opacity go each on its own from a point to the next: towards one that is not
+   seen at all, what is around fades and also takes its colour. */
 #include "fx/halo_map.h"
 
 #define TIP .2                          /* how round the tip of each cone is */
 
-static void premultiplied(u32 c, float o[4])
-{
-    float a = (float)(c >> 24) / 255;
-    for (int k = 0; k < 3; k++) o[k] = (float)(c >> 8 * k & 255) / 255 * a;
-    o[3] = a;
-}
+static void apart(u32 c, float o[4]) { for (int k = 0; k < 4; k++) o[k] = (float)(c >> 8 * k & 255) / 255; }
+static void premultiply(float o[4]) { for (int k = 0; k < 3; k++) o[k] *= o[3]; }
 
 /* ---- rings ---- */
 
@@ -25,7 +24,7 @@ static void rings(HaloMap *m, const Fx *f)
     int n = 0;
     memcpy(p, f->point, sizeof p);
     qsort(p, (size_t)f->points, sizeof *p, by_far);
-    for (int i = 0; i < f->points; i++) { if (n && p[i].x - p[n - 1].x < 1e-4f) n--; p[n] = p[i]; premultiplied(p[i].color, c[n++]); }
+    for (int i = 0; i < f->points; i++) { if (n && p[i].x - p[n - 1].x < 1e-4f) n--; p[n] = p[i]; apart(p[i].color, c[n++]); }
     for (int i = 1; i + 1 < n; i++) for (int k = 0; k < 4; k++) {
         float h0 = p[i].x - p[i - 1].x, h1 = p[i + 1].x - p[i].x, a = (c[i][k] - c[i - 1][k]) / h0, b = (c[i + 1][k] - c[i][k]) / h1;
         if (a * b > 0) slope[i][k] = 3 * (h0 + h1) / ((2 * h1 + h0) / a + (h1 + 2 * h0) / b);
@@ -33,9 +32,10 @@ static void rings(HaloMap *m, const Fx *f)
     for (int i = 0, k = 0; i < HALO_FINE + 2; i++) {
         float x = (float)i / HALO_FINE;
         while (k + 1 < n && p[k + 1].x < x) k++;
-        if (x <= p[0].x || k + 1 >= n) { memcpy(m->mean[i], c[x <= p[0].x ? 0 : n - 1], sizeof c[0]); continue; }
+        if (x <= p[0].x || k + 1 >= n) { memcpy(m->mean[i], c[x <= p[0].x ? 0 : n - 1], sizeof c[0]); premultiply(m->mean[i]); continue; }
         float h = p[k + 1].x - p[k].x, t = (x - p[k].x) / h, u = 1 - t;
         for (int q = 0; q < 4; q++) m->mean[i][q] = c[k][q] * (1 + 2 * t) * u * u + slope[k][q] * h * t * u * u + c[k + 1][q] * t * t * (3 - 2 * t) - slope[k + 1][q] * h * t * t * u;
+        premultiply(m->mean[i]);
     }
 }
 
@@ -89,7 +89,7 @@ static void scattered(HaloMap *m, const Fx *f)
             int same = 0;
             while (same < n && (fabsf(at[same][0] - own[k][0]) > 1e-3f || fabsf(at[same][1] - own[k][1]) > 1e-3f)) same++;
             memcpy(at[same], own[k], sizeof *at);
-            premultiplied(f->point[i].color, c[same]);
+            apart(f->point[i].color, c[same]);
             n = imax(n, same + 1);
         }
     }
@@ -121,6 +121,7 @@ static void scattered(HaloMap *m, const Fx *f)
                 for (int e = 0; e < 4; e++) q[e] += c[i][e] * k;
             }
             for (int e = 0; e < 4; e++) o[e] = sum > 0 ? q[e] / sum : 0;
+            premultiply(o);
         }
     }
     for (int turn = 0; turn < HALO_TURNS; turn++) {

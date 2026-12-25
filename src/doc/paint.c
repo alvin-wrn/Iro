@@ -1,6 +1,7 @@
 /* The paint thread and its queue. */
 #include "doc/dress.h"
 #include "doc/edit.h"
+#include "doc/live.h"
 #include "doc/paint_internal.h"
 #include "doc/part.h"
 #include "jobs/jobs.h"
@@ -16,12 +17,15 @@ typedef struct {
     void (*freeze)(Project *, void *);
     void *user;
     Edit *edit;
+    u32 ticket;
 } Op;
 
 static SRWLOCK lock = SRWLOCK_INIT;
 static CONDITION_VARIABLE wake = CONDITION_VARIABLE_INIT, idle = CONDITION_VARIABLE_INIT;
 static VEC(Op) queue;
 static bool stopping, busy;
+static u32 asked, landed;       /* the last ticket given, and the last one the interface has seen the end of */
+static bool awaited;
 static void *thread;
 static PaintEvents events;
 static volatile LONG told, undo_n, redo_n, changes, showing;
@@ -31,6 +35,7 @@ Project *work;
 static void push(Op op)
 {
     AcquireSRWLockExclusive(&lock);
+    op.ticket = ++asked;
     vec_push(&queue, op);
     ReleaseSRWLockExclusive(&lock);
     WakeConditionVariable(&wake);
@@ -61,6 +66,12 @@ void work_notify(bool structure)
 {
     if (structure) jobs_to_ui(took, work ? project_ref(work) : NULL);
     else if (!InterlockedExchange(&told, 1)) jobs_to_ui(tell, NULL);
+}
+
+static void land(void *ticket)
+{
+    landed = (u32)(uintptr_t)ticket;
+    if (awaited) { awaited = false; events.changed(true); }
 }
 
 static void say_refused(void *why) { events.refused(why); }
@@ -117,12 +128,28 @@ static void moved(u32 canvas, Store *s, int tx, int ty)
     work = p;
 }
 
+void work_lives(const Canvas *c, const Layer *l, const int box[4])
+{
+    for (int k = 0; k < c->layer.n; k++) {
+        const Layer *o = &c->layer.v[k];
+        int here[4], seen[4];
+        if (o->live.of != l->id) continue;
+        live_again(c, o, box, here);
+        if (here[0] >= here[2] || here[1] >= here[3]) continue;
+        InterlockedIncrement(&o->store->thumb.rev);
+        if (o->shown) layer_dress_again(c, o, here, seen); else memcpy(seen, here, sizeof seen);
+        view_area(c, seen);
+    }
+}
+
 static void dress_back(void)
 {
     int i = back.store ? project_find(work, back.canvas) : -1, seen[4];
     const Canvas *c = i < 0 ? NULL : work->canvas.v[i];
     for (int k = 0; c && k < c->layer.n; k++) {
-        if (c->layer.v[k].store != back.store || !c->layer.v[k].shown) continue;
+        if (c->layer.v[k].store != back.store) continue;
+        work_lives(c, &c->layer.v[k], back.box);
+        if (!c->layer.v[k].shown) continue;
         layer_dress_again(c, &c->layer.v[k], back.box, seen);
         view_area(c, seen);
     }
@@ -193,7 +220,7 @@ static void run(const Op *op)
 static bool overtaken(const Op *a, const Op *b)
 {
     return a->kind == OP_EDIT && b->kind == OP_EDIT && a->edit->gesture && a->edit->gesture == b->edit->gesture
-        && a->edit->kind == b->edit->kind && a->edit->kind != EDIT_GUIDE_ADD
+        && a->edit->kind == b->edit->kind && a->edit->kind != EDIT_GUIDE_ADD && a->edit->kind != EDIT_RELATION_ADD
         && a->edit->layer == b->edit->layer && a->edit->canvas == b->edit->canvas;
 }
 
@@ -212,12 +239,15 @@ static void loop(void *arg)
         for (int i = 0; i < queue.n; i++) vec_push(&mine, queue.v[i]);
         queue.n = 0;
         ReleaseSRWLockExclusive(&lock);
+        u32 edited = 0;
         for (int i = 0; i < mine.n; i++) {
+            if (mine.v[i].kind == OP_EDIT) edited = mine.v[i].ticket;
             if (i + 1 < mine.n && overtaken(&mine.v[i], &mine.v[i + 1])) { edit_free(mine.v[i].edit); continue; }
             run(&mine.v[i]);
         }
         stroke_flush();
         view_refresh(true);
+        if (edited) jobs_to_ui(land, (void *)(uintptr_t)edited);
     }
     vec_free(&mine);
     stroke_end();
@@ -250,6 +280,21 @@ void paint_wait(void)
     AcquireSRWLockExclusive(&lock);
     while (queue.n || busy) SleepConditionVariableSRW(&idle, &lock, INFINITE, 0);
     ReleaseSRWLockExclusive(&lock);
+}
+
+u32 paint_ticket(void)
+{
+    AcquireSRWLockShared(&lock);
+    u32 t = asked;
+    ReleaseSRWLockShared(&lock);
+    return t;
+}
+
+bool paint_landed(u32 ticket)
+{
+    if ((i32)(landed - ticket) >= 0) return true;
+    awaited = true;
+    return false;
 }
 
 void paint_open(Project *p) { push((Op){ .kind = OP_OPEN, .project = p }); }

@@ -2,6 +2,8 @@
 #include "app/halos.h"
 #include "core/str.h"
 #include "doc/blend.h"
+#include "dock/dock.h"
+#include "doc/document.h"
 #include "doc/halo.h"
 #include "fx/halo_map.h"
 #include "i18n/lang.h"
@@ -107,9 +109,38 @@ static void picture(Rect r, const Fx *f, int i, float radius)
 
 /* ---- what is held ---- */
 
-enum { NOTHING, POINT, MIDDLE, SIDE };
-static struct { u32 layer; int fx, point; float turn; } chosen = { .point = -1 };       /* turn: where on its ring it was taken */
-static struct { int what, side; float x, y, from[2], scale; } held;
+enum { NOTHING, KNOB, MIDDLE, SIDE };
+static struct { u32 layer; int fx, point; float turn[HALO_POINTS]; } chosen = { .point = -1 };     /* turn: where on its ring each one was put */
+static struct { int what, side; bool moving; float x, y, from[2], off[2], scale; } held;
+static bool ours;                       /* the halo being drawn is the one with something chosen */
+static bool recolor;
+
+/* What is chosen has the colour in use: the one it had is taken, and from then on it follows it. */
+static void follow_color(void)
+{
+    const Canvas *c = project_canvas();
+    if (c && chosen.point >= 0 && canvas_layer(c)->id == chosen.layer && dock_is_visible("effects")) recolor = true;
+}
+
+static void pick_point(const Fx *f, int i)
+{
+    chosen.point = i;
+    if (i >= 0) color_set_rgb(f->point[i].color | 0xFF000000);
+    recolor = false;
+    color_on_change(follow_color);
+}
+
+static void forget_all(void) { chosen.point = -1; memset(chosen.turn, 0, sizeof chosen.turn); }
+
+static void take_out(Fx *f, int i)
+{
+    if (ours) {
+        memmove(chosen.turn + i, chosen.turn + i + 1, (size_t)(HALO_POINTS - i - 1) * sizeof *chosen.turn);
+        chosen.turn[HALO_POINTS - 1] = 0;
+        chosen.point = -1;
+    }
+    halo_remove(f, i);
+}
 
 static void knob(float x, float y, float r, u32 c, bool on, float a)
 {
@@ -131,22 +162,24 @@ static void put(const Plane *p, const HaloPoint *h, float x, float y, float *sx,
 static int places(const Fx *f, int i, float at[4][2])
 {
     int n = halo_copies(f, i, at);
-    if ((Even)f->v[HALO_SYMMETRY] == EVEN_ALL && chosen.point == i) {
+    if ((Even)f->v[HALO_SYMMETRY] == EVEN_ALL && ours) {
         float r = at[0][0];
-        at[0][0] = cosf(chosen.turn) * r;
-        at[0][1] = sinf(chosen.turn) * r;
+        at[0][0] = cosf(chosen.turn[i]) * r;
+        at[0][1] = sinf(chosen.turn[i]) * r;
     }
     return n;
 }
 
-static int under(const Plane *p, const Fx *f)
+/* off: from the mouse to where it is seen, to move it without a jump. */
+static int under(const Plane *p, const Fx *f, float off[2])
 {
     float best = dp(9), at[4][2], x, y;
     int hit = -1;
+    off[0] = off[1] = 0;
     for (int i = 0; i < f->points; i++) for (int k = 0, n = places(f, i, at); k < n; k++) {
         put(p, &f->point[i], at[k][0], at[k][1], &x, &y);
         float d = hypotf(in.x - x, in.y - y);
-        if (d < best) { best = d; hit = i; }
+        if (d < best) { best = d; hit = i; off[0] = x - in.x; off[1] = y - in.y; }
     }
     /* a ring is taken from anywhere on it */
     if (hit < 0 && !relief && (Even)f->v[HALO_SYMMETRY] == EVEN_ALL) {
@@ -182,17 +215,18 @@ static Rect grip(const Plane *p, int k)
     return (Rect){ x - a, y - b, x + a, y + b };
 }
 
-static void take(const Plane *p, Fx *f, int i, u32 layer, bool twice, bool *changed)
+static void take(const Plane *p, Fx *f, int i, u32 layer, bool *changed)
 {
     float mx, my, s = scale_of(p, f);
     held.what = NOTHING;
     held.x = in.x;
     held.y = in.y;
-    if (chosen.layer != layer || chosen.fx != i) chosen.point = -1;
+    held.moving = false;
+    if (!ours) forget_all();
+    ours = true;
     chosen.layer = layer;
     chosen.fx = i;
-    int hit = under(p, f);
-    float turn = atan2f(p->cy - in.y, in.x - p->cx);
+    int hit = under(p, f, held.off);
     if (hit < 0 && !relief) {
         for (int k = 0; k < 4; k++) if (rect_has(rect_inset(grip(p, k), -dp(5)), in.x, in.y)) {
             held.what = SIDE;
@@ -212,13 +246,12 @@ static void take(const Plane *p, Fx *f, int i, u32 layer, bool twice, bool *chan
         if (hypotf(x, y) > 1) { chosen.point = -1; return; }
         hit = halo_add(f, (HaloPoint){ x, y, color_rgb() | 0xFF000000 });
         if (hit < 0) return;
+        chosen.turn[hit] = atan2f(y, x);
         *changed = true;
     }
-    else if (hit >= 0 && twice) { f->point[hit].color = (f->point[hit].color & 0xFF000000) | (color_rgb() & 0xFFFFFF); *changed = true; }
-    if (chosen.point != hit) chosen.turn = relief ? 0 : turn;
-    chosen.point = hit;
+    pick_point(f, hit);
     if (hit < 0) return;
-    held.what = POINT;
+    held.what = KNOB;
     held.from[0] = (float)(f->point[hit].color >> 24);
 }
 
@@ -226,16 +259,17 @@ static bool move(const Plane *p, Fx *f)
 {
     Fx was = *f;
     float dx = in.x - held.x, dy = in.y - held.y, slow = in.shift ? .1f : 1;
-    if (held.what == POINT && chosen.point < f->points && (dx != 0 || dy != 0)) {
+    held.moving |= hypotf(dx, dy) >= dp(3);          /* a click is not a drag */
+    if (held.what == KNOB && chosen.point >= 0 && chosen.point < f->points && held.moving) {
         HaloPoint *h = &f->point[chosen.point];
         if (relief) h->color = (h->color & 0xFFFFFF) | (u32)fclamp(held.from[0] - dy / (RISE * p->r) * 255 * slow, 0, 255) << 24;
         else {
-            HaloPoint q = { (in.x - p->cx) / p->r, (p->cy - in.y) / p->r, h->color };
+            HaloPoint q = { (in.x + held.off[0] - p->cx) / p->r, (p->cy - in.y - held.off[1]) / p->r, h->color };
             /* the middle and the ends are easy to find */
             float d = hypotf(q.x, q.y);
             if (d * p->r < dp(5)) q.x = q.y = 0;
             else if (fabsf(d - 1) * p->r < dp(4)) { q.x /= d; q.y /= d; }
-            if (d > 0) chosen.turn = atan2f(q.y, q.x);
+            if (d > 0) chosen.turn[chosen.point] = atan2f(q.y, q.x);
             halo_keep(f, &q);
             bool taken = false;
             for (int i = 0; i < f->points; i++) taken |= i != chosen.point && f->point[i].x == q.x && f->point[i].y == q.y;
@@ -260,17 +294,17 @@ static bool plane(Rect r, Fx *f, int i, u32 layer, bool *dragged)
     Plane p = { floorf((r.x0 + r.x1) / 2), floorf((r.y0 + r.y1) / 2), rect_w(r) / 2 - dp(15) };
     u32 id = ui_id("plane", i);
     bool changed = false;
+    float off[2];
     Act a = ui_act(id, r);
-    if (a.pressed) take(&p, f, i, layer, a.twice, &changed);
+    if (a.pressed) take(&p, f, i, layer, &changed);
     if (a.held) { changed |= move(&p, f); *dragged = true; }
     if (a.menu) {
-        int hit = under(&p, f);
-        if (hit >= 0) { halo_remove(f, hit); chosen.point = -1; changed = true; }
+        int hit = under(&p, f, off);
+        if (hit >= 0) { take_out(f, hit); changed = true; }
     }
     if (rect_empty(rect_and(r, clip_now()))) return changed;
     picture(r, f, i, p.r);
-    bool mine = chosen.layer == layer && chosen.fx == i;
-    int on = mine ? chosen.point : -1, hot = a.hot && !a.held ? under(&p, f) : -1;
+    int on = ours ? chosen.point : -1, hot = a.hot && !a.held ? under(&p, f, off) : -1;
     float at[4][2], x, y, mx = p.cx, my = p.cy;
     char said[48] = "";
     if (!relief) {
@@ -360,7 +394,7 @@ static bool made(Rect r, Fx *f, int i, u32 layer)
         else {
             Fx like = want.what < HALO_PRESETS ? halo_preset(want.what) : want.what - HALO_PRESETS < halos_count() ? *halos_at(want.what - HALO_PRESETS) : *f;
             halo_dress(f, &like);
-            chosen.point = -1;
+            if (chosen.layer == layer && chosen.fx == i) forget_all();
             changed = true;
         }
     }
@@ -401,6 +435,7 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
 {
     bool changed = false;
     char key[48];
+    ours = chosen.layer == layer && chosen.fx == i;
     Rect top = cut_top(c, dp(ROW_H)), eye = cut_right(&top, dp(ROW_H));
     cut_right(&top, dp(ROW_GAP));
     changed |= made(top, f, i, layer);
@@ -413,17 +448,22 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
     changed |= plane(rect(x, pad.y0, w, w), f, i, layer, dragged);
     cut_top(c, dp(ROW_GAP));
 
-    int on = chosen.layer == layer && chosen.fx == i && chosen.point < f->points ? chosen.point : -1;
+    int on = ours && chosen.point < f->points ? chosen.point : -1;
     if (on >= 0) {
         HaloPoint *p = &f->point[on];
+        if (recolor) {
+            u32 to = (p->color & 0xFF000000) | (color_rgb() & 0xFFFFFF);
+            recolor = false;
+            if (to != p->color) { p->color = to; changed = *dragged = true; }
+        }
         Rect row = cut_top(c, dp(ROW_H)), sw = cut_left(&row, dp(ROW_H));
         Act a = ui_act(ui_id("ink", i), sw);
         draw_rect(sw, dp(3), a.hot ? theme.text : theme.raised);
         draw_rect(rect_inset(sw, dp(2)), dp(2), p->color | 0xFF000000);
-        if (a.hot) ui_tip(ui_id("ink", i), sw, tr("fx.color.hint"));
-        if (a.clicked) { p->color = (p->color & 0xFF000000) | (color_rgb() & 0xFFFFFF); changed = true; }
+        if (a.hot) ui_tip(ui_id("ink", i), sw, tr("halo.color.hint"));
+        if (a.clicked) { color_set_rgb(p->color | 0xFF000000); dock_open("color"); }
         cut_left(&row, dp(ROW_GAP));
-        if (small_button(ui_id("remove", i), cut_right(&row, dp(ROW_H)), "clear", tr("halo.remove"), true)) { halo_remove(f, on); chosen.point = -1; changed = true; }
+        if (small_button(ui_id("remove", i), cut_right(&row, dp(ROW_H)), "clear", tr("halo.remove"), true)) { take_out(f, on); changed = true; }
         else {
             double o = (double)(p->color >> 24) / 2.55;
             cut_right(&row, dp(ROW_GAP));
@@ -436,7 +476,7 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
     const char *names[EVEN_COUNT];
     for (int k = 0; k < EVEN_COUNT; k++) { snprintf(key, sizeof key, "halo.even.%s", even_ids[k]); names[k] = tr(key); }
     int now = (int)even;
-    if (dropdown(ui_id("even", i), labelled(c, tr("fx.halo.symmetry"), 76), names, EVEN_COUNT, NULL, &now)) { halo_set_even(f, (Even)now); chosen.point = -1; changed = true; }
+    if (dropdown(ui_id("even", i), labelled(c, tr("fx.halo.symmetry"), 76), names, EVEN_COUNT, NULL, &now)) { halo_set_even(f, (Even)now); if (ours) forget_all(); changed = true; }
 
     if (even == EVEN_ALL) changed |= length(c, f, i, HALO_RIGHT, "halo.length", dragged);
     else {

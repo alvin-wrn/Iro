@@ -34,7 +34,10 @@ Hsv rgb_to_hsv(u32 c, Hsv old)
 Hsv color_hsv(void) { return now; }
 u32 color_rgb(void) { return hsv_to_rgb(now); }
 u32 color_other(void) { return hsv_to_rgb(other); }
-void color_set_hsv(Hsv c) { now = c; ui_dirty_all(); }
+static void (*listener)(void);
+void color_on_change(void (*fn)(void)) { listener = fn; }
+static void changed(void) { ui_dirty_all(); if (listener) listener(); }
+void color_set_hsv(Hsv c) { now = c; changed(); }
 
 void color_set_rgb(u32 c)
 {
@@ -46,5 +49,5 @@ void color_swap(void)
     Hsv t = now;
     now = other;
     other = t;
-    ui_dirty_all();
+    changed();
 }

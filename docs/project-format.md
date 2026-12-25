@@ -81,6 +81,10 @@ A block without paint is not written.
 - `preview` says where the small picture for the list of projects is, so the list does not read the layers.
 - Without `background`, the canvas is transparent.
 - `freeGuides` are the slanted ones, which go through `x`, `y` at `angle` degrees, and the arcs, with their center there: `sweep` degrees from `angle` on. They are apart so that an earlier Iro reads the others.
+- A guide has a `layer` when it goes with one, which is its place in `layers`, and an `id` when something of the project names it.
+- `relations` are what ties two things: `kind` is one of `relation_ids`, and `from` and `to` are a guide, a point of a layer or, when they say nothing, the origin. `value` is in pixels or degrees, and `along` says whether a distance is only sideways or downwards. One that is not true when the project is opened is left out.
+- A layer with `shows` is a live one: it shows another `layer`, mirrored in a `guide`, or moved, turned and scaled. Its pixels are in its blocks too, for a program that does not know about it.
+- `restX` and `restY` are the part of a pixel that a tied layer is away from where its relations want it.
 - Layers go from the bottom to the top. `firstBlock` and `blocks` say which rows of the table are theirs.
 - The names of `mode` are in `color_mode_ids`, those of `print` in `print_ids`, those of `blend` in `blend_ids`, and those of `media` in `media_ids`.
 

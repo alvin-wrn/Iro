@@ -1,6 +1,8 @@
 /* The effects of the active layer, and what ties it to others. */
 #include "core/str.h"
 #include "doc/edit.h"
+#include "doc/halo.h"
+#include "doc/paint.h"
 #include "i18n/lang.h"
 #include "panels/halo_editor.h"
 #include "panels/panel.h"
@@ -13,12 +15,12 @@ static Scroll scroll;
 
 /* What is shown goes ahead of the project while something is dragged: making an effect
    takes longer than drawing the panel. */
-static struct { Effects now; const Effects *from; u32 layer; } list;
+static struct { Effects now; const Effects *from; u32 layer, ticket; } list;
 
 static void follow(const Layer *l)
 {
     bool dragging = in.down[MOUSE_LEFT] || in.down[MOUSE_RIGHT];
-    if (list.layer == l->id && (list.from == l->fx || dragging)) return;
+    if (list.layer == l->id && (list.from == l->fx || dragging || !paint_landed(list.ticket))) return;
     list.layer = l->id;
     list.from = l->fx;
     if (l->fx) list.now = *l->fx; else memset(&list.now, 0, sizeof list.now);
@@ -27,6 +29,7 @@ static void follow(const Layer *l)
 static void send(bool dragged)
 {
     edit_do((Edit){ .kind = EDIT_LAYER_EFFECTS, .layer = list.layer, .fx = list.now.n ? effects_new(&list.now) : NULL, .gesture = dragged ? ui_gesture() : 0 });
+    list.ticket = paint_ticket();
     ui_dirty_all();
 }
 
@@ -37,18 +40,37 @@ static void add(void *kind)
     send(false);
 }
 
+/* The halos asked for most, ready made. */
+static void add_halo(void *preset)
+{
+    if (list.now.n == FX_MOST) return;
+    list.now.v[list.now.n++] = halo_preset((int)(intptr_t)preset);
+    send(false);
+}
+
 static void adding(Rect r)
 {
     if (!button(ui_id("add", 0), r, tr("fx.add"), BUTTON_PLAIN, list.now.n < FX_MOST)) return;
-    MenuItem m[FX_KINDS] = { 0 };
+    static const int ready[] = { 0, 1, 3 };
+    MenuItem m[FX_KINDS + COUNT(ready)] = { 0 };
     char key[32];
-    for (int i = 0; i < FX_KINDS; i++) {
+    int n = 0;
+    for (int k = -1; k < FX_KINDS; k++) {               /* the halo goes first, with those made of it */
+        int i = k < 0 ? FX_HALO : k;
+        if (k == FX_HALO) continue;
         snprintf(key, sizeof key, "fx.%s", fx_info[i].id);
-        str_copy(m[i].label, sizeof m[i].label, tr(key));
-        m[i].run = add;
-        m[i].user = (void *)(intptr_t)i;
+        str_copy(m[n].label, sizeof m[n].label, tr(key));
+        m[n].group = k >= 0;
+        m[n].run = add;
+        m[n++].user = (void *)(intptr_t)i;
+        for (int q = 0; k < 0 && q < COUNT(ready); q++) {
+            snprintf(key, sizeof key, "halo.%s", halo_preset_ids[ready[q]]);
+            str_copy(m[n].label, sizeof m[n].label, tr(key));
+            m[n].run = add_halo;
+            m[n++].user = (void *)(intptr_t)ready[q];
+        }
     }
-    menu_open(m, FX_KINDS, r);
+    menu_open(m, n, r);
 }
 
 static void one(Rect *c, int i)

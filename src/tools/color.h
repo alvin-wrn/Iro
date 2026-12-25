@@ -16,5 +16,6 @@ void color_set_hsv(Hsv c);
 void color_set_rgb(u32 rgb);
 u32 color_other(void);                      /* the second colour */
 void color_swap(void);
+void color_on_change(void (*fn)(void));     /* only one: whoever wants what it has chosen to change with it */
 
 #endif

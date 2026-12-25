@@ -15,6 +15,12 @@ void paint_start(const PaintEvents *ev);
 void paint_stop(void);
 void paint_wait(void);                      /* until all that was asked is done */
 
+/* For what goes ahead of the project while an edit is on its way: the ticket of the last thing asked,
+   to be taken right after edit_do, and whether its result, or its refusal, is already in
+   project_current(). When it was not, `changed` is called once it is. On the interface thread. */
+u32 paint_ticket(void);
+bool paint_landed(u32 ticket);
+
 /* Becomes project_current() when its turn comes; NULL closes. Takes it. */
 void paint_open(Project *p);
 void paint_undo(void);

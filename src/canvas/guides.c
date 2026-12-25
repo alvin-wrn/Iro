@@ -1,13 +1,14 @@
 #include "canvas/guides.h"
 #include "canvas/assist.h"
 #include "canvas/snap.h"
+#include "canvas/ties.h"
 #include "doc/edit.h"
 
 #define COLOR 0xFF3FB6D9u       /* far from the colours of the interface and of most pictures */
 #define ARM 64.f                /* from the point of a line to what turns it, in dp */
 
 /* made: it is in the document already, and it is number `which`. */
-static struct { bool on, made, moved; int which; u32 gesture; GuidePart part; Guide from, now; double x, y; float sx, sy; } drag;
+static struct { bool on, made, moved, more; int which; u32 gesture; GuidePart part; Guide from, now; double x, y; float sx, sy; } drag;
 static int over = -1;
 static GuidePart over_part;
 
@@ -82,6 +83,7 @@ static void end(void)
     bool out = thrown(), asked = drag.moved || drag.now.shape != GUIDE_STRAIGHT;
     if (!drag.made && !out && asked) edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = -1, .guide = drag.now });
     if (drag.made && out) edit_do((Edit){ .kind = EDIT_GUIDE_DELETE, .a = drag.which, .gesture = drag.gesture });
+    if (drag.made && !drag.moved) ties_pick((End){ .kind = END_GUIDE, .id = drag.from.id }, drag.more);
     drag.on = false;
     snap_release();
 }
@@ -92,6 +94,7 @@ static void hold(Guide g, GuidePart part, int which)
     drag.on = true;
     drag.made = which >= 0;
     drag.which = which;
+    drag.more = in.shift || in.ctrl;
     drag.part = part;
     drag.from = drag.now = g;
     drag.x = view_back_x(in.x);
@@ -181,7 +184,10 @@ bool guides_mouse(const Project *p, const Canvas *c, Rect top, Rect left, Rect c
     }
     if (!can_take || !assist.guides || assist.locked || !ui_over(view_now.box)) return false;
     find(c, p->aspect);
-    if (over < 0) return false;
+    if (over < 0) {
+        if (in.pressed[MOUSE_LEFT] && ties.n) { ties.n = 0; ui_dirty_all(); }
+        return false;
+    }
     ui_set_cursor(cursor_of(&c->guide.v[over], over_part));
     if (ui_act(ui_id("guide", 0), view_now.box).pressed) {
         hold(c->guide.v[over], over_part, over);
@@ -269,8 +275,9 @@ void guides_draw(const Project *p, const Canvas *c, bool handles)
     if (assist.guides)
         for (int i = 0; i < c->guide.n; i++) {
             const Guide *g = &c->guide.v[i];
-            shape(g, p->aspect, i == held ? theme.accent : COLOR);
-            if (handles && !assist.locked) handles_of(g, p->aspect, i == held ? theme.accent : COLOR, i == held);
+            bool on = i == held || ties_picked(END_GUIDE, g->id);
+            shape(g, p->aspect, on ? theme.accent : COLOR);
+            if (handles && !assist.locked) handles_of(g, p->aspect, on ? theme.accent : COLOR, i == held);
         }
     SnapHold h = snap_hold();
     for (int k = 0; k < 2; k++) {
