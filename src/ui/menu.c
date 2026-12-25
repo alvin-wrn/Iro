@@ -103,7 +103,7 @@ static bool rows(int k, bool moved)
             l->current = i;
             if (!k) { level[1].current = -1; unfold(m->sub[0] && !m->disabled ? i : -1); }
         }
-        if (a.clicked || (ui_over(row) && in.released[MOUSE_RIGHT])) hit = i;
+        if (a.clicked) hit = i;             /* never with the right one: who presses it again wants the menu, not what is under it */
         if ((l->current == i || (!k && beside == i)) && !m->disabled) draw_rect(row, dp(3), theme.hover);
         u32 fg = m->disabled ? color_alpha(theme.muted, .5f) : theme.text;
         Rect t = row;
@@ -167,8 +167,10 @@ void menu_layout(void)
     float w, h;
     Rect win = ui_window();
     measure(&level[0], fmax2(dp(150), rect_w(anchor)), &w, &h);
-    float x = anchor.x0, y = anchor.y1 + (rect_empty(anchor) ? 0 : dp(2));
-    if (y + h > win.y1 - dp(4)) y = fmax2(dp(4), rect_empty(anchor) ? win.y1 - h - dp(4) : anchor.y0 - h - dp(4));
+    bool point = rect_empty(anchor);        /* where the mouse is: it stays out of the menu, at whichever side there is room */
+    float x = anchor.x0 + (point ? 1 : 0), y = anchor.y1 + (point ? 1 : dp(2));
+    if (point && x + w > win.x1 - dp(4) && anchor.x0 - w >= dp(4)) x = anchor.x0 - w;
+    if (y + h > win.y1 - dp(4)) y = !point ? fmax2(dp(4), anchor.y0 - h - dp(4)) : anchor.y0 - h >= dp(4) ? anchor.y0 - h : fmax2(dp(4), win.y1 - h - dp(4));
     x = fclamp(x, dp(4), fmax2(dp(4), win.x1 - w - dp(4)));
     level[0].box = rect_round(rect(x, y, w, h));
     Rect all = level[0].box;

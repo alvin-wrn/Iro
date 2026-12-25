@@ -6,6 +6,8 @@
      drop x y file | size w h | shot file.bmp | close
      hold s|c|a | let: Shift, Ctrl and Alt, or several, as in ca, are down for the steps between them
      rdrag x0 y0 x1 y1: with the right button
+     rlat x y px py n ms: as lat, but right clicks; the window may be covered, and has to draw with the processor
+     still x y: a right click with the mouse already there, as a hand does it; no move goes before it
      lat x y px py n ms: clicks n times at x y, every ms, and says how long the
      pixel px py takes to change on the real screen (the window must be in sight) */
 #include "core/str.h"
@@ -92,6 +94,36 @@ static void latency(int x, int y, int px, int py, int n, int every)
     puts("ms");
 }
 
+/* The same with right clicks, and nothing else said to the window: not even a picture is asked
+   of it, for that wakes it up. Only with the processor can its pixels be read so. */
+static void latency_right(int x, int y, int px, int py, int n, int every)
+{
+    LARGE_INTEGER f, a, b;
+    HWND child = GetWindow(found, GW_CHILD);
+    HDC from = GetDC(child ? child : found);
+    QueryPerformanceFrequency(&f);
+    for (int i = 0; i < n; i++) {
+        double ms = 0;
+        COLORREF was = GetPixel(from, px, py);
+        PostMessageW(found, WM_RBUTTONDOWN, MK_RBUTTON, MAKELPARAM(x, y));
+        Sleep(60);
+        QueryPerformanceCounter(&a);
+        PostMessageW(found, WM_RBUTTONUP, 0, MAKELPARAM(x, y));
+        while (GetPixel(from, px, py) == was && ms < 1000) {
+            Sleep(1);
+            QueryPerformanceCounter(&b);
+            ms = (double)(b.QuadPart - a.QuadPart) * 1000 / (double)f.QuadPart;
+        }
+        if (ms < 1000) printf("%.0f ", ms); else printf("(never) ");
+        PostMessageW(found, WM_KEYDOWN, VK_ESCAPE, 0);
+        PostMessageW(found, WM_KEYUP, VK_ESCAPE, 0);
+        Sleep((DWORD)every);
+        PostMessageW(found, WM_MOUSEMOVE, 0, MAKELPARAM(x, y - 1 - i % 2));    /* so that the next one starts from what is seen */
+        PostMessageW(found, WM_MOUSEMOVE, 0, MAKELPARAM(x, y));
+        Sleep((DWORD)every);
+    }
+    puts("ms");
+}
 int main(int argc, char **argv)
 {
     SetProcessDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
@@ -109,6 +141,7 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "click")) { send(WM_MOUSEMOVE, 0, x, y); send(WM_LBUTTONDOWN, MK_LBUTTON, x, y); send(WM_LBUTTONUP, 0, x, y); i += 2; }
         else if (!strcmp(a, "double")) { for (int k = 0; k < 2; k++) { send(WM_LBUTTONDOWN, MK_LBUTTON, x, y); send(WM_LBUTTONUP, 0, x, y); } i += 2; }
         else if (!strcmp(a, "right")) { send(WM_MOUSEMOVE, 0, x, y); send(WM_RBUTTONDOWN, MK_RBUTTON, x, y); send(WM_RBUTTONUP, 0, x, y); i += 2; }
+        else if (!strcmp(a, "still")) { send(WM_RBUTTONDOWN, MK_RBUTTON, x, y); send(WM_RBUTTONUP, 0, x, y); i += 2; }
         else if (!strcmp(a, "drag")) {
             int x1 = N(3), y1 = N(4);
             send(WM_MOUSEMOVE, 0, x, y);
@@ -138,6 +171,7 @@ int main(int argc, char **argv)
         }
         else if (!strcmp(a, "type")) { for (const char *p = argv[++i]; *p;) { PostMessageW(found, WM_CHAR, utf8_next(&p), 0); Sleep(15); } }
         else if (!strcmp(a, "lat")) { latency(x, y, N(3), N(4), N(5), N(6)); i += 6; }
+        else if (!strcmp(a, "rlat")) { latency_right(x, y, N(3), N(4), N(5), N(6)); i += 6; }
         else if (!strcmp(a, "rdrag")) {
             int x1 = N(3), y1 = N(4);
             send(WM_MOUSEMOVE, 0, x, y);

@@ -91,7 +91,7 @@ void ui_redraw_all(void) { ui_dirty_all(); everything = true; }
 
 bool ui_pending(void)
 {
-    if (everything || layout_dirty || again) return true;
+    if (everything || layout_dirty || again || damage.n) return true;      /* damage: a click is answered at once but drawn later */
     for (int i = 0; i < stack.n; i++) if (stack.v[i]->dirty) return true;
     return false;
 }

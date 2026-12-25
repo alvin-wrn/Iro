@@ -84,6 +84,21 @@ int main(void)
     wheel(false, false, 1);
     CHECK(view_now.zoom == zoom && view_now.oy > oy);
 
+    /* what a click changes is still to be drawn, and the loop has to know: no other thing may come after it */
+    ui_frame(true);
+    CHECK(!ui_pending());
+    click(20, 70);
+    CHECK(menu_is_open() && ui_pending());
+    ui_frame(true);
+    CHECK(!ui_pending());
+    /* the right one runs nothing, wherever the menu is */
+    int was = choice;
+    mouse(MOUSE_RIGHT, true, 20, 125);
+    mouse(MOUSE_RIGHT, false, 20, 125);
+    CHECK(choice == was);
+    menu_close();
+    ui_frame(true);
+
     /* the left button puts the value under the mouse; the right one moves it from where it is */
     mouse(MOUSE_LEFT, true, 20, 10);
     mouse(MOUSE_LEFT, false, 20, 10);
