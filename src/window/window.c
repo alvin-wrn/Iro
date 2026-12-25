@@ -4,6 +4,7 @@
 #include "render/device.h"
 #include "ui/ui.h"
 #include "window/frame.h"
+#include "window/pen.h"
 #include <dwmapi.h>
 #include <shellapi.h>
 
@@ -50,6 +51,7 @@ static void button(int b, bool press, LPARAM l)
         count = b == lb && near_ && t - last <= GetDoubleClickTime() ? count % 2 + 1 : 1;
         last = t; lx = x; ly = y; lb = b;
         SetCapture(hwnd);
+        pen_is_it(&in.pressure, &in.eraser);
     }
     ui_mouse_button(b, press, count);
     if (!press && !in.down[0] && !in.down[1] && !in.down[2] && !frame_busy() && GetCapture() == hwnd) ReleaseCapture();
@@ -69,6 +71,9 @@ static void moved(LPARAM l)
     int e = dragging ? 0 : frame_edge_at(hwnd, x, y, scale);
     if (e) { ui_mouse_leave(); set_cursor(frame_edge_cursor(e)); return; }
     mods();
+    float pressure;
+    bool eraser;
+    if (!pen_is_it(&pressure, &eraser)) ui_mouse_trail((float)x, (float)y, 1, false);
     ui_mouse_move((float)x, (float)y);
 }
 
@@ -135,6 +140,8 @@ static LRESULT CALLBACK proc(HWND h, UINT m, WPARAM w, LPARAM l)
         if (LOWORD(l) != HTCLIENT) break;
         SetCursor(shape ? LoadCursorW(NULL, shape) : NULL);
         return TRUE;
+    case WM_POINTERDOWN: case WM_POINTERUPDATE: pen_message(h, w); break;       /* and then they become those of a mouse */
+    case 0x02CC: return 0x10009;            /* WM_TABLET_QUERYSYSTEMGESTURESTATUS: pressing and waiting is not a right click, nor are there flicks */
     case WM_MOUSEMOVE: moved(l); return 0;
     case WM_MOUSELEAVE: tracking = false; if (!GetCapture()) ui_mouse_leave(); return 0;
     case WM_LBUTTONDOWN: {

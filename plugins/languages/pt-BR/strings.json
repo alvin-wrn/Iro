@@ -544,5 +544,7 @@
   "mask.off": "Desativar",
   "mask.invert": "Inverter",
   "mask.bake": "Aplicar aos pixels",
-  "mask.delete": "Excluir"
+  "mask.delete": "Excluir",
+  "brush.by.size": "Pressão da caneta: tamanho",
+  "brush.by.flow": "Pressão da caneta: fluxo"
 }

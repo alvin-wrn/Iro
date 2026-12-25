@@ -34,10 +34,12 @@ typedef struct {
     float flow;             /* what each dab adds */
     float spacing;          /* between dabs, in diameters */
     bool erase;
+    bool by_size, by_flow;  /* the pressure makes it smaller, or lighter */
 } Brush;
 
 void paint_begin(const Brush *b);
 void paint_to(float x, float y);            /* a line of dabs from the last point */
+void paint_pressed(float x, float y, float pressure);          /* the same, with a pen: from 0 to 1 */
 void paint_dab(float x, float y, float size, float alpha);     /* a single one, anywhere */
 void paint_end(void);
 

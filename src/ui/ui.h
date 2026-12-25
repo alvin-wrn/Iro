@@ -25,6 +25,10 @@ typedef struct {
     bool shift, ctrl, alt;
     int keys[8], nkeys;             /* virtual key codes, with repeats */
     char text[64];                  /* typed characters */
+    float pressure;                 /* of a pen, 0 to 1; with the mouse always 1 */
+    bool eraser;                    /* the other end of the pen */
+    struct { float x, y, pressure; } trail[128];    /* all the places it went through since the last time, the last one too */
+    int ntrail;
 } Input;
 
 extern Input in;
@@ -55,6 +59,7 @@ UiStats ui_stats(void);
 
 /* Input, from the window. */
 void ui_mouse_move(float x, float y);
+void ui_mouse_trail(float x, float y, float pressure, bool eraser);      /* before moving to the last of them */
 void ui_mouse_leave(void);
 void ui_mouse_button(int button, bool down, int clicks);
 void ui_mouse_wheel(float notches);

@@ -544,5 +544,7 @@
   "mask.off": "Turn off",
   "mask.invert": "Invert",
   "mask.bake": "Apply to the pixels",
-  "mask.delete": "Delete"
+  "mask.delete": "Delete",
+  "brush.by.size": "Pen pressure: size",
+  "brush.by.flow": "Pen pressure: flow"
 }

@@ -36,7 +36,7 @@ static void strip(Rect r, const Project *p)
     if (small_button(ui_id("add", 0), add, "plus", tr("image.add"), true)) command_run("image.add");
 }
 
-static ToolEvent event(void) { return (ToolEvent){ view_back_x(in.x), view_back_y(in.y), in.x, in.y, in.shift, in.ctrl, in.alt }; }
+static ToolEvent event(void) { return (ToolEvent){ view_back_x(in.x), view_back_y(in.y), in.x, in.y, in.shift, in.ctrl, in.alt, in.pressure, in.eraser }; }
 
 static void mouse(Rect box, bool taken)
 {
@@ -72,7 +72,18 @@ static void mouse(Rect box, bool taken)
     }
     /* whatever happens to the choice, the stroke ends with the tool that began it */
     for (int i = 0; i < tool_count(); i++) if (!strcmp(tool_at(i)->id, held_id)) held = tool_at(i);
-    if (drawing && !a.pressed && held && held->move && (e.sx != lx || e.sy != ly)) held->move(&e, held->user);
+    if (drawing && !a.pressed && held && held->move) {
+        for (int i = 0; held->every && i < in.ntrail; i++) {
+            ToolEvent p = e;
+            p.sx = in.trail[i].x;
+            p.sy = in.trail[i].y;
+            p.x = view_back_x(p.sx);
+            p.y = view_back_y(p.sy);
+            p.pressure = in.trail[i].pressure;
+            held->move(&p, held->user);
+        }
+        if ((e.sx != lx || e.sy != ly) && !(held->every && in.ntrail)) held->move(&e, held->user);
+    }
     if (drawing && !in.down[MOUSE_LEFT]) {
         drawing = false;
         if (held && held->up) held->up(&e, held->user);

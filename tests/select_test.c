@@ -227,6 +227,45 @@ static void masks(void)
     CHECK(now()->layer.n == 1 && !top()->mask && seen(50, 50) == was[0] && seen(230, 210) == was[1] && seen(80, 210) == was[2]);
 }
 
+/* How wide what is painted is there. */
+static int wide(int x)
+{
+    int n = 0;
+    for (int y = 0; y < H; y++) n += pixel(top()->store, x, y) >> 24 > 127;
+    return n;
+}
+
+static void pressure(void)
+{
+    start();
+    Brush b = { .color = red, .size = 80, .hardness = 1, .opacity = 1, .flow = 1, .spacing = .05f, .by_size = true };
+    paint_begin(&b);
+    paint_pressed(100, 250, .25f);
+    paint_pressed(300, 250, .25f);
+    paint_pressed(500, 250, 1);
+    paint_pressed(600, 250, 1);
+    paint_end();
+    CHECK(abs(wide(200) - 20) <= 1 && abs(wide(400) - 50) <= 2 && abs(wide(560) - 80) <= 1);
+    paint_undo();
+    /* in how many pieces it comes makes no difference */
+    b.flow = .3f;
+    b.by_flow = true;
+    u32 one[7], many[7];
+    paint_begin(&b);
+    paint_pressed(100, 250, .5f);
+    paint_pressed(600, 250, .5f);
+    paint_end();
+    CHECK(abs(wide(300) - 40) <= 2);
+    for (int i = 0; i < 7; i++) one[i] = pixel(top()->store, 150 + i * 60, 250);
+    paint_undo();
+    paint_begin(&b);
+    for (int x = 100; x <= 600; x++) paint_pressed((float)x, 250, .5f);
+    paint_end();
+    int most = 0;
+    for (int i = 0; i < 7; i++) { many[i] = pixel(top()->store, 150 + i * 60, 250); most = imax(most, abs((int)(one[i] >> 24) - (int)(many[i] >> 24))); }
+    CHECK(most <= 2);
+}
+
 static void speed(void)
 {
     Canvas *c = canvas_make("big", 4096, 3072, 0, "a");
@@ -254,6 +293,7 @@ int main(void)
     colours();
     inside();
     masks();
+    pressure();
     speed();
     paint_open(NULL);
     paint_wait();

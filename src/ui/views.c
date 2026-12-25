@@ -192,7 +192,7 @@ static void end_input(void)
     memset(in.pressed, 0, sizeof in.pressed);
     memset(in.released, 0, sizeof in.released);
     in.wheel = 0;
-    in.clicks = in.nkeys = 0;
+    in.clicks = in.nkeys = in.ntrail = 0;
     in.text[0] = 0;
 }
 
@@ -279,6 +279,19 @@ void ui_mouse_move(float x, float y)
         if (order.v[i]->id != TIP_VIEW && rect_has(rect_inset(order.v[i]->r, order.v[i]->margin), x, y)) { ui_dirty(order.v[i]->id); return; }
 }
 
+void ui_mouse_trail(float x, float y, float pressure, bool eraser)
+{
+    in.pressure = pressure;
+    in.eraser = eraser;
+    if (in.ntrail == COUNT(in.trail)) {         /* half of them say nearly the same */
+        for (int i = 0; i < COUNT(in.trail) / 2; i++) in.trail[i] = in.trail[i * 2 + 1];
+        in.ntrail /= 2;
+    }
+    in.trail[in.ntrail].x = x;
+    in.trail[in.ntrail].y = y;
+    in.trail[in.ntrail++].pressure = pressure;
+}
+
 void ui_mouse_leave(void)
 {
     in.inside = false;
@@ -289,7 +302,7 @@ void ui_mouse_leave(void)
 void ui_mouse_button(int b, bool down, int clicks)
 {
     in.down[b] = down;
-    if (down) { gesture++; in.pressed[b] = true; in.clicks = clicks; tip.id = 0; }
+    if (down) { gesture++; in.pressed[b] = true; in.ntrail = 0; in.clicks = clicks; tip.id = 0; }
     else in.released[b] = true;
     ui_dirty_all();
 }

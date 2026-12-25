@@ -20,7 +20,7 @@ void view_refresh(bool thumbs);                                 /* makes what is
 
 /* stroke.c */
 void stroke_begin(const Brush *b);
-void stroke_to(float x, float y);
+void stroke_to(float x, float y, float pressure);
 void stroke_dab(float x, float y, float r, float alpha);
 void stroke_flush(void);
 void stroke_end(void);

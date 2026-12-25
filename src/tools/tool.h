@@ -9,6 +9,8 @@ typedef struct {
     float x, y;                 /* in the picture, in pixels */
     float sx, sy;               /* on the window */
     bool shift, ctrl, alt;
+    float pressure;             /* 0 to 1 */
+    bool eraser;                /* it is the other end of the pen */
 } ToolEvent;
 
 typedef struct {
@@ -26,6 +28,7 @@ typedef struct {
     void (*over)(const ToolEvent *e, bool here, void *user);        /* draws over the picture; here: the pointer is on it */
     void (*leave)(void *user);  /* another one was chosen, or the canvas is not seen any more */
     void *user;
+    bool every;                 /* it wants all the places the mouse went through, and not only where it is */
     const void *owner;
 } Tool;
 

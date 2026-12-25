@@ -21,7 +21,7 @@ static Store *store;
 static Project *unwritten;
 static Cover *mask;                     /* what is painted on, if it is not the pixels */
 static int grey;                        /* and with what */
-static float last_x, last_y, rest;
+static float last_x, last_y, last_p, rest;      /* rest: how much of the way to the next dab is done, of 1 */
 static VEC(Touched) touched;
 static VEC(Dab) dabs;
 
@@ -191,21 +191,35 @@ static void dab(float x, float y, float r, float alpha)
 
 void stroke_dab(float x, float y, float r, float alpha) { if (stroking) dab(x, y, r, alpha); }
 
-void stroke_to(float x, float y)
+/* One dab as the pressure leaves it. Returns how far the next one goes. */
+static float press(float x, float y, float p, bool draw)
+{
+    float size = brush.by_size ? fmax2(brush.size * p, fmin2(brush.size, 1)) : brush.size;
+    if (draw) dab(x, y, size / 2, brush.by_flow ? brush.flow * p : brush.flow);
+    return fmax2(.5f, size * brush.spacing);
+}
+
+void stroke_to(float x, float y, float pressure)
 {
     if (!stroking) return;
-    float r = brush.size / 2, step = fmax2(.5f, brush.size * brush.spacing);
-    if (!has_last) { dab(x, y, r, brush.flow); rest = 0; }
+    float p = fclamp(pressure, 0, 1);
+    if (!has_last) { press(x, y, p, true); rest = 0; }
     else {
-        float dx = x - last_x, dy = y - last_y, len = hypotf(dx, dy), t = step - rest;
-        for (; t <= len; t += step) dab(last_x + dx * t / len, last_y + dy * t / len, r, brush.flow);
-        rest = len - (t - step);
+        float dx = x - last_x, dy = y - last_y, len = hypotf(dx, dy), t = 0;
+        /* the distance between them changes with their size */
+        while (len > 0) {
+            float step = press(0, 0, last_p + (p - last_p) * t / len, false), left = (1 - rest) * step;
+            if (t + left > len) { rest += (len - t) / step; break; }
+            t += left;
+            rest = 0;
+            press(last_x + dx * t / len, last_y + dy * t / len, last_p + (p - last_p) * t / len, true);
+        }
     }
     last_x = x;
     last_y = y;
+    last_p = p;
     has_last = true;
 }
-
 void stroke_begin(const Brush *b)
 {
     stroke_end();

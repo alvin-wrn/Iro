@@ -177,7 +177,7 @@ static void run(const Op *op)
     switch (op->kind) {
     case OP_OPEN: stroke_end(); open_project(op->project); break;
     case OP_BEGIN: stroke_begin(&op->brush); break;
-    case OP_TO: stroke_to(op->x, op->y); break;
+    case OP_TO: stroke_to(op->x, op->y, op->alpha); break;
     case OP_DAB: stroke_dab(op->x, op->y, op->size / 2, op->alpha); break;
     case OP_END: stroke_end(); break;
     case OP_UNDO: case OP_REDO: step(op->kind == OP_REDO); break;
@@ -261,7 +261,8 @@ u32 paint_changes(void) { return (u32)changes; }
 u64 paint_history_bytes(void) { return history_bytes(); }
 
 void paint_begin(const Brush *b) { push((Op){ .kind = OP_BEGIN, .brush = *b }); }
-void paint_to(float x, float y) { push((Op){ .kind = OP_TO, .x = x, .y = y }); }
+void paint_to(float x, float y) { paint_pressed(x, y, 1); }
+void paint_pressed(float x, float y, float pressure) { push((Op){ .kind = OP_TO, .x = x, .y = y, .alpha = pressure }); }
 void paint_dab(float x, float y, float size, float a) { push((Op){ .kind = OP_DAB, .x = x, .y = y, .size = size, .alpha = a }); }
 void paint_end(void) { push((Op){ .kind = OP_END }); }
 void paint_filter(PaintFilter fn, void *user) { push((Op){ .kind = OP_FILTER, .filter = fn, .user = user }); }
