@@ -2,6 +2,7 @@
 #include "canvas/assist.h"
 #include "core/json.h"
 #include "dock/dock.h"
+#include "panels/swatches.h"
 #include "platform/fs.h"
 
 Config config = { .language = "en", .theme = "iro-dark" };
@@ -49,6 +50,7 @@ void config_load(const char *dir)
     for (int i = 0; i < MODE_COUNT; i++) if (!strcmp(json_str(j, "render", "auto"), modes[i])) config.render = (RenderMode)i;
     config.window = (Placement){ (int)json_num(w, "x", 0), (int)json_num(w, "y", 0), (int)json_num(w, "w", 0), (int)json_num(w, "h", 0), json_bool(w, "maximized", false) };
     assist_load(json_get(j, "assist"));
+    swatches = (Swatches){ json_bool(j, "swatches", false), (int)json_num(j, "harmony", 0) };
     json_each(d, json_get(j, "disabled")) if (d->type == JSON_STR) vec_push(&disabled, mem_strdup(d->str));
 }
 
@@ -78,6 +80,8 @@ void config_save(void)
     for (int i = 0; i < disabled.n; i++) jw_str(&w, NULL, disabled.v[i]);
     jw_end(&w, ']');
     assist_save(&w, "assist");
+    jw_bool(&w, "swatches", swatches.on);
+    jw_num(&w, "harmony", swatches.harmony);
     jw_num(&w, "layoutVersion", LAYOUT);
     dock_save(&w, "layout");
     jw_end(&w, '}');

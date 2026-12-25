@@ -5,6 +5,7 @@
 #include "i18n/lang.h"
 #include "jobs/jobs.h"
 #include "panels/panel.h"
+#include "panels/swatches.h"
 #include "tools/color.h"
 #include "ui/widgets.h"
 
@@ -47,11 +48,21 @@ static void wheel(Rect r)
     u32 hue = hsv_to_rgb((Hsv){ c.h, 1, 1 });
     draw_gradient(sq, dp(4), 0xFFFFFFFF, hue, 0xFF000000, 0xFF000000);
     float a = c.h * 2 * IRO_PI, m = R - th / 2;
+    if (swatches.on) {                  /* where those that go with it are */
+        float turn[HARMONY_MOST], from;
+        u32 of = swatches_base(&from);
+        int n = harmony_turns((Harmony)swatches.harmony, turn);
+        for (int i = 0; i < n; i++) {
+            float t = (from + turn[i]) * 2 * IRO_PI, x = cx + sinf(t) * m, y = cy - cosf(t) * m, k = dp(4);
+            draw_rect((Rect){ x - k - 1, y - k - 1, x + k + 1, y + k + 1 }, k + 1, 0x90000000);
+            draw_rect((Rect){ x - k, y - k, x + k, y + k }, k, harmony_color((Harmony)swatches.harmony, of, from, i, HARMONY_TONES / 2));
+        }
+    }
     knob(cx + sinf(a) * m, cy - cosf(a) * m, hue);
     knob(sq.x0 + c.s * rect_w(sq), sq.y0 + (1 - c.v) * rect_h(sq), color_rgb());
 }
 
-static void swatches(Rect r)
+static void in_use(Rect r)
 {
     Rect old = { r.x0 + dp(14), r.y0 + dp(8), r.x0 + dp(34), r.y1 }, now = { r.x0, r.y0, r.x0 + dp(24), r.y1 - dp(6) };
     draw_rect(old, dp(3), color_other());
@@ -59,6 +70,7 @@ static void swatches(Rect r)
     draw_rect(now, dp(3), color_rgb());
     float cy = floorf((r.y0 + r.y1) / 2), h = dp(ROW_H);
     if (small_button(ui_id("swap", 0), rect(r.x0 + dp(40), cy - h / 2, h, h), "swap", tr("color.swap"), true)) color_swap();
+    if (icon_button(ui_id("swatches", 0), rect(r.x0 + dp(64), cy - h / 2, h, h), "swatches", tr("swatch.show"), swatches.on)) { swatches.on = !swatches.on; ui_dirty_all(); }
 
     char hex[16];
     snprintf(hex, sizeof hex, "#%06X", color_rgb() & 0xFFFFFF);
@@ -165,8 +177,9 @@ static void draw(Rect r, void *user)
     float top = c.y0, d = fclamp(rect_w(c), dp(100), dp(150));
     wheel(cut_top(&c, d));
     cut_top(&c, dp(8));
-    swatches(cut_top(&c, dp(30)));
+    in_use(cut_top(&c, dp(30)));
     cut_top(&c, dp(6));
+    if (swatches.on) swatches_draw(&c);
     static const char *const models[MODELS] = { "HSB", "RGB", "HSL", "CMYK", "K" };
     segments(ui_id("model", 0), cut_top(&c, dp(ROW_H)), models, MODELS, &model, 0);
     cut_top(&c, dp(ROW_GAP));

@@ -35,6 +35,8 @@ So nothing can depend on itself. `a = a + 1` is an error, and what is meant is w
 
 A variable that a property of the project follows becomes a parameter of the project by itself. `doc.param` makes one on purpose, and `doc.forget` takes it away.
 
+The palettes of the colour panel are parameters too: the first colour of the palette `brand` is `brand_1`. `title.color = brand_1` links them, and `brand_1 = #336699` changes everything that follows it.
+
 ```iro
 doc.param("title", "Hello")
 doc.param("side", doc.width / 8)
