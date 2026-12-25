@@ -1,6 +1,10 @@
 #include "script/host.h"
 #include "doc/halo.h"
+#include "color/palette.h"
+#include "files/resources.h"
 #include "media/fonts.h"
+#include "media/media.h"
+#include "platform/win.h"
 
 #define IS(s) (!strcmp(name, s))
 #define NUMBER(n) do { *out = v_number(n); return true; } while (0)
@@ -179,6 +183,66 @@ static void place_of(const Layer *l, double o[4])
     o[3] = box[3] - box[1];
 }
 
+/* What it is made of, looked at here and there when it is big. */
+static bool get_palette(Script *s, const Layer *l, Value *out)
+{
+    u32 color[5];
+    const Store *o = l->store;
+    int full = 0;
+    *out = v_list(script_arena(s));
+    if (!o) return true;
+    for (int i = 0; i < o->w * o->h; i++) full += o->at[i] != NULL;
+    int step = 1;
+    while ((double)full * TILE * TILE / ((double)step * step) > 200000) step++;
+    Palette *p = palette_new();
+    for (int i = 0; i < o->w * o->h; i++) {
+        if (!o->at[i]) continue;
+        for (int y = step / 2; y < TILE; y += step) for (int x = step / 2; x < TILE; x += step) palette_add(p, o->at[i]->px[y * TILE + x]);
+    }
+    int n = palette_take(p, color, COUNT(color));
+    palette_free(p);
+    for (int i = 0; i < n; i++) v_push(out, v_color(color[i]));
+    return true;
+}
+
+static bool image_where(const Project *p, const Origin *o, char *out, size_t cap)
+{
+    for (int i = 0; i < p->res.n; i++) if (!strcmp(p->res.v[i].name, o->res)) { resource_where(p, &p->res.v[i], out, cap); return true; }
+    return false;
+}
+
+/* Another picture in the same place: as high as it was, and with the same middle. */
+static bool set_image(Script *s, const Spot *o, const char *path)
+{
+    char now[1024], full[1024];
+    const char *why;
+    double dpi;
+    Origin like = *o->l->origin;
+    wchar_t *w = utf8_to_wide(path), all[1024];
+    DWORD n = GetFullPathNameW(w, COUNT(all), all, NULL);
+    mem_free(w);
+    if (!n || n >= COUNT(all)) return script_fail(s, "script.no.name", path);
+    char *u = wide_to_utf8(all);
+    str_copy(full, sizeof full, u);
+    mem_free(u);
+    if (image_where(o->p, &like, now, sizeof now) && !_stricmp(now, full)) return true;
+    double cx = like.m[0] * like.w / 2 + like.m[1] * like.h / 2 + like.m[2], cy = like.m[3] * like.w / 2 + like.m[4] * like.h / 2 + like.m[5];
+    int high = like.h;
+    if (strlen(full) >= sizeof ((Edit *)0)->path) return script_fail(s, "script.no.name", path);
+    if (!placed_load(full, &like.w, &like.h, &dpi, &why)) return script_fail(s, why, path);
+    double k = (double)high / like.h;
+    like.m[0] *= k; like.m[1] *= k; like.m[3] *= k; like.m[4] *= k;
+    like.m[2] = cx - like.m[0] * like.w / 2 - like.m[1] * like.h / 2;
+    like.m[5] = cy - like.m[3] * like.w / 2 - like.m[4] * like.h / 2;
+    if (!like.m[1] && !like.m[3]) { like.m[2] = floor(like.m[2] + .5); like.m[5] = floor(like.m[5] + .5); }
+    like.res[0] = 0;
+    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = o->c->id, .layer = o->l->id, .a = 1, .origin = origin_new(&like, NULL) };
+    e.store = placed_draw(full, e.origin, o->c->tw, o->c->th);
+    str_copy(e.path, sizeof e.path, full);
+    placed_forget();
+    return host_edit(s, e, true);
+}
+
 static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value *out)
 {
     const Layer *l = o->l;
@@ -196,6 +260,11 @@ static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value
     if (IS("follow")) THING(T_LAYER, l->follow);
     if (IS("kind")) WORDS(l->live.of ? "mirror" : w ? "text" : l->origin ? "image" : "painted");
     if (IS("masked")) YES(l->mask != NULL);
+    if (IS("palette")) return get_palette(s, l, out);
+    if (IS("path") && l->origin && l->origin->kind == ORIGIN_IMAGE) {
+        char where[1024];
+        if (image_where(o->p, l->origin, where, sizeof where)) WORDS(where); else WORDS("");
+    }
     if (IS("mask_off")) YES(l->mask_off);
     if (IS("on_mask")) YES(l->on_mask);
     if (l->live.of) {
@@ -280,6 +349,7 @@ static bool set_layer(Script *s, const Spot *o, const char *name, const Value *v
     int k;
     if (IS("name") || IS("visible") || IS("hidden") || IS("locked") || IS("parent")) return set_node(s, o, l->id, name, v);
     if (IS("x") || IS("y") || IS("width") || IS("height")) return script_number(s, v, name, &n) && set_place(s, o, name, n);
+    if (IS("path") && l->origin && l->origin->kind == ORIGIN_IMAGE) { const char *t; return script_text(s, v, name, &t) && set_image(s, o, t); }
     if (IS("index")) { if (!script_number(s, v, name, &n)) return false; if (n < 0) n += o->c->layer.n; e.kind = EDIT_LAYER_ORDER; e.a = (int)fmin(1e6, fmax(0, n)); }
     else if (IS("opacity")) { if (!script_number(s, v, name, &n)) return false; e.kind = EDIT_LAYER_OPACITY; e.a = (int)floor(fmin(100, fmax(0, n)) + .5); }
     else if (IS("blend")) { if ((k = which_of(s, v, blend_ids, BLEND_COUNT, name)) < 0) return false; e.kind = EDIT_LAYER_BLEND; e.a = k; }
@@ -525,6 +595,7 @@ const char *host_properties(const Project *p, u32 id)
     case T_CANVAS: return "width height paper name";
     case T_LAYER:
         if (o.l->live.of) return "x y opacity angle scale dx dy mirror visible name blend";
+        if (o.l->origin && o.l->origin->kind == ORIGIN_IMAGE) return "path x y width height opacity visible name blend";
         return o.l->origin && o.l->origin->kind == ORIGIN_TEXT ? "x y text size color width height opacity leading tracking wrap align font style visible name blend" : "x y width height opacity visible name blend";
     case T_GUIDE: return o.g->shape == GUIDE_LINE ? "x y angle color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
     case T_GROUP: return "visible locked name";

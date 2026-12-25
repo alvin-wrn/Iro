@@ -185,6 +185,59 @@ static void texts(void)
     CHECK(gives("t.color = mix(#000000, #ffffff, .5)\nt.color.red = 255\nt.color", "#ff8080"));
 }
 
+/* A template: the picture is a parameter, and a colour comes out of it. */
+static void pictures(void)
+{
+    char red[MAX_PATH], blue[MAX_PATH], iro[MAX_PATH], png[MAX_PATH], text[2000], set[MAX_PATH + 40];
+    wchar_t w[MAX_PATH];
+    int missing, width, height;
+    double dpi;
+    const char *why;
+    ScriptError e = { 0 };
+    GetTempPathW(MAX_PATH, w);
+    char *temp = wide_to_utf8(w);
+    for (char *c = temp; *c; c++) if (*c == '\\') *c = '/';
+    unsigned long me = GetCurrentProcessId();
+    snprintf(red, sizeof red, "%siro_red_%lu.png", temp, me);
+    snprintf(blue, sizeof blue, "%siro_blue_%lu.png", temp, me);
+    snprintf(iro, sizeof iro, "%siro_template_%lu.iro", temp, me);
+    snprintf(png, sizeof png, "%siro_made_%lu.png", temp, me);
+    mem_free(temp);
+    open_new();
+    snprintf(text, sizeof text, "a = Canvas('r', 60, 40)\na.active.fill(#cc2010)\na.export('%s')\nb = Canvas('b', 50, 100)\nb.active.fill(#1030c0)\n"
+        "b.select('rect', 0, 0, 50, 10)\nb.active.fill(#e0e0e0)\nb.export('%s')", red, blue);
+    CHECK(gives(text, ""));
+    open_new();
+    snprintf(text, sizeof text, "doc.param('photo', '%s')\np = Image(photo)\np.effect('halo', points = [[0, 0, p.palette[0]], [1, 0, p.palette[0], 0]])\nback = Layer('back', index = 0)\n"
+        "back.fill(#ffffff)\nt = Text('x', color = complement(p.palette[0]))\n[p.width, p.height, p.palette[0], p.effects[0].points[0][2]]", red);
+    CHECK(gives(text, "[60, 40, #cc2010, #cc2010]") && project_current()->res.n >= 1);
+    snprintf(text, sizeof text, "photo = '%s'\n[abs(p.height - 40) <= 2, p.x + p.width / 2, p.palette[0], p.effects[0].points[0][2], p.palette.length]", blue);
+    CHECK(gives(text, "[true, 300, #1030c0, #1030c0, 2]") && at(300, 215) == 0x1030C0);
+    u32 n = paint_changes();
+    CHECK(gives("p.path == photo", "false") && gives("doc.width", "600") && paint_changes() == n);      /* one with \\ and the other with / */
+    CHECK(fails("photo = 'C:/there/is/none.png'", last.e.why, 1) && gives("p.palette[0]", "#1030c0"));
+    undo();
+    CHECK(gives("p.palette[0]", "#cc2010"));
+    Project *f = project_freeze(project_current());
+    CHECK(project_save(f, iro, &missing));
+    project_free(f);
+    paint_stop();
+    session_end();
+    snprintf(set, sizeof set, "photo = '%s'", blue);
+    CHECK(!session_export(iro, (const char *const[]){ set }, 1, png, &e));
+    Project *p = project_new("See", CM_RGB, PRINT_COATED, 72, UNIT_PX);
+    project_add(p, canvas_make("One", 600, 400, 0, "Base"), 0);
+    paint_start(&(PaintEvents){ changed, refused });
+    paint_open(p);
+    sync();
+    CHECK(placed_load(png, &width, &height, &dpi, &why) && width == 600);
+    placed_forget();
+    snprintf(text, sizeof text, "Image('%s')\ndoc.pixel(300, 215)", png);
+    CHECK(gives(text, "#1030c0"));
+    const char *all[] = { red, blue, iro, png };
+    for (int i = 0; i < COUNT(all); i++) { wchar_t *u = utf8_to_wide(all[i]); DeleteFileW(u); mem_free(u); }
+}
+
 static void files(void)
 {
     char path[MAX_PATH], png[MAX_PATH], *temp;
@@ -270,6 +323,7 @@ int main(void)
     example();
     all_or_nothing();
     documented();
+    pictures();
     open_new();
     tools();
     texts();

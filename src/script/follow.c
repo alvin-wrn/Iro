@@ -51,7 +51,7 @@ static void compare_canvas(const Canvas *a, const Canvas *b, Ids *o)
 /* These are only of the thing itself; to know any other, one may have to look at others. */
 static bool own(const char *s)
 {
-    static const char all[] = " x y width height name text size color opacity angle value radius sweep visible paper blend font style leading tracking wrap align scale dx dy mirror locked points ";
+    static const char all[] = " x y width height name text size color opacity angle value radius sweep visible paper blend font style leading tracking wrap align scale dx dy mirror locked points path palette ";
     char w[24] = " ";
     size_t n = 0;
     while ((s[n] >= 'a' && s[n] <= 'z') || (s[n] >= 'A' && s[n] <= 'Z') || (s[n] >= '0' && s[n] <= '9') || s[n] == '_') n++;

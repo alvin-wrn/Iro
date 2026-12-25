@@ -124,7 +124,7 @@ static bool make_image(Script *s, const Value *arg, int n, int plain, Value *out
     placed_forget();
     if (!host_edit(s, e, true)) return false;
     *out = v_thing(T_LAYER, id, 0);
-    return dress_up(s, *out, arg, n);
+    return (!arg[0].live || script_set(s, out->as.thing, "path", arg[0])) && dress_up(s, *out, arg, n);
 }
 
 static bool make_guide(Script *s, const char *what, const Value *arg, int n, int plain, Value *out)

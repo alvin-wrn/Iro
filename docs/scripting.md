@@ -53,6 +53,15 @@ A project with parameters is a template. From a terminal, without opening a wind
 Iro.exe --export card.png card.iro --set "title = \"Hello, Ana\"" --set "side = 200"
 ```
 
+A picture can be a parameter too, and what is made from it goes with it:
+
+```
+doc.param("photo", "C:/photos/ana.jpg")
+picture = Image(photo)
+picture.effect("halo", points = [[0, 0, picture.palette[0]], [1, 0, picture.palette[0], 0]])
+title = Text("Ana", color = complement(picture.palette[0]))
+```
+
 The project is not changed. It ends with 0 when it could be done; if not, it says why, and also when that parameter does not exist.
 
 ## Writing it
@@ -92,7 +101,8 @@ print(doc.pixel(10, 10), t.color.hue)
 |---|---|
 | Canvas | `name width height paper index active dpi unit mode`, *`layers guides groups relations canvases project selection`* |
 | Project (`doc.project`) | `name dpi aspect mode unit canvas`, *`canvases`* |
-| Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask`, *`kind masked guides effects canvas`* |
+| Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask`, *`kind masked guides effects canvas palette`* |
+| Picture, besides | `path`: another one goes in the same place, as high as it was |
 | Text, besides | `text size color font style align leading tracking wrap` |
 | Copy or mirror, besides | `axis mirror angle scale dx dy`, *`of`* |
 | Guide | `name x y angle color visible locked parent layer`, *`kind`*; an arc, `radius sweep`; a curve, `points closed curve` |
@@ -103,6 +113,8 @@ print(doc.pixel(10, 10), t.color.hue)
 `index` counts layers from the bottom, and `doc.layers` goes in that order. `paper` is a colour or `none`.
 
 The effects and their values: `blur`: `radius`. `halo`: `right up left down x y blend symmetry inside islands points`, where each point is `[x, y, colour, opacity]`. `color`: `warmth tint exposure contrast saturation`. `levels`: `black middle white darkest lightest`.
+
+`palette` are the colours a layer is made of, the most representative first and at most five: `layer.palette[0]`.
 
 - `blend`: `normal darken multiply colorburn linearburn lighten screen colordodge add overlay softlight hardlight difference exclusion hue saturation color luminosity`
 - `symmetry`: `all both sides updown none`
