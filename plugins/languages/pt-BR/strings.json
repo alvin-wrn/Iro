@@ -448,7 +448,7 @@
   "layer.is.text": "Esta camada é texto. Converta-a em pixels para pintar nela.",
   "tool.text": "Texto",
   "tool.text.hint": "Clique para escrever, ou arraste para criar uma caixa onde as linhas se ajustam. Um clique sobre um texto volta a abri-lo.",
-  "tool.text.hint.writing": "Esc, ou um clique fora, termina o texto. Enquanto escreve, ele usa a cor atual.",
+  "tool.text.hint.writing": "Esc, ou um clique fora, termina o texto. Enquanto escreve, ele usa a cor atual.\n\nAlt + clique põe outro cursor. Ctrl + D seleciona também a próxima palavra igual, e Ctrl + Shift + L todas.",
   "text.font": "Fonte",
   "text.font.search": "Buscar fontes",
   "text.font.none": "Nenhuma fonte tem esse nome.",

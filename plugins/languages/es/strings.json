@@ -448,7 +448,7 @@
   "layer.is.text": "Esta capa es texto. Conviértela en píxeles para pintar en ella.",
   "tool.text": "Texto",
   "tool.text.hint": "Haz clic para escribir, o arrastra para crear una caja donde las líneas se ajusten. Un clic sobre un texto lo vuelve a abrir.",
-  "tool.text.hint.writing": "Esc, o un clic fuera, termina el texto. Mientras escribes, toma el color en uso.",
+  "tool.text.hint.writing": "Esc, o un clic fuera, termina el texto. Mientras escribes, toma el color en uso.\n\nAlt + clic pone otro cursor. Ctrl + D selecciona también la siguiente palabra igual, y Ctrl + Mayús + L todas.",
   "text.font": "Fuente",
   "text.font.search": "Buscar fuentes",
   "text.font.none": "Ninguna fuente se llama así.",

@@ -50,13 +50,14 @@ static void editing(void)
     Editing e = { 0 };
     editing_begin(&e, "hola");
     editing_insert(&e, " se\xC3\xB1" "al\r\nfin");
-    CHECK(!strcmp(e.s, "hola se\xC3\xB1" "al\nfin") && e.at == e.n);
-    e.at = e.mark = 9;                                  /* after the n with its tilde */
+    CHECK(!strcmp(e.s, "hola se\xC3\xB1" "al\nfin") && e.c.v[0].at == e.n);
+                                    /* after the n with its tilde */
     CHECK(editing_back(&e, 9, false) == 7 && editing_ahead(&e, 7, false) == 9 && editing_back(&e, 9, true) == 5);
-    editing_word(&e, 6);
-    CHECK(editing_from(&e) == 5 && editing_to(&e) == 11);
+    editing_put(&e, 7, 7);
+    editing_word(&e);
+    CHECK(caret_from(e.c.v[0]) == 5 && caret_to(e.c.v[0]) == 11);
     editing_insert(&e, "");
-    CHECK(!strcmp(e.s, "hola \nfin") && e.at == 5);
+    CHECK(!strcmp(e.s, "hola \nfin") && e.c.v[0].at == 5);
     CHECK(editing_undo(&e) && !strcmp(e.s, "hola se\xC3\xB1" "al\nfin") && editing_undo(&e) && !strcmp(e.s, "hola") && !editing_undo(&e));
     CHECK(editing_redo(&e) && editing_redo(&e) && !strcmp(e.s, "hola \nfin") && !editing_redo(&e));
     editing_undo(&e);
@@ -67,6 +68,62 @@ static void editing(void)
     int n = 0;
     while (editing_undo(&e)) n++;
     CHECK(n == 300);
+    editing_end(&e);
+}
+
+/* The carets, as "at-mark" one after another, the main one with a star. */
+static bool are(const Editing *e, const char *want)
+{
+    char s[400] = "";
+    for (int i = 0; i < e->c.n; i++) snprintf(s + strlen(s), sizeof s - strlen(s), "%s%d-%d%s", i ? " " : "", e->c.v[i].at, e->c.v[i].mark, i == e->main ? "*" : "");
+    if (strcmp(s, want)) printf("carets %s, not %s\n", s, want);
+    return !strcmp(s, want);
+}
+
+static void several(void)
+{
+    Editing e = { 0 };
+    editing_begin(&e, "one two one, someone one");
+    editing_put(&e, 1, 1);
+    CHECK(editing_next(&e) && are(&e, "3-0*"));                          /* first, the word */
+    CHECK(editing_next(&e) && are(&e, "3-0 11-8*"));
+    CHECK(editing_next(&e) && are(&e, "3-0 11-8 24-21*"));              /* not inside another word */
+    CHECK(!editing_next(&e));
+    editing_insert(&e, "1");
+    CHECK(!strcmp(e.s, "1 two 1, someone 1") && are(&e, "1-1 7-7 18-18*"));
+    editing_insert(&e, "a\nb\nc");                                      /* a line for each */
+    CHECK(!strcmp(e.s, "1a two 1b, someone 1c"));
+    CHECK(editing_undo(&e) && editing_undo(&e) && !strcmp(e.s, "one two one, someone one") && are(&e, "3-0 11-8 24-21*"));
+    char *s = editing_chosen(&e);
+    CHECK(!strcmp(s, "one\none\none"));
+    mem_free(s);
+    editing_alone(&e);
+    CHECK(are(&e, "24-21*"));
+    editing_put(&e, 0, 3);                                              /* chosen by hand: anywhere */
+    CHECK(editing_next(&e) && editing_next(&e) && are(&e, "0-3 8-11 17-20*"));
+    editing_put(&e, 4, 4);
+    editing_also(&e, 2);
+    editing_also(&e, 9);
+    CHECK(are(&e, "2-2 4-4 9-9*"));
+    editing_also(&e, 4);
+    CHECK(are(&e, "2-2 9-9*"));
+    editing_also(&e, 9);
+    editing_also(&e, 2);
+    CHECK(are(&e, "2-2*"));                                             /* one always stays */
+    editing_also(&e, 5);
+    e.c.v[1].mark = 1;
+    editing_tidy(&e);
+    CHECK(are(&e, "5-1*"));                                             /* the one that was reached is part of it */
+    /* two that touch are two; erasing back from neighbours does not take more than one each */
+    editing_put(&e, 2, 1);
+    editing_also(&e, 3);
+    e.c.v[1].mark = 2;
+    editing_tidy(&e);
+    CHECK(e.c.n == 2);
+    editing_insert(&e, "");
+    CHECK(!strcmp(e.s, "o two one, someone one") && are(&e, "1-1*"));
+    editing_begin(&e, "");
+    CHECK(!editing_next(&e) && are(&e, "0-0*"));
     editing_end(&e);
 }
 
@@ -196,6 +253,7 @@ int main(int argc, char **argv)
     FontNames is;
     CHECK(f && font_names(f, &is) && !strcmp(is.family, "Arial") && !strcmp(is.style, "Regular") && is.weight == 400 && !is.italic);
     editing();
+    several();
     if (f) {
         CHECK(font_kern(f, font_glyph(f, 'A'), font_glyph(f, 'V')) < 0 && !font_kern(f, font_glyph(f, 'H'), font_glyph(f, 'H')));
         lines(f);

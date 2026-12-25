@@ -159,7 +159,7 @@ static bool read_codes(Bits *b, int contexts, Codes *c, bool may_repeat)
     }
     c->contexts = contexts;
     c->groups = 1;
-    c->map = mem_alloc((size_t)contexts);
+    c->map = mem_alloc((size_t)contexts + 16);          /* a damaged file may ask for some after the last one */
     if (contexts > 1 && !groups_read(b, c->map, contexts, &c->groups)) return false;
     bool prefix = bits_get(b, 1);
     c->wide = prefix ? 15 : 5 + (int)bits_get(b, 2);

@@ -38,7 +38,7 @@ static struct {
     Editing b;
     Typeset t;                          /* where everything is, once the font is read */
     bool laid, stale, holding, boxing;
-    double x0, y0, goal;                /* goal: the column that up and down follow, or below 0 */
+    double x0, y0;
 } ed;
 
 static void ready(void *arg) { (void)arg; ui_dirty_all(); }
@@ -118,7 +118,7 @@ static void send(void)
     edit_do(e);
 }
 
-static void changed(void) { ed.stale = true; ed.goal = -1; send(); ui_dirty_all(); }
+static void changed(void) { ed.stale = true; send(); ui_dirty_all(); }
 
 static void begin(const Origin *o, const char *text, u32 layer)
 {
@@ -132,7 +132,6 @@ static void begin(const Origin *o, const char *text, u32 layer)
     ed.o = *o;
     ed.o.text = NULL;
     ed.stale = true;
-    ed.goal = -1;
     editing_begin(&ed.b, text);
     ui_set_focus(KEYBOARD);
 }
@@ -220,13 +219,16 @@ static void lay(void)
 
 /* ---- the mouse ---- */
 
-static void point(const ToolEvent *e, bool keep)
+typedef enum { POINT_ONLY, POINT_ALSO, POINT_REACH } Point;       /* one caret there, one more, or the last one goes that far */
+
+static void point(const ToolEvent *e, Point how)
 {
     double x, y;
     if (!ed.laid || ed.stale || !back(&ed.o, e->x, e->y, &x, &y)) return;
-    ed.b.at = typeset_at(&ed.t, x, y);
-    if (!keep) ed.b.mark = ed.b.at;
-    ed.goal = -1;
+    int at = typeset_at(&ed.t, x, y);
+    if (how == POINT_ALSO) editing_also(&ed.b, at);
+    else if (how == POINT_ONLY) editing_put(&ed.b, at, at);
+    else { editing_main(&ed.b)->at = at; editing_main(&ed.b)->goal = -1; }
     ui_dirty_all();
 }
 
@@ -237,8 +239,8 @@ static void down(const ToolEvent *e, void *user)
     check();
     if (ed.on && ed.laid && inside(&ed.t, &ed.o, e->x, e->y)) {
         ui_set_focus(KEYBOARD);
-        if (in.clicks == 2) { point(e, false); editing_word(&ed.b, ed.b.at); return; }
-        point(e, e->shift);
+        if (in.clicks == 2) { if (!e->alt) point(e, POINT_ONLY); editing_word(&ed.b); return; }
+        point(e, e->alt ? POINT_ALSO : e->shift ? POINT_REACH : POINT_ONLY);
         ed.holding = true;
         return;
     }
@@ -253,7 +255,7 @@ static void down(const ToolEvent *e, void *user)
         ed.t = t;
         ed.laid = true;
         ed.stale = false;
-        point(e, false);
+        point(e, POINT_ONLY);
         ed.holding = true;
         return;
     }
@@ -263,11 +265,12 @@ static void down(const ToolEvent *e, void *user)
     ed.y0 = e->y;
 }
 
-static void move(const ToolEvent *e, void *user) { (void)user; if (ed.holding) point(e, true); }
+static void move(const ToolEvent *e, void *user) { (void)user; if (ed.holding) point(e, POINT_REACH); }
 
 static void up(const ToolEvent *e, void *user)
 {
     (void)user;
+    if (ed.holding) editing_tidy(&ed.b);
     ed.holding = false;
     if (!ed.boxing) return;
     ed.boxing = false;
@@ -294,43 +297,82 @@ static void up(const ToolEvent *e, void *user)
 
 /* ---- the keyboard ---- */
 
-static void go(int to) { ed.b.at = to; if (!in.shift) ed.b.mark = to; ed.goal = -1; ui_dirty_all(); }
+typedef enum { GO_LEFT, GO_RIGHT, GO_UP, GO_DOWN, GO_HOME, GO_END } Go;
 
-static void line_by_line(int way)
+static int gone(Caret *c, Go way, bool some)
 {
-    if (ed.stale || !ed.laid) return;
-    int i = typeset_line(&ed.t, ed.b.at), to = i + way;
-    double x = ed.goal >= 0 ? ed.goal : ed.t.caret[ed.b.at] - ed.t.box[0];
-    if (to < 0) go(0);
-    else if (to >= ed.t.line.n) go(ed.b.n);
-    else go(typeset_at(&ed.t, x + ed.t.box[0], ed.t.line.v[to].y));
-    ed.goal = x;
+    const Editing *b = &ed.b;
+    bool word = in.ctrl, laid = ed.laid && !ed.stale;
+    int line = laid ? typeset_line(&ed.t, c->at) : 0;
+    const Line *l = laid ? &ed.t.line.v[line] : NULL;
+    double goal = -1;
+    int to = c->at;
+    switch (way) {
+    case GO_LEFT: to = some && !in.shift ? caret_from(*c) : editing_back(b, c->at, word); break;
+    case GO_RIGHT: to = some && !in.shift ? caret_to(*c) : editing_ahead(b, c->at, word); break;
+    case GO_HOME: to = word || !l ? 0 : l->from; break;
+    case GO_END: to = word || !l ? b->n : l->to > l->from && line + 1 < ed.t.line.n && l[1].from == l->to ? editing_back(b, l->to, false) : l->to; break;
+    case GO_UP: case GO_DOWN:
+        if (!l) break;
+        goal = c->goal >= 0 ? c->goal : ed.t.caret[c->at] - ed.t.box[0];
+        line += way == GO_UP ? -1 : 1;
+        to = line < 0 ? 0 : line >= ed.t.line.n ? b->n : typeset_at(&ed.t, goal + ed.t.box[0], ed.t.line.v[line].y);
+    }
+    c->goal = goal;
+    return to;
+}
+
+static void go(Go way)
+{
+    Editing *b = &ed.b;
+    if (in.ctrl && in.alt && (way == GO_UP || way == GO_DOWN)) {        /* one more, in the next line */
+        Caret c = b->c.v[way == GO_UP ? 0 : b->c.n - 1];
+        double goal = c.goal;
+        int to = gone(&c, way, false);
+        for (int i = 0; i < b->c.n; i++) if (b->c.v[i].at == to) return;
+        goal = c.goal;
+        editing_also(b, to);
+        editing_main(b)->goal = goal;
+    } else {
+        for (int i = 0; i < b->c.n; i++) {
+            Caret *c = &b->c.v[i];
+            c->at = gone(c, way, c->at != c->mark);
+            if (!in.shift) c->mark = c->at;
+        }
+        editing_tidy(b);
+    }
+    ui_dirty_all();
 }
 
 static void copy(void)
 {
-    int a = editing_from(&ed.b), n = editing_to(&ed.b) - a;
-    if (!n) return;
-    StrBuf s = { 0 };
-    sb_add(&s, ed.b.s + a, (size_t)n);
-    clipboard_set(s.s);
-    sb_free(&s);
+    char *s = editing_chosen(&ed.b);
+    if (*s) clipboard_set(s);
+    mem_free(s);
+}
+
+static void erase(int (*far_)(const Editing *, int, bool))
+{
+    Editing *b = &ed.b;
+    if (!editing_some(b)) {
+        for (int i = 0; i < b->c.n; i++) b->c.v[i].mark = far_(b, b->c.v[i].at, in.ctrl);
+        editing_tidy(b);
+    }
+    if (editing_some(b)) { editing_insert(b, ""); changed(); }
 }
 
 static void keys(void)
 {
+    static const struct { int key; Go way; } ways[] = { { VK_LEFT, GO_LEFT }, { VK_RIGHT, GO_RIGHT }, { VK_UP, GO_UP }, { VK_DOWN, GO_DOWN }, { VK_HOME, GO_HOME }, { VK_END, GO_END } };
     Editing *b = &ed.b;
-    bool word = in.ctrl, some = b->at != b->mark, laid = ed.laid && !ed.stale;
-    const Line *l = laid ? &ed.t.line.v[typeset_line(&ed.t, b->at)] : NULL;
-    while (ui_key_hit(VK_LEFT)) go(some && !in.shift ? editing_from(b) : editing_back(b, b->at, word));
-    while (ui_key_hit(VK_RIGHT)) go(some && !in.shift ? editing_to(b) : editing_ahead(b, b->at, word));
-    while (ui_key_hit(VK_UP)) line_by_line(-1);
-    while (ui_key_hit(VK_DOWN)) line_by_line(1);
-    if (ui_key_hit(VK_HOME)) go(word || !l ? 0 : l->from);
-    if (ui_key_hit(VK_END)) go(word || !l ? b->n : l->to > l->from && l + 1 < ed.t.line.v + ed.t.line.n && l[1].from == l->to ? editing_back(b, l->to, false) : l->to);
-    while (ui_key_hit(VK_BACK)) { if (b->at == b->mark) b->mark = editing_back(b, b->at, word); if (b->at != b->mark) { editing_insert(b, ""); changed(); } }
-    while (ui_key_hit(VK_DELETE)) { if (b->at == b->mark) b->mark = editing_ahead(b, b->at, word); if (b->at != b->mark) { editing_insert(b, ""); changed(); } }
-    if (ui_key_hit(VK_ESCAPE)) { finish(); return; }
+    for (int i = 0; i < COUNT(ways); i++) while (ui_key_hit(ways[i].key)) go(ways[i].way);
+    while (ui_key_hit(VK_BACK)) erase(editing_back);
+    while (ui_key_hit(VK_DELETE)) erase(editing_ahead);
+    if (ui_key_hit(VK_ESCAPE)) {
+        if (b->c.n == 1) { finish(); return; }
+        editing_alone(b);
+        ui_dirty_all();
+    }
     if (ui_key_hit(VK_TAB)) { editing_insert(b, "\t"); changed(); }
     while (ui_key_hit(VK_RETURN)) {
         if (in.ctrl) { finish(); return; }
@@ -338,9 +380,11 @@ static void keys(void)
         changed();
     }
     if (in.ctrl && !in.alt) {
-        if (ui_key_hit('A')) { b->mark = 0; b->at = b->n; ui_dirty_all(); }
+        if (ui_key_hit('A')) { editing_put(b, b->n, 0); ui_dirty_all(); }
+        while (ui_key_hit('D')) { editing_next(b); ui_dirty_all(); }
+        if (in.shift && ui_key_hit('L')) { for (int i = 0; i < 1000 && editing_next(b); i++) { } ui_dirty_all(); }
         if (ui_key_hit('C')) copy();
-        if (ui_key_hit('X') && b->at != b->mark) { copy(); editing_insert(b, ""); changed(); }
+        if (ui_key_hit('X') && editing_some(b)) { copy(); editing_insert(b, ""); changed(); }
         if (ui_key_hit('V')) {
             char *t = clipboard_get();
             if (t && *t) { editing_insert(b, t); changed(); }
@@ -353,7 +397,6 @@ static void keys(void)
     } else if (in.text[0]) { editing_insert(b, in.text); changed(); }
     in.text[0] = 0;
 }
-
 /* ---- what is seen ---- */
 
 static Pt spot(const Origin *o, double x, double y)
@@ -371,9 +414,9 @@ static void under(const Typeset *t, const Origin *o, u32 color)
     }
 }
 
-static void selection(void)
+static void selection(Caret c)
 {
-    int a = editing_from(&ed.b), b = editing_to(&ed.b);
+    int a = caret_from(c), b = caret_to(c);
     const Typeset *t = &ed.t;
     for (int i = 0; a < b && i < t->line.n; i++) {
         const Line *l = &t->line.v[i];
@@ -413,12 +456,15 @@ static void over(const ToolEvent *e, bool here, void *user)
     }
     if (!ed.on || !ed.laid || ed.stale) return;
     under(&ed.t, &ed.o, theme.accent);
-    selection();
-    const Line *l = &ed.t.line.v[typeset_line(&ed.t, ed.b.at)];
-    Pt a = spot(&ed.o, ed.t.caret[ed.b.at], l->y - ed.t.up), b = spot(&ed.o, ed.t.caret[ed.b.at], l->y + ed.t.down);
-    /* of two tones, to be seen over anything */
-    draw_line(a.x + 1, a.y, b.x + 1, b.y, dp(2), 0xA0000000);
-    draw_line(a.x, a.y, b.x, b.y, dp(1.5f), 0xFFFFFFFF);
+    for (int i = 0; i < ed.b.c.n; i++) {
+        Caret c = ed.b.c.v[i];
+        selection(c);
+        const Line *l = &ed.t.line.v[typeset_line(&ed.t, c.at)];
+        Pt a = spot(&ed.o, ed.t.caret[c.at], l->y - ed.t.up), b = spot(&ed.o, ed.t.caret[c.at], l->y + ed.t.down);
+        /* of two tones, to be seen over anything */
+        draw_line(a.x + 1, a.y, b.x + 1, b.y, dp(2), 0xA0000000);
+        draw_line(a.x, a.y, b.x, b.y, dp(1.5f), 0xFFFFFFFF);
+    }
 }
 
 /* ---- its properties ---- */

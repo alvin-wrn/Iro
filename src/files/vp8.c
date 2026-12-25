@@ -82,8 +82,10 @@ static inline u8 clip(int v) { return (u8)(v < 0 ? 0 : v > 255 ? 255 : v); }
 
 static void correct(const i16 *c, u8 *o, int s)
 {
-#define M1(a) (((a) * 20091 >> 16) + (a))
-#define M2(a) ((a) * 35468 >> 16)
+    /* damaged files bring numbers out of all measure: they go round instead of being undefined */
+#define TIMES(a, k) ((i32)((u32)(a) * (k)) >> 16)
+#define M1(a) (TIMES(a, 20091u) + (a))
+#define M2(a) TIMES(a, 35468u)
     int t[16];
     if (!c[1] && !c[2] && !c[3] && !c[4] && !c[5] && !c[6] && !c[7] && !c[8] && !c[9] && !c[10] && !c[11] && !c[12] && !c[13] && !c[14] && !c[15]) {
         int d = (c[0] + 4) >> 3;

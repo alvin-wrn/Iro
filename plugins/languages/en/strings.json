@@ -448,7 +448,7 @@
   "layer.is.text": "This layer is text. Turn it into pixels to paint on it.",
   "tool.text": "Text",
   "tool.text.hint": "Click to write, or drag to make a box where lines are cut to fit. A click on a text opens it again.",
-  "tool.text.hint.writing": "Esc, or a click outside, ends the text. While it is written it takes the colour in use.",
+  "tool.text.hint.writing": "Esc, or a click outside, ends the text. While it is written it takes the color in use.\n\nAlt + click puts another caret. Ctrl + D also chooses the next equal word, and Ctrl + Shift + L all of them.",
   "text.font": "Font",
   "text.font.search": "Search fonts",
   "text.font.none": "No font has that name.",
