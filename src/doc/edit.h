@@ -50,6 +50,13 @@ typedef enum {
     EDIT_LAYER_LIVE,        /* a: 0, a new one that shows this one, called text and with the kind, angle, size and distance of `live`
                                (b: beside it); 1, how this one is seen from now on */
     EDIT_LAYER_UNTOUCH,     /* nothing is painted on its letters any more */
+    /* the letters drawn by hand of a text; node: the id of which one, or 0, that of the font */
+    EDIT_LETTER_NEW,        /* another one for the letter a, with that id; up: like that one, or 0, as the font has it; ids: the bytes where it
+                               goes, and b: everywhere; 2, everywhere if there was none for that letter */
+    EDIT_LETTER_PUT,        /* form: how the one with its id is now */
+    EDIT_LETTER_DELETE,
+    EDIT_LETTER_ALL,        /* all the letters a are that one */
+    EDIT_LETTER_PICK,       /* ids: only those, by the byte where each one begins */
     /* With a selection, CLEAR, SHIFT, TURN and SCALE only touch that part of a painted layer,
        and COPY only takes that part */
     EDIT_LAYER_MASK,        /* a: 0, it goes; 1, what is selected is seen; 2, it is hidden; 3, the other way round */
@@ -82,9 +89,10 @@ typedef struct Edit {
     int a, b, c, d;
     double v, m[6];
     char text[96], path[520];
-    Canvas *made;           /* these five are taken, and so are the curve of guide and ids */
+    Canvas *made;           /* these six are taken, and so are the curve of guide and ids */
     Selection *select;
     Origin *origin;
+    Form *form;
     Store *store;
     Effects *fx;
     Guide guide;            /* what is given holds its curve: guide_hold */

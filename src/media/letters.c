@@ -23,7 +23,7 @@ Typeface *letters_face(const Project *p, const Origin *o)
     return t;
 }
 
-typedef struct { int glyph; Path path; float box[4]; } Shape;           /* turned, but at 0, 0 */
+typedef struct { int glyph; const Form *form; Path path; float box[4]; } Shape;           /* turned, but at 0, 0 */
 typedef struct { const Font *font; Shape *shape; const Origin *o; float tol; } Cutting;
 
 static void cut(int i, void *ctx)
@@ -33,13 +33,19 @@ static void cut(int i, void *ctx)
     double k = c->o->size / font_units(c->font);
     const double *m = c->o->m;
     float box[4];
-    path_reset(&s->path, c->tol);
-    if (!font_outline(c->font, s->glyph, &s->path, box)) return;
+    if (s->form) {                      /* it is in sizes, and its y already goes down */
+        path_reset(&s->path, c->tol / (float)font_units(c->font));
+        form_outline(s->form, &s->path);
+        k = c->o->size;
+    } else {
+        path_reset(&s->path, c->tol);
+        if (!font_outline(c->font, s->glyph, &s->path, box)) return;
+    }
     s->box[0] = s->box[1] = 1e9f;
     s->box[2] = s->box[3] = -1e9f;
     for (int q = 0; q < s->path.pt.n; q++) {
         Pt *t = &s->path.pt.v[q];
-        double x = t->x * k, y = -t->y * k;
+        double x = t->x * k, y = s->form ? t->y * k : -t->y * k;
         *t = (Pt){ (float)(m[0] * x + m[1] * y), (float)(m[3] * x + m[4] * y) };
         s->box[0] = fmin2(s->box[0], t->x); s->box[1] = fmin2(s->box[1], t->y);
         s->box[2] = fmax2(s->box[2], t->x); s->box[3] = fmax2(s->box[3], t->y);
@@ -76,7 +82,11 @@ static void fill(int i, void *ctx)
     retouch_draw(f->over, f->overs, s, i);
 }
 
-static int by_glyph(const void *a, const void *b) { return ((const Shape *)a)->glyph - ((const Shape *)b)->glyph; }
+static int by_glyph(const void *a, const void *b)
+{
+    const Shape *p = a, *q = b;
+    return p->form != q->form ? ((uintptr_t)p->form < (uintptr_t)q->form ? -1 : 1) : p->glyph - q->glyph;
+}
 
 /* only: nothing out of that box is wanted. Without it, all of them, over a canvas of tw by th tiles. */
 static Store *draw(const Project *p, const Origin *o, int tw, int th, const int *only)
@@ -90,16 +100,16 @@ static Store *draw(const Project *p, const Origin *o, int tw, int th, const int 
     /* each letter once, however many times it is used */
     Shape *shape = mem_alloc((size_t)(t.letter.n + 1) * sizeof *shape);
     int n = 0;
-    for (int i = 0; i < t.letter.n; i++) shape[i].glyph = t.letter.v[i].glyph;
+    for (int i = 0; i < t.letter.n; i++) shape[i] = (Shape){ .glyph = t.letter.v[i].glyph, .form = t.letter.v[i].form };
     qsort(shape, (size_t)t.letter.n, sizeof *shape, by_glyph);
-    for (int i = 0; i < t.letter.n; i++) if (!n || shape[n - 1].glyph != shape[i].glyph) shape[n++].glyph = shape[i].glyph;
+    for (int i = 0; i < t.letter.n; i++) if (!n || by_glyph(&shape[n - 1], &shape[i])) shape[n++] = shape[i];
     double grow = o->size / font_units(font) * fmax(hypot(m[0], m[3]), hypot(m[1], m[4]));
     jobs_for(n, cut, &(Cutting){ font, shape, o, (float)(.05 / fmax(grow, 1e-9)) });
     Put *put = mem_alloc((size_t)(t.letter.n + 1) * sizeof *put);
     int puts = 0, box[4] = { 0, 0, tw * TILE, th * TILE };
     for (int i = 0; i < t.letter.n; i++) {
         const Letter *l = &t.letter.v[i];
-        const Shape *s = bsearch(&(Shape){ .glyph = l->glyph }, shape, (size_t)n, sizeof *shape, by_glyph);
+        const Shape *s = bsearch(&(Shape){ .glyph = l->glyph, .form = l->form }, shape, (size_t)n, sizeof *shape, by_glyph);
         if (!s->path.pt.n) continue;
         Put q = { .s = s, .x = m[0] * l->x + m[1] * l->y + m[2], .y = m[3] * l->x + m[4] * l->y + m[5] };
         /* what is far away is not kept: nobody will come to see it */
@@ -137,3 +147,22 @@ static Store *draw(const Project *p, const Origin *o, int tw, int th, const int 
 
 Store *letters_draw(const Project *p, const Origin *o, int tw, int th) { return draw(p, o, tw, th, NULL); }
 Store *letters_part(const Project *p, const Origin *o, const int box[4]) { return draw(p, o, 0, 0, box); }
+
+Form *letters_form(const Project *p, const Origin *o, u32 cp)
+{
+    Typeface *face = letters_face(p, o);
+    if (!face) return NULL;
+    const Font *font = typeface_font(face);
+    int g = font_glyph(font, cp);
+    double k = 1. / font_units(font);
+    float box[4];
+    Path path = { .keep = true };
+    path_reset(&path, 1);
+    Form *f = form_new(NULL);
+    if (font_outline(font, g, &path, box)) form_take(f, &path, k, -k, 0, 0);
+    f->cp = cp;
+    f->advance = font_advance(font, g) * k;
+    path_free(&path);
+    typeface_free(face);
+    return f;
+}

@@ -238,6 +238,28 @@ static void pictures(void)
     for (int i = 0; i < COUNT(all); i++) { wchar_t *u = utf8_to_wide(all[i]); DeleteFileW(u); mem_free(u); }
 }
 
+static void letters(void)
+{
+    CHECK(gives("word = Text('OLO', size = 100)\no = word.letter('O')\n[o.name, o.letter, o.all, word.letters.length, o.nodes.length > 7]", "[O, O, true, 1, true]"));
+    CHECK(gives("n = o.nodes[0]\nn.x = .9\nn.out_x = n.x + .1\n[n.x, n.out_x]", "[0.9, 1]"));
+    /* a node that follows something, and another that follows it */
+    CHECK(gives("doc.param('k', .5)\nm = o.nodes[2]\nm.x = k\nm.in_y = m.x * 2\no.nodes[4].y = m.in_y - 1\n[m.x, m.in_y, o.nodes[4].y]", "[0.5, 1, 0]"));
+    CHECK(gives("k = .25\n[m.x, m.in_y, o.nodes[4].y]", "[0.25, 0.5, -0.5]"));
+    undo();
+    CHECK(gives("[m.x, m.in_y, o.nodes[4].y]", "[0.5, 1, 0]"));
+    /* what is around it moves with its width */
+    CHECK(gives("w = word.width!\no.advance = o.advance! + 1\nabs(word.width - w - 100) < 2", "true"));
+    CHECK(gives("p = word.letter('O')\n[p.name, p.all, word.letters.length]", "[O 2, false, 2]"));
+    CHECK(gives("word.wear(2, p)\nword.wear(0, none)\np.path = 'M0 0H1V-1H0Z'\n[p.nodes.length, p.path]", "[4, M0 0L1 0L1 -1L0 -1Z]"));
+    CHECK(gives("word.wear([0, -1], o)\np.all = true\np.split(0, .5)\np.circle(.5, -.5, .1)\n[p.nodes.length, p.nodes[1].x, o.all]", "[9, 0.5, false]"));
+    CHECK(gives("p.nodes[1].delete()\np.nodes[0].smooth = true\n[p.nodes.length, p.nodes[0].smooth]", "[8, true]"));
+    CHECK(fails("word.wear(1, o)", "script.arguments", 1) && fails("word.wear(9, o)", "script.index", 1) && fails("word.letter('')", "script.arguments", 1) && fails("o.nodes[0].x = o.nodes[0].x", "script.cycle", 1));
+    CHECK(gives("o.delete()\np.delete()\nt.letters.length", "0"));
+    /* what a formula spoke of is gone: its value stays */
+    CHECK(gives("a = word.letter('L')\nword.letters['L'].nodes[1].x = doc.width / 1200\na.nodes[1].x == doc.width / 1200", "true"));
+    CHECK(gives("word.delete()\ndoc.forget('k')", ""));
+}
+
 static void files(void)
 {
     char path[MAX_PATH], png[MAX_PATH], *temp;
@@ -306,7 +328,7 @@ static void documented(void)
         s = to + 3;
         found++;
     }
-    CHECK(found == 5);
+    CHECK(found == 6);
     mem_free(all);
 }
 
@@ -327,6 +349,7 @@ int main(void)
     open_new();
     tools();
     texts();
+    letters();
     files();
     jobs_stop();
     return REPORT("program");

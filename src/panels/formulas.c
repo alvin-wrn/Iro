@@ -5,6 +5,7 @@
 #include "core/str.h"
 #include "i18n/lang.h"
 #include "panels/fx_props.h"
+#include "panels/letters_panel.h"
 #include "panels/panel.h"
 #include "script/session.h"
 #include "ui/widgets.h"
@@ -87,8 +88,10 @@ static void parameters(Rect *c, const Project *p)
 static u32 chosen(const Canvas *c)
 {
     int fx = fx_picked(c), g = guides_chosen(c);
+    u32 letter = letters_chosen(c);
     if (fx >= 0) return fx_of(c, canvas_layer(c))->v[fx].id;
     if (ties.chosen) for (int i = 0; i < c->relation.n; i++) if (c->relation.v[i].id == ties.chosen) return ties.chosen;
+    if (letter) return letter;
     return g >= 0 ? c->guide.v[g].id : canvas_layer(c)->id;
 }
 

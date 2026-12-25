@@ -6,7 +6,7 @@
 #include "doc/origin.h"
 #include "gfx/font.h"
 
-typedef struct { int glyph, at; double x, y; } Letter;             /* at: its byte in the text */
+typedef struct { int glyph, at; double x, y; const Form *form; } Letter;       /* at: its byte in the text; form: of the origin, or NULL */
 typedef struct { int from, to; double x, y, width; } Line;      /* from, to: bytes of the text; without the \n */
 typedef struct {
     VEC(Letter) letter;                 /* only those with something to draw, or that may have it */

@@ -37,11 +37,11 @@ const char *host_properties(const Project *p, u32 id);
 
 /* ---- among its files ---- */
 
-typedef enum { T_NOTHING, T_PROJECT, T_CANVAS, T_LAYER, T_GUIDE, T_GROUP, T_RELATION, T_EFFECT,
-               T_CANVASES, T_LAYERS, T_GUIDES, T_GROUPS, T_RELATIONS, T_EFFECTS } ThingKind;
+typedef enum { T_NOTHING, T_PROJECT, T_CANVAS, T_LAYER, T_GUIDE, T_GROUP, T_RELATION, T_EFFECT, T_LETTER, T_NODE,
+               T_CANVASES, T_LAYERS, T_GUIDES, T_GROUPS, T_RELATIONS, T_EFFECTS, T_LETTERS, T_NODES } ThingKind;
 
 /* Where it is in the project as it is now. */
-typedef struct { ThingKind kind; const Project *p; const Canvas *c; const Layer *l; const Guide *g; const Relation *r; const Group *group; const Fx *fx; int canvas, at, of; } Spot;
+typedef struct { ThingKind kind; const Project *p; const Canvas *c; const Layer *l; const Guide *g; const Relation *r; const Group *group; const Fx *fx; const Form *form; const FormNode *node; int canvas, at, of; } Spot;
 bool host_find(const Project *p, u32 id, Spot *o);
 bool host_spot(Script *s, Thing t, Spot *o);            /* or it says that it is gone */
 static inline Host *host_of(Script *s) { return script_user(s); }

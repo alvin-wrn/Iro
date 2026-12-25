@@ -13,6 +13,21 @@ static void sorted(Ids *s) { if (s->n) qsort(s->v, (size_t)s->n, sizeof *s->v, b
 
 /* ---- what is not as it was ---- */
 
+static void compare_letters(const Origin *a, const Origin *b, Ids *o)
+{
+    for (int i = 0; b && i < b->forms; i++) {
+        const Form *f = b->form[i].f, *was = NULL;
+        bool all = false;
+        for (int k = 0; a && k < a->forms; k++) if (a->form[k].f->id == f->id) { was = a->form[k].f; all = a->form[k].all; }
+        if (was == f && all == b->form[i].all) continue;
+        vec_push(o, f->id);
+        for (int k = 0; was != f && k < f->nodes; k++) {
+            bool there = was && k < was->nodes && was->node[k].id == f->node[k].id;
+            if (!there || memcmp(was->node[k].p, f->node[k].p, sizeof f->node[k].p)) vec_push(o, f->node[k].id);
+        }
+    }
+}
+
 static void compare_layers(const Canvas *a, const Canvas *b, Ids *o)
 {
     for (int i = 0, k = 0; i < b->layer.n; i++) {
@@ -23,6 +38,7 @@ static void compare_layers(const Canvas *a, const Canvas *b, Ids *o)
         if (q < a->layer.n) k = q + 1;
         if (q < a->layer.n && !memcmp(&a->layer.v[q], l, sizeof *l)) continue;
         vec_push(o, l->id);
+        compare_letters(q < a->layer.n ? a->layer.v[q].origin : NULL, l->origin, o);
         for (int f = 0; l->fx && f < l->fx->n; f++) vec_push(o, l->fx->v[f].id);
         for (int m = 0; m < b->layer.n; m++) if (b->layer.v[m].live.of == l->id) vec_push(o, b->layer.v[m].id);
     }
@@ -51,7 +67,7 @@ static void compare_canvas(const Canvas *a, const Canvas *b, Ids *o)
 /* These are only of the thing itself; to know any other, one may have to look at others. */
 static bool own(const char *s)
 {
-    static const char all[] = " x y width height name text size color opacity angle value radius sweep visible paper blend font style leading tracking wrap align scale dx dy mirror locked points path palette ";
+    static const char all[] = " x y width height name text size color opacity angle value radius sweep visible paper blend font style leading tracking wrap align scale dx dy mirror locked points path palette in_x in_y out_x out_y smooth advance letter all ";
     char w[24] = " ";
     size_t n = 0;
     while ((s[n] >= 'a' && s[n] <= 'z') || (s[n] >= 'A' && s[n] <= 'Z') || (s[n] >= '0' && s[n] <= '9') || s[n] == '_') n++;

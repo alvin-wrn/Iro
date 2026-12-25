@@ -113,6 +113,9 @@ A layer made from a picture or from text has an `origin`. Its pixels are in its 
 
 - `retouches` is what was painted on its letters. `at` is the byte where the letter begins; `matrix` takes a pixel of the retouch to the letter, in sizes from where it begins; `box` is where that letter had ink, also in sizes. `pixels` is DEFLATE in base64: `width` × `height` premultiplied BGRA, then a byte for each saying how much of what is under stays, and another that is 1 where the pixel is of this letter and not of its surroundings.
 
+- `letters` are the letters drawn by hand. `letter` is which one, `name` what it is called, `all` whether every letter that is the same looks so, and `advance` how much it takes up. `nodes` has six numbers for each node: what pulls from before, the node, and what pulls to the next one, in sizes from where the letter stands, with y going down; `curves` says how many nodes each closed curve has.
+- `exceptions` are the letters that look otherwise: `at` is the byte where each one begins, and `letter` the place of its drawing in `letters`, from 1, or 0 for that of the font.
+
 ## Effects and links
 
 A layer may have `effects`, a list that is applied in order each time the layer is shown. The blocks keep the pixels without them.

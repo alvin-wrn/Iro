@@ -18,8 +18,9 @@ const char *make_verbs(int kind)
 {
     switch (kind) {
     case T_CANVAS: return " select relate param forget pixel export turn resize flatten delete copy ";
-    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as ";
-    case T_GUIDE: case T_EFFECT: case T_RELATION: return " delete ";
+    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear ";
+    case T_LETTER: return " delete split circle ";
+    case T_GUIDE: case T_EFFECT: case T_RELATION: case T_NODE: return " delete ";
     case T_GROUP: return " delete ungroup ";
     default: return "";
     }
@@ -385,6 +386,78 @@ static bool on_effect(Script *s, const Spot *o, const Value *arg, int n, int pla
     return dress_up(s, *out, arg, n);
 }
 
+/* ---- letters drawn by hand ---- */
+
+/* The byte where the letter in that place begins; less than 0 are from the end. -1: there is none. */
+static int letter_byte(const char *text, double at)
+{
+    int n = 0;
+    for (const char *t = text; *t; n++) utf8_next(&t);
+    if (at < 0) at += n;
+    if (!(at >= 0 && at < n) || at != floor(at)) return -1;
+    const char *t = text;
+    for (int i = (int)at; i > 0; i--) utf8_next(&t);
+    return (int)(t - text);
+}
+
+static bool on_letter_new(Script *s, const Spot *o, const Value *arg, int n, int plain, Value *out)
+{
+    const char *t;
+    if (plain != 1 || !script_text(s, arg, "letter", &t)) return false;
+    u32 cp = *t ? utf8_next(&t) : 0, id = doc_new_id();
+    if (!cp || *t) return script_fail(s, "script.arguments", "letter");
+    if (!host_edit(s, (Edit){ .kind = EDIT_LETTER_NEW, .canvas = o->c->id, .layer = o->l->id, .a = (int)cp, .b = 2, .node = id }, true)) return false;
+    Spot now;
+    if (!host_find(run_project(), id, &now)) return script_fail(s, "script.no.font", "");
+    *out = v_thing(T_LETTER, id, 0);
+    return dress_up(s, *out, arg, n);
+}
+
+static bool on_wear(Script *s, const Spot *o, const Value *arg, int n)
+{
+    const Value *w = &arg[1];
+    const char *text = o->l->origin->text ? o->l->origin->text : "";
+    if (n != 2) return false;
+    if (w->kind != V_NONE && (w->kind != V_THING || w->as.thing.kind != T_LETTER)) return script_fail(s, "script.need.thing", "wear");
+    const Form *f = w->kind == V_THING ? origin_variant(o->l->origin, w->as.thing.id) : NULL;
+    if (w->kind == V_THING && !f) return script_fail(s, "script.need.thing", "wear");
+    double many = arg->kind == V_LIST ? arg->as.list->n : arg->kind == V_RANGE ? range_count(arg) : 1;
+    if (!(many <= (double)strlen(text))) return script_fail(s, "script.index", "wear");
+    u32 *ids = mem_alloc((size_t)(many + 1) * sizeof *ids);
+    for (int i = 0; i < (int)many; i++) {
+        double at;
+        char what[32];
+        if (arg->kind == V_RANGE) at = range_at(arg, i);
+        else if (!script_number(s, arg->kind == V_LIST ? &arg->as.list->v[i] : arg, "wear", &at)) { mem_free(ids); return false; }
+        int b = letter_byte(text, at);
+        const char *c = text + imax(b, 0);
+        snprintf(what, sizeof what, "%g", at);
+        if (b < 0 || (f && utf8_next(&c) != f->cp)) { mem_free(ids); return script_fail(s, b < 0 ? "script.index" : "script.arguments", what); }
+        ids[i] = (u32)b;
+    }
+    return host_edit(s, (Edit){ .kind = EDIT_LETTER_PICK, .canvas = o->c->id, .layer = o->l->id, .node = f ? f->id : 0, .ids = ids, .nids = (int)many }, true);
+}
+
+static bool on_letter(Script *s, const Spot *o, const char *f, const Value *arg, int n)
+{
+    Edit e = { .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id };
+    double v[3];
+    if (script_plain(arg, n) != n || n > 3 || !numbers(s, arg, n, f, v)) return false;
+    if (!strcmp(f, "delete") && !n) { e.kind = EDIT_LETTER_DELETE; e.node = o->form->id; return host_edit(s, e, true); }
+    if (!strcmp(f, "split") && n == 2) {
+        if (!(v[0] >= 0 && v[0] < o->form->nodes && v[1] > 0 && v[1] < 1)) return script_fail(s, "script.arguments", f);
+        e.form = form_new(o->form);
+        form_split(e.form, (int)v[0], v[1]);
+        return host_edit(s, e, true);
+    }
+    if (!strcmp(f, "circle") && n == 3 && v[2] > 0 && v[2] < 50) {
+        e.form = form_new(o->form);
+        form_add_circle(e.form, v[0], v[1], v[2]);
+        return host_edit(s, e, true);
+    }
+    return false;
+}
+
 static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
 {
     const Layer *l = o->l;
@@ -394,6 +467,10 @@ static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, 
     if (!strcmp(f, "paint") || !strcmp(f, "erase")) return on_paint(s, l, *f == 'e', arg, n, plain);
     if (!strcmp(f, "fill")) return on_fill(s, l, arg, n, plain);
     if (!strcmp(f, "effect")) return on_effect(s, o, arg, n, plain, out);
+    if (!strcmp(f, "letter") || !strcmp(f, "wear")) {
+        if (!l->origin || l->origin->kind != ORIGIN_TEXT) return script_fail(s, "script.need.thing", f);
+        return *f == 'l' ? on_letter_new(s, o, arg, n, plain, out) : on_wear(s, o, arg, n);
+    }
     if (!strcmp(f, "copy") || !strcmp(f, "mirror")) {
         const char *name = NULL;
         bool live = *f == 'm';
@@ -462,12 +539,21 @@ static bool on_thing(Script *s, const Spot *o, const char *f, const Value *arg, 
 {
     if (o->kind == T_CANVAS) return on_canvas(s, o, f, arg, n, out);
     if (o->kind == T_LAYER) return on_layer(s, o, f, arg, n, out);
+    if (o->kind == T_LETTER) return on_letter(s, o, f, arg, n);
     if (n) return false;
     if (o->kind == T_EFFECT) {
         Effects *e = effects_new(o->l->fx);
         memmove(e->v + o->at, e->v + o->at + 1, (size_t)(e->n - 1 - o->at) * sizeof *e->v);
         if (!--e->n) { effects_free(e); e = NULL; }
         return host_edit(s, (Edit){ .kind = EDIT_LAYER_EFFECTS, .canvas = o->c->id, .layer = o->l->id, .fx = e }, false);
+    }
+    if (o->kind == T_NODE) {
+        u8 *gone = mem_alloc((size_t)o->form->nodes);
+        gone[o->at] = 1;
+        Form *left = form_new(o->form);
+        form_drop(left, gone);
+        mem_free(gone);
+        return host_edit(s, (Edit){ .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id, .form = left }, true);
     }
     if (o->kind == T_RELATION) return host_edit(s, (Edit){ .kind = EDIT_RELATION_DELETE, .canvas = o->c->id, .a = (int)o->r->id }, false);
     u32 id = o->kind == T_GUIDE ? o->g->id : o->group->id;

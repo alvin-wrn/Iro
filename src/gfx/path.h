@@ -7,10 +7,15 @@
 typedef struct { float x, y; } Pt;
 typedef struct { int first, n; bool closed; } Sub;
 
+/* What was asked for, before it was cut: 'M' and 'L' to p[2], 'C' with its two handles before, 'Z'. */
+typedef struct { char kind; Pt p[3]; } PathPiece;
+
 typedef struct {
     VEC(Pt) pt;
     VEC(Sub) sub;
     float tol;          /* how far a line may be from its curve, in path units */
+    bool keep;          /* set by who wants the curves themselves too: */
+    VEC(PathPiece) piece;
 } Path;
 
 void path_reset(Path *p, float tol);

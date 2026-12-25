@@ -23,6 +23,19 @@ bool host_find(const Project *p, u32 id, Spot *o)
         for (k = 0; k < c->layer.n; k++) {
             const Effects *e = c->layer.v[k].fx;
             for (int q = 0; e && q < e->n; q++) if (e->v[q].id == id) { o->kind = T_EFFECT; o->l = &c->layer.v[k]; o->fx = &e->v[q]; o->at = q; o->of = k; return true; }
+            const Origin *w = c->layer.v[k].origin;
+            for (int q = 0; w && q < w->forms; q++) {
+                const Form *f = w->form[q].f;
+                int n = -1;
+                if (f->id != id) { for (n = 0; n < f->nodes && f->node[n].id != id;) n++; if (n == f->nodes) continue; }
+                o->kind = n < 0 ? T_LETTER : T_NODE;
+                o->l = &c->layer.v[k];
+                o->of = k;
+                o->form = f;
+                o->node = n < 0 ? NULL : &f->node[n];
+                o->at = n < 0 ? q : n;
+                return true;
+            }
         }
     }
     memset(o, 0, sizeof *o);
@@ -225,6 +238,8 @@ static int nth(const Spot *o, ThingKind list, int at, u32 *id)
     case T_RELATIONS: n = c->relation.n; if (at >= 0 && at < n) *id = c->relation.v[at].id; return n;
     case T_GROUPS: n = c->group.n; if (at >= 0 && at < n) *id = c->group.v[at].id; return n;
     case T_EFFECTS: n = o->l->fx ? o->l->fx->n : 0; if (at >= 0 && at < n) *id = o->l->fx->v[at].id; return n;
+    case T_LETTERS: n = o->l->origin ? o->l->origin->forms : 0; if (at >= 0 && at < n) *id = o->l->origin->form[at].f->id; return n;
+    case T_NODES: n = o->form->nodes; if (at >= 0 && at < n) *id = o->form->node[at].id; return n;
     case T_GUIDES:              /* as they are seen in the list, from the top */
         for (int i = 0; i < c->tree.n; i++) {
             if (c->tree.v[i].kind != NEST_GUIDE || (o->kind == T_LAYER && c->tree.v[i].up != o->l->id)) continue;
@@ -253,6 +268,7 @@ static const char *name_of(const Spot *o)
     case T_GUIDE: return o->g->name;
     case T_GROUP: return o->group->name;
     case T_EFFECT: return fx[o->fx->kind];
+    case T_LETTER: return o->form->name;
     default: return "";
     }
 }
@@ -392,8 +408,8 @@ bool host_name(const Project *p, u32 id, StrBuf *o)
     if (w.kind == T_PROJECT) { sb_puts(o, "doc.project"); return true; }
     if (w.kind == T_CANVAS && w.canvas == p->active) { sb_puts(o, "doc"); return true; }
     ThingKind list = (ThingKind)(w.kind - T_CANVAS + T_CANVASES);
-    static const char *const names[] = { "canvases", "layers", "guides", "groups", "relations", "effects" };
-    u32 of = w.kind == T_EFFECT ? w.l->id : w.kind == T_CANVAS ? p->canvas.v[p->active]->id : w.c->id;
+    static const char *const names[] = { "canvases", "layers", "guides", "groups", "relations", "effects", "letters", "nodes" };
+    u32 of = w.kind == T_NODE ? w.form->id : w.kind == T_EFFECT || w.kind == T_LETTER ? w.l->id : w.kind == T_CANVAS ? p->canvas.v[p->active]->id : w.c->id;
     if (!host_name(p, of, o) || !host_find(p, of, &e)) return false;
     sb_printf(o, ".%s[", names[list - T_CANVASES]);
     /* by its name when it is the first one with it */
@@ -412,7 +428,7 @@ bool host_name(const Project *p, u32 id, StrBuf *o)
 
 static void say(Script *s, Thing t, StrBuf *o)
 {
-    static const char *const lists[] = { "canvases", "layers", "guides", "groups", "relations", "effects" };
+    static const char *const lists[] = { "canvases", "layers", "guides", "groups", "relations", "effects", "letters", "nodes" };
     if (t.kind >= T_CANVASES) { sb_printf(o, "%s (%d)", lists[t.kind - T_CANVASES], (int)count(s, t)); return; }
     if (!host_name(run_project(), t.id, o)) sb_puts(o, "none");
 }

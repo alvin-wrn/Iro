@@ -105,7 +105,9 @@ print(doc.pixel(10, 10), t.color.hue)
 | Project (`doc.project`) | `name dpi aspect mode unit canvas`, *`canvases`* |
 | Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask`, *`kind masked guides effects canvas palette`* |
 | Picture, besides | `path`: another one goes in the same place, as high as it was |
-| Text, besides | `text size color font style align leading tracking wrap` |
+| Text, besides | `text size color font style align leading tracking wrap`, *`letters`* |
+| Letter (`text.letters`) | `name advance path all`, *`letter index layer nodes`* |
+| Node (`letter.nodes`) | `x y in_x in_y out_x out_y smooth`, *`index letter`* |
 | Copy or mirror, besides | `axis mirror angle scale dx dy`, *`of`* |
 | Guide | `name x y angle color visible locked parent layer`, *`kind`*; an arc, `radius sweep`; a curve, `points closed curve` |
 | Group | `name visible locked parent` |
@@ -116,7 +118,17 @@ print(doc.pixel(10, 10), t.color.hue)
 
 The effects and their values: `blur`: `radius`. `halo`: `right up left down x y blend symmetry inside islands points`, where each point is `[x, y, colour, opacity]`. `color`: `warmth tint exposure contrast saturation`. `levels`: `black middle white darkest lightest`.
 
+`letters` are those of a text that are drawn by hand, and not as the font has them. `all`: every letter that is the same looks so. A node is a point of its outline, with what pulls from before (`in_x`, `in_y`) and to the next one (`out_x`, `out_y`): six numbers that can follow anything, as all the others. They are in the plane of the letter, in sizes of the text from where the letter stands, with y going down: they do not change when the text is moved, turned or made bigger. Moving a node takes along what pulls from it. `path` is all of it as the `d` of an SVG path; a whole SVG can be given.
+
 `palette` are the colours a layer is made of, the most representative first and at most five: `layer.palette[0]`.
+
+```iro
+logo = Text("BOLO", size = 200)
+o = logo.letter("O")
+o.nodes[0].x = doc.width / 4000
+o.nodes[1].y = o.nodes[0].y * .9
+logo.wear(3, none)
+```
 
 - `blend`: `normal darken multiply colorburn linearburn lighten screen colordodge add overlay softlight hardlight difference exclusion hue saturation color luminosity`
 - `symmetry`: `all both sides updown none`
@@ -165,6 +177,9 @@ On a layer:
 | `mirror(guide)`, `copy(name)` | One that always shows the same; or another one |
 | `white()`, `white(x, y)` | White balance: by itself, or that point is white |
 | `say_as(text)` | Two texts that always say the same; `none` lets go |
+| `letter("O")` | Of a text: a letter to be drawn by hand, that begins as the font has it. The first one for an O is for all of them |
+| `wear(place, letter)` | Only the letter in that place, or in those of a list or a range, looks like that one; `none`, as the font says |
+| `letter.split(node, t)`, `letter.circle(x, y, radius)` | One more node after that one, from 0 to 1 of the way; one more curve. A letter and a node have `delete()` too |
 | `merge()`, `clear()`, `rasterize()`, `bake()`, `untouch()`, `delete()` | With the one under it; its pixels; as pixels; its effects as pixels; without what was painted on a text |
 
 Guides, groups, relations and effects have `delete()`, and groups `ungroup()`. `command(id)` runs any command of the menus once the program ends.

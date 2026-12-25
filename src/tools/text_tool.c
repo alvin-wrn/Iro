@@ -14,6 +14,7 @@
 #include "tools/color.h"
 #include "tools/font_picker.h"
 #include "tools/links.h"
+#include "tools/text_tool.h"
 #include "tools/tool.h"
 #include "ui/dialog.h"
 #include "ui/menu.h"
@@ -33,8 +34,10 @@ static struct {
     bool on;
     u32 project, canvas, layer, gesture, color;
     bool born, settled;                 /* the layer was seen; and it was the active one */
-    Origin o;                           /* without its text, which is in b, nor its retouches */
-    Origin *first;                      /* as it was when it began to be written, for its retouches; or NULL */
+    Origin o;                           /* without its text, which is in b, nor what is of each letter */
+    Origin *first;                      /* as it was when it began to be written, for its retouches and its own letters; or NULL */
+    const Origin *seen;                 /* the last one of the project that was looked at: only to know that it is another */
+    int fresh;                          /* the place given to what was written after, when something is of it */
     char path[520];                     /* of the font, when it was chosen here */
     Source from;
     Editing b;
@@ -87,6 +90,15 @@ static Typeface *face_of(const Origin *o, Source *from, bool *lost)
     return typeface_ask(from->where, from->face, ready, &failed);
 }
 
+Typeface *text_face(const Origin *o)
+{
+    Source from = { 0 };
+    bool lost;
+    begin_fonts();
+    in_project(o->res, o->face, &from);
+    return face_of(o, &from, &lost);
+}
+
 /* ---- the text being written ---- */
 
 static void end(void)
@@ -110,19 +122,31 @@ static void finish(void)
 
 static void leave(void *user) { (void)user; finish(); }
 
+/* As it is now: what was painted, and how each letter looks, goes with its letters, and those that are new come clean. */
+static Origin *written(void)
+{
+    Origin like = ed.o;
+    const Origin *f = ed.first;
+    if (!f) return origin_new(&like, ed.b.s);
+    like.touch = mem_alloc((size_t)(f->touches + 1) * sizeof *like.touch);
+    like.pick = mem_alloc((size_t)(f->picks + 1) * sizeof *like.pick);
+    for (int i = 0; i < f->touches; i++) for (int k = 0; k < ed.b.n; k++) if (ed.b.who[k] == f->touch[i].at) like.touch[like.touches++] = (Touch){ k, f->touch[i].r };
+    for (int i = 0; i < f->picks; i++) for (int k = 0; k < ed.b.n; k++) if (ed.b.who[k] == f->pick[i].at) { like.pick[like.picks++] = (Pick){ k, f->pick[i].form }; break; }
+    like.form = f->form;
+    like.forms = f->forms;
+    Origin *o = origin_new(&like, ed.b.s);
+    mem_free(like.touch);
+    mem_free(like.pick);
+    return o;
+}
+
 static void send(void)
 {
     if (!ed.layer) {
         if (!ed.b.n) return;
         ed.layer = doc_new_id();
     }
-    /* what was painted goes with its letters, and those that are new come clean */
-    Origin like = ed.o;
-    int n = ed.first ? ed.first->touches : 0;
-    like.touch = mem_alloc((size_t)(n + 1) * sizeof *like.touch);
-    for (int i = 0; i < n; i++) for (int k = 0; k < ed.b.n; k++) if (ed.b.who[k] == ed.first->touch[i].at) like.touch[like.touches++] = (Touch){ k, ed.first->touch[i].r };
-    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = ed.canvas, .layer = ed.layer, .gesture = ed.gesture, .a = 1, .origin = origin_new(&like, ed.b.s) };
-    mem_free(like.touch);
+    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = ed.canvas, .layer = ed.layer, .gesture = ed.gesture, .a = 1, .origin = written() };
     str_copy(e.path, sizeof e.path, ed.path);
     edit_do(e);
 }
@@ -139,12 +163,10 @@ static void begin(const Origin *o, const char *text, u32 layer)
     ed.gesture = 0xC0000000u | doc_new_id();    /* all that is written is undone together */
     ed.color = color_rgb();
     ed.o = *o;
-    ed.o.text = NULL;
-    ed.o.touch = NULL;
-    ed.o.touches = 0;
+    origin_bare(&ed.o);
     ed.stale = true;
     editing_begin(&ed.b, text);
-    if (layer && o->touches) ed.first = origin_new(o, NULL);
+    if (layer && (o->touches || o->forms)) ed.first = origin_new(o, NULL);
     ui_set_focus(KEYBOARD);
 }
 
@@ -184,6 +206,30 @@ static const Layer *text_under(double x, double y, Typeset *t)
     return NULL;
 }
 
+/* Somebody else changed how its letters look: the panel, a program, or undoing. */
+static void take_letters(const Origin *o)
+{
+    if (o == ed.seen || strcmp(o->text ? o->text : "", ed.b.s)) return;
+    ed.seen = o;
+    if (!o->forms && !(ed.first && ed.first->forms)) return;
+    if (!ed.fresh) ed.fresh = 1 << 30;
+    Origin like = ed.first ? *ed.first : ed.o;
+    like.form = o->form;
+    like.forms = o->forms;
+    like.picks = o->picks;
+    like.pick = mem_alloc((size_t)(o->picks + 1) * sizeof *like.pick);
+    for (int i = 0; i < o->picks; i++) {
+        int *who = &ed.b.who[o->pick[i].at];
+        if (*who < 0) *who = ed.fresh++;
+        like.pick[i] = (Pick){ *who, o->pick[i].form };
+    }
+    Origin *now = origin_new(&like, NULL);
+    mem_free(like.pick);
+    origin_free(ed.first);
+    ed.first = now;
+    ed.stale = true;
+}
+
 /* Still the same project, canvas and layer? They may have been undone or changed. */
 static void check(void)
 {
@@ -196,6 +242,7 @@ static void check(void)
     ed.born = true;
     if (!c->layer.v[k].origin) { end(); return; }
     memcpy(ed.o.m, c->layer.v[k].origin->m, sizeof ed.o.m);
+    take_letters(c->layer.v[k].origin);
     if (c->active == k) ed.settled = true;
     else if (ed.settled) finish();
 }
@@ -221,9 +268,9 @@ static void lay(void)
     }
     if (!f) return;
     typeset_free(&ed.t);
-    ed.o.text = ed.b.s;
-    typeset(typeface_font(f), &ed.o, &ed.t);
-    ed.o.text = NULL;
+    Origin *o = written();              /* its letters are of ed.first, that stays */
+    typeset(typeface_font(f), o, &ed.t);
+    origin_free(o);
     typeface_free(f);
     ed.stale = false;
     ed.laid = true;
@@ -498,9 +545,7 @@ static void apply(const Origin *o, const FontFace *font)
     subject(&l);
     if (ed.on) {
         ed.o = *o;
-        ed.o.text = NULL;
-        ed.o.touch = NULL;
-        ed.o.touches = 0;
+        origin_bare(&ed.o);
         if (font) {
             str_copy(ed.from.where, sizeof ed.from.where, font->where);
             str_copy(ed.path, sizeof ed.path, font->where);
@@ -514,9 +559,7 @@ static void apply(const Origin *o, const FontFace *font)
     }
     double wide = set.wide, k = l || ed.on ? hypot(o->m[1], o->m[4]) : 1;
     set = *o;
-    set.text = NULL;
-    set.touch = NULL;
-    set.touches = 0;
+    origin_bare(&set);
     set.res[0] = 0;
     set.wide = wide;
     set.size = o->size * k;
@@ -592,11 +635,23 @@ static float options(Rect r, void *user)
     if (l && button(ui_id("color", 0), cut_right(&side, fmin2(rect_w(side), button_width(tr("text.color")))), tr("text.color"), BUTTON_PLAIN, (l->origin->color | 0xFF000000u) != color_rgb())) { o.color = color_rgb(); apply(&o, NULL); }
     cut_top(&r, dp(8));
     cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr(ed.on ? "tool.text.hint.writing" : "tool.text.hint"), true));
+    if (l || (ed.on && ed.layer)) {
+        cut_top(&r, dp(6));
+        if (button(ui_id("letters", 0), cut_top(&r, dp(BUTTON_H)), tr("letters.open"), BUTTON_PLAIN, true)) command_run("layer.letters");
+    }
     link_text(&r);
     return r.y0 - y;
 }
 
 bool text_is_open(void) { return ed.on; }
+
+u32 text_chosen(int *from, int *to)
+{
+    if (!ed.on || !ed.layer) return 0;
+    *from = caret_from(*editing_main(&ed.b));
+    *to = caret_to(*editing_main(&ed.b));
+    return ed.layer;
+}
 
 void tool_text_register(void)
 {

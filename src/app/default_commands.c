@@ -104,6 +104,7 @@ ACT(tie_layer, ties_pick((End){ .kind = END_LAYER, .id = layer()->id }, true); d
 ACT(tie_edit, ties_edit())
 ACT(tie_delete, ties_remove())
 ACT(relations, dock_open("relations"))
+ACT(letters, dock_open("letters"))
 
 ACT(group_add, picks_group(); dock_open("layers"))
 ACT(group_break, picks_ungroup())
@@ -153,6 +154,7 @@ static void toggle_panel(void *id) { if (!strcmp(id, "console") && !dock_is_visi
 
 ASK(has, project_canvas() != NULL)
 ASK(can_paste, project_canvas() && bring_can_paste())
+ASK(is_text, layer() && layer()->origin && layer()->origin->kind == ORIGIN_TEXT)
 ASK(has_origin, layer() && (layer()->origin || layer()->live.of))
 ASK(has_number, ties.chosen != 0)
 ASK(has_effects, layer() && layer()->fx)
@@ -231,6 +233,7 @@ void commands_register(void)
         { .id = "layer.flatten", .label = "layer.flatten", .icon = "layers", .menu = "layer", .group = 2, .run = layer_flatten, .enabled = many },
         { .id = "layer.raster", .label = "layer.raster", .icon = "pixel", .menu = "layer", .group = 2, .run = raster, .enabled = has_origin },
         { .id = "layer.bake", .label = "layer.bake", .icon = "effects", .menu = "layer fx", .group = 2, .run = layer_bake, .enabled = has_effects },
+        { .id = "layer.letters", .label = "letters.open", .icon = "letters", .menu = "layer", .group = 1, .run = letters, .enabled = is_text },
         { .id = "layer.untouch", .label = "layer.untouch", .icon = "text", .menu = "layer", .group = 2, .run = layer_untouch, .enabled = has_touches },
         { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .run = layer_clear, .enabled = has },
         { .id = "edit.delete", .label = "edit.delete", .icon = "trash", .menu = "edit", .group = 1, .key = VK_DELETE, .run = delete_key, .enabled = has },

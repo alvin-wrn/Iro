@@ -268,6 +268,7 @@ bool font_outline(const Font *f, int g, Path *out, float box[4])
     if (at) {                       /* where it begins is said apart, and that is what counts */
         int left = s16(f, f->hmtx + (g < f->hmetrics ? (size_t)g * 4 + 2 : (size_t)f->hmetrics * 4 + (size_t)(g - f->hmetrics) * 2)) - s16(f, at + 2);
         for (int i = 0; left && i < out->pt.n; i++) out->pt.v[i].x += (float)left;
+        for (int i = 0; left && i < out->piece.n; i++) for (int k = 0; k < 3; k++) out->piece.v[i].p[k].x += (float)left;
     }
     box[0] = box[2] = out->pt.v[0].x;
     box[1] = box[3] = out->pt.v[0].y;

@@ -237,7 +237,11 @@ static bool on_canvases(Project *p, int i, const Edit *e)
             if (end->kind == END_LAYER) end->id = n->layer.v[canvas_find_layer(old, end->id)].id;
         }
         /* and all the others are other ones too */
-        for (int k = 0; k < n->layer.n; k++) number_effects(&n->layer.v[k], true);
+        for (int k = 0; k < n->layer.n; k++) {
+            Layer *l = &n->layer.v[k];
+            number_effects(l, true);
+            if (l->origin && l->origin->forms) put_origin(l, origin_renew(l->origin));
+        }
         for (int k = 0; k < n->guide.n; k++) n->guide.v[k].id = doc_new_id();
         for (int k = 0; k < n->group.n; k++) n->group.v[k].id = doc_new_id();
         for (int k = 0; k < n->relation.n; k++) {
@@ -400,6 +404,10 @@ static Origin *with_touches(const Origin *o, const Origin *old)
     Origin *now = origin_saying(old, o->text ? o->text : "");
     like.touch = now->touch;
     like.touches = now->touches;
+    like.form = now->form;
+    like.forms = now->forms;
+    like.pick = now->pick;
+    like.picks = now->picks;
     Origin *n = origin_new(&like, NULL);
     origin_free(now);
     return n;
@@ -429,6 +437,56 @@ static bool on_origin(Project *p, int i, const Edit *e, const char **refused)
     put_store(l, s);
     put_origin(l, made);
     if (e->origin->kind == ORIGIN_TEXT) tell_twins(p, l->twins, l->id, e->origin->text ? e->origin->text : "");
+    return true;
+}
+
+static bool on_letter(Project *p, int i, const Edit *e, const char **refused)
+{
+    const Canvas *was = p->canvas.v[i];
+    int k = e->layer ? canvas_find_layer(was, e->layer) : was->active;
+    const Origin *o = k < 0 ? NULL : was->layer.v[k].origin;
+    if (!o || o->kind != ORIGIN_TEXT) return false;
+    if (was->layer.v[k].locked) { *refused = "layer.is.locked"; return false; }
+    u32 cp = (u32)e->a, goes = e->node;
+    const Form *like = origin_variant(o, e->kind == EDIT_LETTER_NEW ? e->up : e->kind == EDIT_LETTER_PUT && e->form ? e->form->id : e->node);
+    Origin *now = NULL;
+    if (e->kind != EDIT_LETTER_NEW && !like && (e->kind == EDIT_LETTER_PUT || e->kind == EDIT_LETTER_DELETE || e->node)) return false;
+    if (like && e->kind == EDIT_LETTER_ALL && like->cp != cp) return false;
+    switch (e->kind) {
+    case EDIT_LETTER_NEW: {
+        Form *f = like ? form_new(like) : letters_form(p, o, cp);
+        if (!f) return false;
+        form_renew(f);
+        if (e->node) f->id = e->node;
+        goes = f->id;
+        f->cp = cp;
+        char letter[8];
+        letter[utf8_put(letter, cp)] = 0;
+        str_copy(f->name, sizeof f->name, letter);
+        for (int n = 2, q = 0; q < o->forms; q++)               /* O, O 2, O 3... */
+            if (!strcmp(o->form[q].f->name, f->name)) { snprintf(f->name, sizeof f->name, "%s %d", letter, n++); q = -1; }
+        now = origin_with(o, f, e->b == 2 ? !origin_usual(o, cp) : e->b);
+        form_free(f);
+        break;
+    }
+    case EDIT_LETTER_PUT:
+        if (form_same(like, e->form) && !strcmp(like->name, e->form->name)) return false;
+        now = origin_with(o, e->form, origin_usual(o, like->cp) == like->id);
+        break;
+    case EDIT_LETTER_DELETE: now = origin_without(o, e->node); break;
+    case EDIT_LETTER_ALL: now = origin_all(o, cp, e->node); break;
+    default: now = origin_new(o, NULL); break;
+    }
+    for (int q = 0; q < e->nids && (e->kind == EDIT_LETTER_PICK || e->kind == EDIT_LETTER_NEW); q++) {
+        Origin *n = origin_pick(now, (int)e->ids[q], goes);
+        origin_free(now);
+        now = n;
+    }
+    Canvas *c = project_edit(p, i);
+    Layer *l = &c->layer.v[k];
+    Store *s = media_draw(p, now, c->tw, c->th);
+    if (s) put_store(l, s);             /* without its font it is seen as it was */
+    put_origin(l, now);
     return true;
 }
 
@@ -725,6 +783,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         if (part) n.live.of = 0;
         n.locked = false;
         number_effects(&n, true);
+        if (n.origin && n.origin->forms) put_origin(&n, origin_renew(n.origin));
         add_name(n.name, sizeof n.name, l->name, e->text);
         vec_insert(&c->layer, k + 1, n);
         c->active = k + 1;
@@ -1033,6 +1092,7 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
     else if (e->kind < EDIT_LAYER_ADD) changed = on_canvases(p, i, e);
     else if (e->kind == EDIT_LAYER_ORIGIN || (e->kind == EDIT_LAYER_RASTER && e->store)) changed = on_origin(p, i, e, refused);
     else if (e->kind == EDIT_LAYER_TWIN) changed = on_twin(p, i, e);
+    else if (e->kind >= EDIT_LETTER_NEW && e->kind <= EDIT_LETTER_PICK) changed = on_letter(p, i, e, refused);
     else if (e->kind < EDIT_GUIDE_ADD) changed = on_layers(p, i, e, base, refused);
     else if (e->kind < EDIT_RELATION_ADD) changed = on_guides(p, i, e, base, refused);
     else if (e->kind < EDIT_NODE_MOVE) changed = on_relations(p, i, e, refused);
@@ -1055,6 +1115,7 @@ void edit_free(Edit *e)
 {
     canvas_free(e->made);
     origin_free(e->origin);
+    form_free(e->form);
     store_free(e->store);
     effects_free(e->fx);
     guide_leave(&e->guide);

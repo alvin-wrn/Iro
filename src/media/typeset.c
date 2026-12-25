@@ -31,7 +31,8 @@ void typeset(const Font *f, const Origin *o, Typeset *t)
             u32 cp = utf8_next(&s);
             int next = (int)(s - text), g = cp == '\t' ? space : font_glyph(f, cp);
             bool blank = cp == ' ' || cp == '\t';
-            double wide = cp == '\t' ? font_advance(f, space) * k * 4 : font_advance(f, g) * k;
+            const Form *form = blank ? NULL : origin_form(o, at, cp);
+            double wide = form ? form->advance * o->size : cp == '\t' ? font_advance(f, space) * k * 4 : font_advance(f, g) * k;
             if (prev >= 0) x += font_kern(f, prev, g) * k;
             if (o->wide > 0 && !blank && x + wide > o->wide && at > from) {
                 wrapped = true;
@@ -39,7 +40,7 @@ void typeset(const Font *f, const Origin *o, Typeset *t)
                 break;
             }
             for (int i = at; i < next; i++) t->caret[i] = x;
-            if (!blank) vec_push(&t->letter, ((Letter){ g, at, x, l.y }));
+            if (!blank) vec_push(&t->letter, ((Letter){ g, at, x, l.y, form }));
             x += wide + extra;
             if (blank) { cut = next; cut_letters = t->letter.n; cut_width = ink; }
             else ink = x - extra;

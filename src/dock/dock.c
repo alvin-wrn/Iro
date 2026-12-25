@@ -109,7 +109,11 @@ static void dock_home(const char *id)
     if (home == HOME_LEFT) tree_insert(&dock_tree, NULL, SIDE_LEFT, leaf);
     else if (home == HOME_RIGHT) tree_insert(&dock_tree, NULL, SIDE_RIGHT, leaf);
     else if (home == HOME_BOTTOM) tree_insert(&dock_tree, neighbour(dock_tree.root, HOME_CENTER), SIDE_BOTTOM, leaf);
-    else {
+    else if (home == HOME_BESIDE) {
+        Node *c = neighbour(dock_tree.root, HOME_CENTER);
+        while (c && c->parent && c->parent->column) c = c->parent;
+        tree_insert(&dock_tree, c, SIDE_LEFT, leaf);
+    } else {
         Node *l = neighbour(dock_tree.root, HOME_LEFT), *r = neighbour(dock_tree.root, HOME_RIGHT);
         if (l) {
             while (l->parent && l->parent->column) l = l->parent;

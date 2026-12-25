@@ -16,6 +16,7 @@ void placed_forget(void);
 
 /* letters.c */
 Store *letters_draw(const Project *p, const Origin *o, int tw, int th);
+Form *letters_form(const Project *p, const Origin *o, u32 cp);      /* that letter as its font has it, to be changed; NULL without the font */
 Store *letters_part(const Project *p, const Origin *o, const int box[4]);      /* only the tiles that box touches */
 
 #endif

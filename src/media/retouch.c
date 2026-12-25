@@ -10,13 +10,14 @@ const Letter *retouch_letter(const Typeset *t, int at)
 }
 
 /* Where the letter has ink, in sizes and with y down. */
-static void ink_box(const Font *f, int glyph, double box[4])
+static void ink_box(const Font *f, const Letter *l, double box[4])
 {
+    if (l->form) { form_box(l->form, box); return; }
     Path p = { 0 };
     float b[4];
     double k = 1. / font_units(f);
     path_reset(&p, 100);
-    bool some = font_outline(f, glyph, &p, b) && b[2] > b[0] && b[3] > b[1];
+    bool some = font_outline(f, l->glyph, &p, b) && b[2] > b[0] && b[3] > b[1];
     path_free(&p);
     memset(box, 0, 4 * sizeof *box);
     if (some) { box[0] = b[0] * k; box[1] = -b[3] * k; box[2] = b[2] * k; box[3] = -b[1] * k; }
@@ -36,7 +37,7 @@ bool retouch_place(const Retouch *r, const Letter *l, const Font *f, const Origi
     double now[4];
     const double *b = r->box;
     Affine in = { { 1, 0, 0, 0, 1, 0 } }, to = letter_to_canvas(l, o);
-    ink_box(f, l->glyph, now);
+    ink_box(f, l, now);
     /* another font, or another letter: it goes where this one has its ink */
     if (b[2] > b[0] && b[3] > b[1] && now[2] > now[0] && (fabs(b[0] - now[0]) + fabs(b[1] - now[1]) + fabs(b[2] - now[2]) + fabs(b[3] - now[3])) > 1e-6) {
         in.m[0] = (now[2] - now[0]) / (b[2] - b[0]);
@@ -217,7 +218,7 @@ static void make(int i, void *ctx)
     const double from[6] = { 1, 0, x0, 0, 1, y0 };
     back = affine_after(&back, from);
     memcpy(r->m, back.m, sizeof r->m);
-    ink_box(t->font, l->glyph, r->box);
+    ink_box(t->font, l, r->box);
     t->made[i] = r;
 }
 

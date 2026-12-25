@@ -55,14 +55,15 @@ void rules_write(JsonOut *w, const Project *p)
     jw_end(w, ']');
     jw_begin(w, "things", '[');
     for (int i = 0; i < t.id.n; i++) {
-        static const char *const kinds[] = { "none", "project", "canvas", "layer", "guide", "group", "relation", "effect" };
+        static const char *const kinds[] = { "none", "project", "canvas", "layer", "guide", "group", "relation", "effect", "letter", "node" };
         Spot s;
         bool there = host_find(p, t.id.v[i], &s);
         jw_begin(w, NULL, '{');
         jw_str(w, "is", !there && rules_param(r, t.id.v[i]) >= 0 ? "variable" : kinds[there ? s.kind : 0]);
         if (there && s.kind > T_PROJECT) jw_num(w, "canvas", s.canvas);
         if (there && s.kind > T_CANVAS) jw_num(w, "at", s.kind == T_GUIDE ? guide_place(s.c, s.at) : s.at);
-        if (there && s.kind == T_EFFECT) jw_num(w, "layer", s.of);
+        if (there && (s.kind == T_EFFECT || s.kind == T_LETTER || s.kind == T_NODE)) jw_num(w, "layer", s.of);
+        if (there && s.kind == T_NODE) for (int k = 0; k < s.l->origin->forms; k++) if (s.l->origin->form[k].f == s.form) jw_num(w, "letter", k);
         /* they are read in the order of the tree */
         if (there && s.kind == T_GROUP) {
             int n = 0;
@@ -102,6 +103,12 @@ static u32 find(const Json *j, const Project *p)
         double l = json_num(j, "layer", -1);
         const Effects *e = l >= 0 && l < c->layer.n ? c->layer.v[(int)l].fx : NULL;
         return e && k < e->n ? e->v[k].id : 0;
+    }
+    if (!strcmp(is, "letter") || !strcmp(is, "node")) {
+        double l = json_num(j, "layer", -1), of = *is == 'l' ? at : json_num(j, "letter", -1);
+        const Origin *o = l >= 0 && l < c->layer.n ? c->layer.v[(int)l].origin : NULL;
+        const Form *f = o && of >= 0 && of < o->forms ? o->form[(int)of].f : NULL;
+        return !f ? 0 : *is == 'l' ? f->id : k < f->nodes ? f->node[k].id : 0;
     }
     if (!strcmp(is, "group")) {
         double n = json_num(j, "group", -1);

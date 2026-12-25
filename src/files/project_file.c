@@ -99,6 +99,40 @@ static void hex(JsonOut *w, const char *key, u32 c)
     jw_str(w, key, s);
 }
 
+static void index_forms(JsonOut *w, const Origin *o)
+{
+    jw_begin(w, "letters", '[');
+    for (int i = 0; i < o->forms; i++) {
+        const Form *f = o->form[i].f;
+        char c[8];
+        c[utf8_put(c, f->cp)] = 0;
+        jw_begin(w, NULL, '{');
+        jw_str(w, "letter", c);
+        jw_str(w, "name", f->name);
+        jw_bool(w, "all", o->form[i].all);
+        jw_num(w, "advance", f->advance);
+        jw_begin(w, "curves", '[');               /* how many nodes each one has */
+        for (int k = 0; k < f->loops; k++) jw_num(w, NULL, f->loop[k].n);
+        jw_end(w, ']');
+        jw_begin(w, "nodes", '[');                /* six numbers each: what pulls from before, itself, and what pulls to the next */
+        for (int k = 0; k < f->nodes; k++) for (int q = 0; q < 6; q++) jw_num(w, NULL, f->node[k].p[q / 2][q & 1]);
+        jw_end(w, ']');
+        jw_end(w, '}');
+    }
+    jw_end(w, ']');
+    if (!o->picks) return;
+    jw_begin(w, "exceptions", '[');
+    for (int i = 0; i < o->picks; i++) {
+        jw_begin(w, NULL, '{');
+        jw_num(w, "at", o->pick[i].at);
+        int which = 0;                          /* by its place, from 1; 0, that of the font */
+        for (int k = 0; k < o->forms; k++) if (o->form[k].f->id == o->pick[i].form) which = k + 1;
+        jw_num(w, "letter", which);
+        jw_end(w, '}');
+    }
+    jw_end(w, ']');
+}
+
 static void index_touches(JsonOut *w, const Origin *o)
 {
     jw_begin(w, "retouches", '[');
@@ -145,6 +179,7 @@ static void index_origin(JsonOut *w, const Origin *o)
         if (o->wide > 0) jw_num(w, "wide", o->wide);
         jw_str(w, "align", text_aligns[o->align]);
         hex(w, "color", o->color);
+        if (o->forms) index_forms(w, o);
         if (o->touches) index_touches(w, o);
     }
     jw_end(w, '}');
@@ -512,6 +547,57 @@ static Origin *read_touches(const Json *j, Origin *o)
     return out;
 }
 
+/* All its nodes, or none if they are not right. */
+static void read_nodes(const Json *j, Form *f)
+{
+    int n = 0, loops = 0, k = 0;
+    json_each(v, json_get(j, "nodes")) { if (v->type != JSON_NUM || !isfinite(v->num) || fabs(v->num) > 1000) return; n++; }
+    if (!n || n % 6 || n > 6 * 100000) return;
+    n /= 6;
+    json_each(v, json_get(j, "curves")) { if (v->type != JSON_NUM || !(v->num >= 2 && v->num <= n)) return; loops++; k += (int)v->num; if (k > n) return; }
+    if (k != n) return;
+    f->node = mem_realloc(f->node, (size_t)n * sizeof *f->node);
+    f->loop = mem_realloc(f->loop, (size_t)loops * sizeof *f->loop);
+    f->nodes = n;
+    k = 0;
+    json_each(v, json_get(j, "nodes")) { f->node[k / 6].p[k % 6 / 2][k & 1] = v->num; k++; }
+    for (k = 0; k < n; k++) f->node[k].id = doc_new_id();
+    k = 0;
+    json_each(v, json_get(j, "curves")) { f->loop[f->loops++] = (FormLoop){ k, (int)v->num }; k += (int)v->num; }
+}
+
+static Origin *read_forms(const Json *letters, const Json *picks, Origin *o)
+{
+    json_each(m, letters) {
+        const char *c = json_str(m, "letter", "");
+        double advance = json_num(m, "advance", 1);
+        Form *f = form_new(NULL);       /* one without anything keeps its place: others are counted from it */
+        read_nodes(m, f);
+        f->advance = isfinite(advance) ? fmin(100, fmax(0, advance)) : 1;
+        str_copy(f->name, sizeof f->name, json_str(m, "name", c));
+        f->cp = *c ? utf8_next(&c) : 0;
+        Origin *n = origin_with(o, f, json_bool(m, "all", false));
+        form_free(f);
+        origin_free(o);
+        o = n;
+    }
+    int n = (int)strlen(o->text);
+    VEC(Pick) all = { 0 };
+    json_each(m, picks) {
+        int at = number(m, "at", 0, INT_MAX, 0);
+        int which = number(m, "letter", 0, INT_MAX, 0);
+        if (at < n && ((u8)o->text[at] & 0xC0) != 0x80 && which <= o->forms) vec_push(&all, ((Pick){ at, which ? o->form[which - 1].f->id : 0 }));
+    }
+    if (!all.n) return o;
+    Origin like = *o;
+    like.pick = all.v;
+    like.picks = all.n;
+    Origin *out = origin_new(&like, NULL);
+    origin_free(o);
+    vec_free(&all);
+    return out;
+}
+
 /* NULL when it makes no sense: then the layer is a painted one. */
 static Origin *read_origin(const Json *j)
 {
@@ -534,7 +620,7 @@ static Origin *read_origin(const Json *j)
     o.wide = fmin(1e6, fmax(0, json_num(j, "wide", 0)));
     for (int i = 0; i < TEXT_ALIGNS; i++) if (!strcmp(json_str(j, "align", ""), text_aligns[i])) o.align = (TextAlign)i;
     if (!parse_hex_color(json_str(j, "color", ""), &o.color)) o.color = 0xFF000000;
-    return read_touches(json_get(j, "retouches"), origin_new(&o, json_str(j, "text", "")));
+    return read_touches(json_get(j, "retouches"), read_forms(json_get(j, "letters"), json_get(j, "exceptions"), origin_new(&o, json_str(j, "text", ""))));
 }
 
 /* False when it is broken. */

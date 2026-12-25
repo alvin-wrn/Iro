@@ -286,6 +286,7 @@ static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value
     if (IS("leading")) NUMBER(w->leading);
     if (IS("tracking")) NUMBER(w->tracking);
     if (IS("wrap")) NUMBER(w->wide);
+    if (IS("letters")) LIST(T_LETTERS);
     return false;
 }
 
@@ -530,6 +531,101 @@ static bool set_effect(Script *s, const Spot *o, const char *name, const Value *
     return host_edit(s, e, false);
 }
 
+/* ---- letters drawn by hand ---- */
+
+static const char *const node_props[] = { "in_x", "in_y", "x", "y", "out_x", "out_y" };
+
+static bool get_letter(Script *s, Thing t, const Spot *o, const char *name, Value *out)
+{
+    const Form *f = o->form;
+    if (IS("name")) WORDS(f->name);
+    if (IS("letter")) { char c[8]; c[utf8_put(c, f->cp)] = 0; WORDS(c); }
+    if (IS("advance")) NUMBER(f->advance);
+    if (IS("all")) YES(origin_usual(o->l->origin, f->cp) == f->id);
+    if (IS("index")) NUMBER(o->at);
+    if (IS("layer")) THING(T_LAYER, o->l->id);
+    if (IS("nodes")) LIST(T_NODES);
+    if (IS("path")) {
+        StrBuf d = { 0 };
+        form_write(f, &d);
+        *out = v_text(script_arena(s), d.n ? d.s : "");
+        sb_free(&d);
+        return true;
+    }
+    return false;
+}
+
+static bool set_letter(Script *s, const Spot *o, const char *name, const Value *v)
+{
+    Edit e = { .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id };
+    const char *t;
+    double n = 0;
+    if (IS("all")) {
+        bool on = origin_usual(o->l->origin, o->form->cp) == o->form->id;
+        if (on == v_true(v)) return true;
+        e.kind = EDIT_LETTER_ALL;
+        e.a = (int)o->form->cp;
+        e.node = on ? 0 : o->form->id;
+        return host_edit(s, e, true);
+    }
+    if (IS("name")) {
+        if (!script_text(s, v, name, &t)) return false;
+        e.form = form_new(o->form);
+        str_copy(e.form->name, sizeof e.form->name, t);
+    } else if (IS("advance")) {
+        if (!script_number(s, v, name, &n)) return false;
+        e.form = form_new(o->form);
+        e.form->advance = fmin(100, fmax(0, n));
+    } else if (IS("path")) {
+        if (!script_text(s, v, name, &t)) return false;
+        StrBuf now = { 0 };                             /* the same nodes stay while it says the same */
+        form_write(o->form, &now);
+        bool same = !strcmp(now.n ? now.s : "", t);
+        sb_free(&now);
+        if (same) return true;
+        e.form = form_read(t);
+        if (!e.form && *t) return script_fail(s, "script.arguments", name);
+        if (!e.form) e.form = form_new(NULL);
+        e.form->id = o->form->id;
+        e.form->cp = o->form->cp;
+        e.form->advance = o->form->advance;
+        str_copy(e.form->name, sizeof e.form->name, o->form->name);
+    } else return false;
+    return host_edit(s, e, true);
+}
+
+static bool get_form_node(Script *s, const Spot *o, const char *name, Value *out)
+{
+    (void)s;
+    for (int i = 0; i < 6; i++) if (IS(node_props[i])) NUMBER(o->node->p[i / 2][i & 1]);
+    if (IS("smooth")) YES(form_smooth(o->form, o->at));
+    if (IS("index")) NUMBER(o->at);
+    if (IS("letter")) THING(T_LETTER, o->form->id);
+    return false;
+}
+
+/* What pulls goes with its node; for the rest, only that number changes. */
+static bool set_form_node(Script *s, const Spot *o, const char *name, const Value *v)
+{
+    Edit e = { .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id };
+    int i = 0;
+    double n;
+    if (IS("smooth")) {
+        if (form_smooth(o->form, o->at) == v_true(v)) return true;
+        e.form = form_new(o->form);
+        form_set_smooth(e.form, o->at, v_true(v));
+        return host_edit(s, e, true);
+    }
+    while (i < 6 && !IS(node_props[i])) i++;
+    if (i == 6 || !script_number(s, v, name, &n)) return false;
+    double at[2] = { o->node->p[i / 2][0], o->node->p[i / 2][1] };
+    if (at[i & 1] == n) return true;
+    at[i & 1] = n;
+    e.form = form_new(o->form);
+    form_drag(e.form, o->at, i / 2, at[0], at[1], true);
+    return host_edit(s, e, true);
+}
+
 /* ---- relations ---- */
 
 static bool get_relation(Script *s, const Spot *o, const char *name, Value *out)
@@ -565,6 +661,8 @@ bool prop_get(Script *s, Thing t, const char *name, Value *out)
     case T_GROUP: return get_node(s, &o, t.id, name, o.group->name, o.group->hidden, o.group->locked, out);
     case T_EFFECT: return get_effect(s, &o, name, out);
     case T_RELATION: return get_relation(s, &o, name, out);
+    case T_LETTER: return get_letter(s, t, &o, name, out);
+    case T_NODE: return get_form_node(s, &o, name, out);
     default: return false;
     }
 }
@@ -581,6 +679,8 @@ bool prop_set(Script *s, Thing t, const char *name, const Value *v)
     case T_GUIDE: return set_guide(s, &o, name, v);
     case T_GROUP: return set_node(s, &o, t.id, name, v);
     case T_EFFECT: return set_effect(s, &o, name, v);
+    case T_LETTER: return set_letter(s, &o, name, v);
+    case T_NODE: return set_form_node(s, &o, name, v);
     case T_RELATION: return IS("value") && script_number(s, v, name, &n) && host_edit(s, (Edit){ .kind = EDIT_RELATION_VALUE, .canvas = o.c->id, .a = (int)o.r->id, .v = n }, false);
     default: return false;
     }
@@ -600,6 +700,8 @@ const char *host_properties(const Project *p, u32 id)
     case T_GUIDE: return o.g->shape == GUIDE_LINE ? "x y angle color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
     case T_GROUP: return "visible locked name";
     case T_RELATION: return "value";
+    case T_LETTER: return "advance path name";
+    case T_NODE: return "x y in_x in_y out_x out_y";
     case T_EFFECT:
         fx[0] = 0;
         for (int i = 0; i < fx_info[o.fx->kind].values; i++) { strcat(fx, fx_info[o.fx->kind].value[i].id); strcat(fx, " "); }
