@@ -15,7 +15,7 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Tres formas de guardar los archivos de un proyecto**: enlazados donde están, copiados en la carpeta del proyecto, o todo dentro de un solo `.irop`, que es un ZIP.
 - **Abre y coloca imágenes**: PNG, JPEG, TIFF, BMP, GIF, WebP y JPEG XL, abriéndolas, soltándolas o pegándolas, y teniendo en cuenta su perfil de color. Una imagen colocada sigue apuntando a su archivo: puedes escalarla y girarla otra vez sin perder nada.
 - **Texto** escrito directamente en el lienzo, que siempre se puede volver a escribir: cualquier fuente del equipo, o un archivo tuyo en TTF, OTF, WOFF o WOFF2, con kerning, interlineado, espaciado, alineación y cajas.
-- **Efectos que siempre se pueden cambiar**: desenfoque, sombra, contorno, un resplandor que puede ir de un lado a otro en fuerza y en color, y ajustes de color. Son de la capa y no de sus píxeles: un texto desenfocado sigue siendo un texto en el que puedes escribir.
+- **Efectos que siempre se pueden cambiar**: desenfoque, sombra, contorno, un resplandor que puede ir de un lado a otro en fuerza y en color, niveles y ajustes de color. Son de la capa y no de sus píxeles: un texto desenfocado sigue siendo un texto en el que puedes escribir.
 - **Pintar sobre un texto** sin perder el texto: lo que pintas o borras es de cada letra, va con ella cuando escribes alrededor, se escala con ella y se va con ella.
 - **Selecciones**: rectángulo, elipse, lazo y varita mágica, que suman, quitan y cruzan, con borde suave, y que se amplían o reducen. Lo seleccionado es lo que pintas, mueves, giras, copias o borras.
 - **Máscaras de capa** en las que se pinta como en una capa, también sobre imágenes y textos.
@@ -35,7 +35,7 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Dibuja con lo que más conviene**: GPU dedicada, GPU integrada o procesador. En modo automático mira el hardware y la alimentación; puedes elegir a mano cuando quieras, sin reiniciar.
 - **Complementos**: idiomas, temas y extensiones, que se instalan desde el propio programa.
 
-Lo que todavía no hace: lazo recto, degradados, niveles y curvas.
+Lo que todavía no hace: lazo recto, degradados y curvas.
 
 De los formatos que abre: las animaciones (GIF, WebP, JPEG XL) muestran su primer cuadro; no se leen los JPEG de 12 bits, sin pérdida o con codificación aritmética, los TIFF con compresión de fax ni los JPEG XL con «splines», y no se añade el grano que un JPEG XL puede pedir. AVIF y HEIC todavía no están. El texto no tiene ligaduras ni escrituras que unen sus letras o van de derecha a izquierda, y las fuentes variables se usan tal como vienen por defecto.
 

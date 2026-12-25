@@ -3,9 +3,7 @@
 #include "platform/resource.h"
 #include "platform/win.h"
 
-#define SLOTS 1024              /* a power of two, well above the number of texts */
-
-typedef struct { JsonDoc doc; const Json *slot[SLOTS]; } Table;
+typedef struct { JsonDoc doc; const Json **slot; u32 slots; } Table;       /* slots: a power of two, twice the number of texts or more */
 
 static Table english, chosen;
 static char code[16] = "en";
@@ -16,12 +14,15 @@ static bool fill(Table *t, const char *json, size_t n)
     if (!json_parse(&d, json, n)) return false;
     json_free(&t->doc);
     t->doc = d;
-    memset(t->slot, 0, sizeof t->slot);
-    int count = 0;
+    u32 count = 1;
+    json_each(j, d.root) count++;
+    for (t->slots = 1024; t->slots < count * 2;) t->slots *= 2;
+    mem_free(t->slot);
+    t->slot = mem_alloc(t->slots * sizeof *t->slot);
     json_each(j, d.root) {
-        if (j->type != JSON_STR || ++count > SLOTS / 2) continue;
-        u32 i = str_hash(j->key) & (SLOTS - 1);
-        while (t->slot[i]) i = (i + 1) & (SLOTS - 1);
+        if (j->type != JSON_STR) continue;
+        u32 i = str_hash(j->key) & (t->slots - 1);
+        while (t->slot[i]) i = (i + 1) & (t->slots - 1);
         t->slot[i] = j;
     }
     return true;
@@ -29,7 +30,8 @@ static bool fill(Table *t, const char *json, size_t n)
 
 static const char *look(const Table *t, const char *key)
 {
-    for (u32 i = str_hash(key) & (SLOTS - 1); t->slot[i]; i = (i + 1) & (SLOTS - 1))
+    if (!t->slot) return NULL;
+    for (u32 i = str_hash(key) & (t->slots - 1); t->slot[i]; i = (i + 1) & (t->slots - 1))
         if (!strcmp(t->slot[i]->key, key)) return t->slot[i]->str;
     return NULL;
 }

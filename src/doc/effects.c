@@ -8,6 +8,7 @@ const FxInfo fx_info[FX_KINDS] = {
         { 0xFFFFE6A8, 0xFFFF7A3C } },
     { "outline", 3, 1, { { "width", 0, 200, 4, 2, " px" }, { "opacity", 0, 100, 100, 1, " %" }, { "inside", 0, 0, 0, 0, "" } }, { 0xFFFFFFFF } },
     { "color", 5, 0, { { "warmth", -100, 100, 0, 1, "" }, { "tint", -100, 100, 0, 1, "" }, { "exposure", -5, 5, 0, 1, " EV" }, { "contrast", -100, 100, 0, 1, "" }, { "saturation", -100, 100, 0, 1, "" } }, { 0 } },
+    { "levels", 5, 0, { { "black", 0, 254, 0, 1, "" }, { "middle", .1f, 10, 1, 3, "" }, { "white", 1, 255, 255, 1, "" }, { "darkest", 0, 255, 0, 1, "" }, { "lightest", 0, 255, 255, 1, "" } }, { 0 } },
 };
 
 Fx fx_usual(FxKind kind)

@@ -21,6 +21,7 @@ void fx_shadow(Piece *p, const Fx *f);
 void fx_glow(Piece *p, const Fx *f);
 void fx_outline(Piece *p, const Fx *f);
 void fx_color(Piece *p, const Fx *f);
+void fx_levels(Piece *p, const Fx *f);
 
 #define FX_ROWS 16
 #define FX_JOBS(h) (((h) + FX_ROWS - 1) / FX_ROWS)

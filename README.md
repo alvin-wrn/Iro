@@ -15,7 +15,7 @@ Iro is young, and still being built from the ground up.
 - **Three ways to keep the files of a project**: linked from where they are, copied into the folder of the project, or all inside a single `.irop`, which is a ZIP.
 - **Opens and places pictures**: PNG, JPEG, TIFF, BMP, GIF, WebP and JPEG XL, by opening, dropping or pasting them, with their color profile taken into account. A placed picture keeps pointing at its file, so scaling and turning it again loses nothing.
 - **Text** written straight on the canvas, that can always be written again: any font of the computer, or a file of yours in TTF, OTF, WOFF or WOFF2, with kerning, leading, tracking, alignment and boxes.
-- **Effects that can always be changed**: blur, shadow, outline, a glow that can go from one side to the other in strength and in colour, and colour adjustments. They are of the layer, not of its pixels: a blurred text is still a text you can write in.
+- **Effects that can always be changed**: blur, shadow, outline, a glow that can go from one side to the other in strength and in colour, levels and colour adjustments. They are of the layer, not of its pixels: a blurred text is still a text you can write in.
 - **Painting on a text** without losing the text: what you paint or erase belongs to each letter, goes with it when you write around it, scales with it, and goes away with it.
 - **Selections**: rectangle, ellipse, lasso and magic wand, that add, subtract and intersect, with a soft edge, and that grow or shrink. What is selected is what you paint, move, turn, copy or delete.
 - **Layer masks** you paint on like a layer, on pictures and texts too.
@@ -35,7 +35,7 @@ Iro is young, and still being built from the ground up.
 - **Draws with what suits best**: dedicated graphics card, integrated graphics card or processor. In automatic mode it looks at the hardware and at the power supply; you can choose by hand at any time, without restarting.
 - **Add-ons**: languages, themes and extensions, installed from inside the program.
 
-What it does not do yet: straight lasso, gradients, levels and curves.
+What it does not do yet: straight lasso, gradients and curves.
 
 Of the formats it opens: animations (GIF, WebP, JPEG XL) show their first frame; JPEG of 12 bits, without loss or with arithmetic coding, TIFF with fax compression, and JPEG XL with splines are not read, and the grain that a JPEG XL may ask for is not added. AVIF and HEIC are not there yet. Text has no ligatures, no scripts that join their letters or go from right to left, and variable fonts are used as they come by default.
 

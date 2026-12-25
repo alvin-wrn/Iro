@@ -139,6 +139,24 @@ static void kinds(void)
     o = fx_render(g, e, 4, 4);
     CHECK(apart(g, o, 256, 256) <= 1);
     store_free(o);
+    e->v[0] = fx_usual(FX_LEVELS);
+    o = fx_render(g, e, 4, 4);
+    CHECK(apart(g, o, 256, 256) <= 1);
+    store_free(o);
+    e->v[0].v[LEVELS_BLACK] = 50;
+    e->v[0].v[LEVELS_WHITE] = 200;
+    e->v[0].v[LEVELS_MIDDLE] = 2;
+    e->v[0].v[LEVELS_DARKEST] = 10;
+    e->v[0].v[LEVELS_LIGHTEST] = 240;
+    for (int i = 0; i < 256; i += 5) {
+        Store *q = square(0, 0, 10, 10, 0xFF000000u | (u32)i * 0x10101u);
+        o = fx_render(q, e, 4, 4);
+        double want = 10 + 230 * sqrt(fmin(1, fmax(0, (i - 50) / 150.)));
+        CHECK(fabs((pixel(o, 5, 5) & 255) - want) <= 1);
+        store_free(o);
+        store_free(q);
+    }
+    e->v[0] = fx_usual(FX_COLOR);
     u32 cast[] = { 0xFFE8D2B0, 0xFFB8C8E6, 0xFF90A890, 0xFF503C28 };
     for (int i = 0; i < COUNT(cast); i++) {
         fx_white(cast[i], &e->v[0].v[COLOR_WARMTH], &e->v[0].v[COLOR_TINT]);

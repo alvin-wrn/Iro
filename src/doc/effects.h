@@ -6,7 +6,7 @@
 
 #include "core/base.h"
 
-typedef enum { FX_BLUR, FX_SHADOW, FX_GLOW, FX_OUTLINE, FX_COLOR, FX_KINDS } FxKind;
+typedef enum { FX_BLUR, FX_SHADOW, FX_GLOW, FX_OUTLINE, FX_COLOR, FX_LEVELS, FX_KINDS } FxKind;
 enum { BLUR_RADIUS };
 enum { SHADOW_DISTANCE, SHADOW_ANGLE, SHADOW_BLUR, SHADOW_GROW, SHADOW_OPACITY };
 /* fade: how much of it is lost from one end to the other, along the angle; along: its
@@ -14,6 +14,8 @@ enum { SHADOW_DISTANCE, SHADOW_ANGLE, SHADOW_BLUR, SHADOW_GROW, SHADOW_OPACITY }
 enum { GLOW_SIZE, GLOW_GROW, GLOW_OPACITY, GLOW_ANGLE, GLOW_FADE, GLOW_ALONG, GLOW_INSIDE };
 enum { OUTLINE_WIDTH, OUTLINE_OPACITY, OUTLINE_INSIDE };
 enum { COLOR_WARMTH, COLOR_TINT, COLOR_EXPOSURE, COLOR_CONTRAST, COLOR_SATURATION };
+/* what was black, middle (its gamma) and white, and what black and white become; of 255 */
+enum { LEVELS_BLACK, LEVELS_MIDDLE, LEVELS_WHITE, LEVELS_DARKEST, LEVELS_LIGHTEST };
 #define FX_VALUES 7
 #define FX_MOST 16                      /* in a layer */
 

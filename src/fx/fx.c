@@ -103,6 +103,7 @@ static bool band(const Store *from, const Effects *e, const int shape[4], Store 
         case FX_GLOW: fx_glow(&p, f); break;
         case FX_OUTLINE: fx_outline(&p, f); break;
         case FX_COLOR: fx_color(&p, f); break;
+        case FX_LEVELS: fx_levels(&p, f); break;
         default: break;
         }
     }

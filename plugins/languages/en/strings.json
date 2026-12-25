@@ -546,5 +546,11 @@
   "mask.bake": "Apply to the pixels",
   "mask.delete": "Delete",
   "brush.by.size": "Pen pressure: size",
-  "brush.by.flow": "Pen pressure: flow"
+  "brush.by.flow": "Pen pressure: flow",
+  "fx.levels": "Levels",
+  "fx.levels.black": "Black",
+  "fx.levels.middle": "Midtones",
+  "fx.levels.white": "White",
+  "fx.levels.darkest": "Darkest it gets",
+  "fx.levels.lightest": "Lightest it gets"
 }
