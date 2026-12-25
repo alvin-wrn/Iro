@@ -3,6 +3,7 @@
 #include "i18n/lang.h"
 #include "platform/win.h"
 #include "ui/menu.h"
+#include "ui/taborder.h"
 #include "ui/widgets.h"
 
 #define VIEW 0x2E3Du
@@ -55,6 +56,7 @@ Answer dialog_foot(Rect foot, const char *yes, bool can, const char *third)
     if (button(ui_id("no", 0), cut_right(&foot, fmax2(dp(76), button_width(no))), no, BUTTON_PLAIN, true)) a = DIALOG_NO;
     if (third && button(ui_id("third", 0), cut_left(&foot, button_width(third)), third, BUTTON_PLAIN, true)) a = DIALOG_THIRD;
     if (ui_typing() || menu_is_open()) return a;
+    if (ui_key_hit(VK_TAB)) tab_first(in.shift);
     if (can && ui_key_hit(VK_RETURN)) a = DIALOG_YES;
     if (ui_key_hit(VK_ESCAPE)) a = DIALOG_NO;
     return a;

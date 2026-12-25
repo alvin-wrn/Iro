@@ -4,6 +4,8 @@
 #define IRO_DOC_PAINT_H
 
 #include "doc/document.h"
+#include "doc/nib.h"
+#include "doc/sway.h"
 #include "doc/tip.h"
 
 /* Both are called on the interface thread. */
@@ -43,7 +45,9 @@ typedef struct {
     bool erase;
     bool by_size, by_flow;  /* the pressure makes it smaller, or lighter */
     BrushTip tip;
-} Brush;
+    Nib *nib;               /* its shape, in place of the tip and the hardness; or NULL */
+    const Sway *sway;       /* how that changes as it goes, SWAYS of them; or NULL */
+} Brush;                    /* who gives one keeps what it points to */
 
 void paint_begin(const Brush *b);
 void paint_to(float x, float y);            /* a line of dabs from the last point */

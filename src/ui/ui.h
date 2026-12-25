@@ -20,7 +20,7 @@ typedef struct {
     bool inside;                    /* the mouse is over the window */
     bool down[3];
     bool pressed[3], released[3];   /* since the last time views ran */
-    int clicks;                     /* 2 on a double click */
+    int clicks;                     /* 2 on a double click, 3 on a triple one */
     float wheel;                    /* notches, up is positive */
     bool shift, ctrl, alt;
     int keys[8], nkeys;             /* virtual key codes, with repeats */
@@ -48,6 +48,8 @@ void ui_dirty(u32 id);
 void ui_dirty_all(void);
 void ui_redraw_all(void);           /* the pixels themselves were lost */
 bool ui_pending(void);
+u32 ui_view_now(void);              /* the one that is running */
+u32 ui_run(void);                   /* how many have been run: another number each time */
 /* Runs what is dirty; draws if something changed and draw is set. */
 void ui_frame(bool draw);
 /* Seconds until something has to happen by itself, or negative. */

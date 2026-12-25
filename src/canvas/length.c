@@ -23,7 +23,7 @@ bool length_field(u32 id, Rect r, const Project *p, double *px, double whole, do
         *px = fmin(hi, fmax(lo, *px + in.wheel * (in.shift ? 10 : 1) * (assist.percent ? whole / 100 : unit_px(p->unit, p->dpi))));
         in.wheel = 0;
     }
-    if (text_field(id, r, s, sizeof s, ALIGN_LEFT) && unit_read(s, p->unit, p->dpi, whole, assist.percent, &to)) *px = fmin(hi, fmax(lo, to));
+    if (typed_number(id, r, s, sizeof s, ALIGN_LEFT) && unit_read(s, p->unit, p->dpi, whole, assist.percent, &to)) *px = fmin(hi, fmax(lo, to));
     if (*px == before) return false;
     ui_dirty_all();
     return true;

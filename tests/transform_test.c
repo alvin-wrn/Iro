@@ -85,9 +85,9 @@ static void turns(void)
 
 static void spiral(void)
 {
-    float xy[9 * 14 + 1][2];
+    float xy[9 * 14 + 1][2], cut[SPIRAL_TURNS][4];
     for (int turn = 0; turn < 4; turn++) {
-        grid_spiral(turn, COUNT(xy), xy);
+        grid_spiral(turn, COUNT(xy), xy, cut);
         float jump = 0;
         for (int i = 0; i < COUNT(xy); i++) {
             CHECK(xy[i][0] >= -.001f && xy[i][0] <= 1.001f && xy[i][1] >= -.001f && xy[i][1] <= 1.001f);
@@ -97,8 +97,23 @@ static void spiral(void)
         /* it ends at the place each four quarters come closer to: 1 / (1 - 1 / PHI^4), of PHI */
         float x = turn & 1 ? 1 - xy[COUNT(xy) - 1][0] : xy[COUNT(xy) - 1][0], y = turn & 2 ? 1 - xy[COUNT(xy) - 1][1] : xy[COUNT(xy) - 1][1];
         CHECK(fabsf(x - .7236f) < .02f && fabsf(y - .7236f) < .03f);
+        /* each square is taken where its quarter ends, and is 1 / PHI of the one before */
+        for (int q = 0; q < SPIRAL_TURNS; q++) {
+            const float *end = xy[(q + 1) * 14], *l = cut[q];
+            CHECK(q % 2 ? fabsf(l[1] - l[3]) < 1e-5f && fabsf(end[1] - l[1]) < 1e-4f : fabsf(l[0] - l[2]) < 1e-5f && fabsf(end[0] - l[0]) < 1e-4f);
+            float r = hypotf((end[0] - xy[q * 14][0]) * GOLDEN, end[1] - xy[q * 14][1]) / sqrtf(2);
+            CHECK(fabsf(r - powf(GOLDEN, (float)-q)) < 1e-3f);
+        }
     }
-}
+    /* whatever the page, the rectangle is golden, inside of it, and as large as it can be */
+    static const float page[][2] = { { 2000, 2000 }, { 1920, 1080 }, { 1080, 1920 }, { 3000, 500 }, { 1618.034f, 1000 }, { 100, 170 } };
+    for (int i = 0; i < COUNT(page); i++) {
+        Rect g = grid_golden(page[i][0], page[i][1]);
+        float w = rect_w(g), h = rect_h(g);
+        CHECK(fabsf(fmax2(w, h) / fmin2(w, h) - GOLDEN) < 1e-4f);
+        CHECK(g.x0 >= -.01f && g.y0 >= -.01f && g.x1 <= page[i][0] + .01f && g.y1 <= page[i][1] + .01f);
+        CHECK(fabsf(w - page[i][0]) < .1f || fabsf(h - page[i][1]) < .1f);
+    }}
 
 int main(void)
 {

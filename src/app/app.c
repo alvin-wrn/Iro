@@ -163,6 +163,7 @@ static bool closing(void)
     if (!files_can_quit()) return false;
     config.window = window_placement();
     config_save();
+    tool_brushes_keep();
     return true;
 }
 

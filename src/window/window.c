@@ -48,7 +48,7 @@ static void button(int b, bool press, LPARAM l)
     if (press) {
         DWORD t = (DWORD)GetMessageTime();
         bool near_ = abs(x - lx) <= px(4) && abs(y - ly) <= px(4);
-        count = b == lb && near_ && t - last <= GetDoubleClickTime() ? count % 2 + 1 : 1;
+        count = b == lb && near_ && t - last <= GetDoubleClickTime() ? count % 3 + 1 : 1;
         last = t; lx = x; ly = y; lb = b;
         SetCapture(hwnd);
         pen_is_it(&in.pressure, &in.eraser);

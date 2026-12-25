@@ -5,6 +5,7 @@
 #include "files/export.h"
 #include "media/media.h"
 #include "platform/win.h"
+#include "script/brushes.h"
 
 static const char *const makers[] = { "Layer", "Text", "Image", "Guide", "Arc", "Curve", "Group", "Canvas", "command" };
 
@@ -332,26 +333,21 @@ static void pour(u32 *px, int stride, int x, int y, int w, int h, void *user)
 
 static bool on_paint(Script *s, const Layer *l, bool erase, const Value *arg, int n, int plain)
 {
-    static const char *const shapes[] = { "size", "hardness", "opacity", "flow", "spacing" };
-    double v[] = { 20, 80, 100, 100, 10 }, (*pt)[3];
-    const Value *tip = script_labelled(arg, n, "tip"), *color = script_labelled(arg, n, "color"), *closed = script_labelled(arg, n, "closed");
-    Brush b = { .erase = erase, .by_size = true };
-    int count, k;
+    double (*pt)[3];
+    const Value *color = script_labelled(arg, n, "color"), *closed = script_labelled(arg, n, "closed");
+    Brush b = { .erase = erase };
+    BrushSet hold;
+    int count;
     const char *why;
     b.color = 0xFF000000u;
-    if (plain != 1 || !only(s, arg, n, " size hardness opacity flow spacing tip color closed ") || !points_of(s, arg, 1, &pt, &count)) return false;
-    for (int i = 0; i < COUNT(shapes); i++) if (!option(s, arg, n, shapes[i], &v[i])) return false;
+    if (plain != 1 || !only(s, arg, n, BRUSH_LABELS "color closed ") || !points_of(s, arg, 1, &pt, &count)) return false;
     if (color && !is_color(s, color, "color", &b.color)) return false;
-    b.size = (float)fmin(5000, fmax(.5, v[0]));
-    b.hardness = (float)fmin(1, fmax(0, v[1] / 100));
-    b.opacity = (float)fmin(1, fmax(0, v[2] / 100));
-    b.flow = (float)fmin(1, fmax(0, v[3] / 100));
-    b.spacing = (float)fmin(10, fmax(.01, v[4] / 100));
-    if (tip) { if ((k = which_of(s, tip, tip_ids, TIP_SHAPES, "tip")) < 0) return false; b.tip = tip_like((TipShape)k); }
+    if (!brush_read(s, arg, n, &b, &hold)) { brush_leave(&hold); return false; }
     bool around = closed && v_true(closed);
     float (*own)[3] = arena_alloc(script_arena(s), (size_t)(count + 1) * sizeof *own);
     for (int i = 0; i < count + around; i++) for (int q = 0; q < 3; q++) own[i][q] = (float)pt[i % count][q];
     bool ok = run_stroke(l->id, &b, (const float (*)[3])own, count + around, &why);
+    brush_leave(&hold);
     script_touch(s);
     host_of(s)->dirty = true;
     return ok || script_fail(s, why, "");

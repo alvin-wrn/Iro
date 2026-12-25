@@ -3,6 +3,8 @@
 #include "doc/blend.h"
 #include "doc/halo.h"
 #include "doc/effects.h"
+#include "doc/nib.h"
+#include "doc/sway.h"
 #include "doc/tip.h"
 #include "i18n/lang.h"
 #include "platform/fs.h"
@@ -47,7 +49,8 @@ int main(void)
         }
         for (int b = 0; b < BLEND_COUNT; b++) { snprintf(key, sizeof key, "blend.%s", blend_ids[b]); CHECK(known(key)); }
         for (int b = 0; b < EVEN_COUNT; b++) { snprintf(key, sizeof key, "halo.even.%s", even_ids[b]); CHECK(known(key)); }
-        for (int b = 0; b < TIP_SHAPES; b++) { snprintf(key, sizeof key, "tip.%s", tip_ids[b]); CHECK(known(key)); }
+        for (int b = 0; b < SWAYS; b++) { snprintf(key, sizeof key, "sway.%s", sway_ids[b]); CHECK(known(key)); }
+        for (int b = 0; b < NIB_SHAPES; b++) { snprintf(key, sizeof key, "tip.%s", nib_shape_id(b)); CHECK(known(key)); }
         for (int b = 0; b < HALO_PRESETS; b++) { snprintf(key, sizeof key, "halo.%s", halo_preset_ids[b]); CHECK(known(key)); }
         json_free(&own);
         mem_free(s);

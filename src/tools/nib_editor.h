@@ -1,0 +1,13 @@
+/* The matrix of a brush, to be drawn by hand: each point with how much it paints. */
+#ifndef IRO_TOOLS_NIB_EDITOR_H
+#define IRO_TOOLS_NIB_EDITOR_H
+
+#include "doc/nib.h"
+#include "ui/ui.h"
+
+/* At the top of r. id: 0 or 1, for each of the brushes that have one. high: how much
+   the matrix may take, or 0 to be as wide as r. */
+void nib_editor(Rect *r, int id, Nib **nib, float high);
+void nib_editor_open(int id, Nib **nib);        /* the same, large, in a window of its own */
+
+#endif

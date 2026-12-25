@@ -83,6 +83,7 @@ static void keys(void)
 {
     const char *s = area.e.s;
     int at = editing_main(&area.e)->at, lines = text_area_lines(&area), line = text_area_line(&area);
+    if (area.e.c.n > 1 && ui_key_hit(VK_ESCAPE)) { editing_alone(&area.e); ui_dirty_all(); }
     if (ui_key_hit(VK_ESCAPE)) { if (session_busy()) session_stop(); else ui_set_focus(0); return; }
     if (!in.shift && !in.ctrl && !editing_some(&area.e)) {
         if (!line && (lines == 1 || back >= 0) && ui_key_hit(VK_UP)) { if (recall(-1)) editing_put(&area.e, 0, 0); return; }

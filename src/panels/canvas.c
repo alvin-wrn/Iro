@@ -145,6 +145,18 @@ static void pointer(const Tool *tool)
     else if (size >= 6) {
         ui_set_cursor(CURSOR_NONE);
         float ax = view_aspect();
+        const float (*edge)[4] = NULL;
+        int pieces = tool->outline ? tool->outline(tool->user, &edge) : 0;
+        for (int pass = 0; pass < 2; pass++) for (int i = 0; i < pieces; i++) {
+            float at[4];
+            for (int q = 0; q < 4; q += 2) {
+                float x = edge[i][q] * size * ax / 2, y = edge[i][q + 1] * size / 2;
+                at[q] = in.x + x * view_now.c - y * view_now.s;
+                at[q + 1] = in.y + x * view_now.s + y * view_now.c;
+            }
+            draw_line(at[0], at[1], at[2], at[3], pass ? 1 : 2.5f, pass ? 0xD0FFFFFF : 0x60000000);
+        }
+        if (pieces) return;
         for (int k = 0; ax != 1 && k < 72; k++) {
             float t = (float)k * IRO_PI / 36, dx = cosf(t) * size * ax / 2, dy = sinf(t) * size / 2;
             float x = floorf(in.x + dx * view_now.c - dy * view_now.s), y = floorf(in.y + dx * view_now.s + dy * view_now.c);

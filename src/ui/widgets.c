@@ -1,6 +1,7 @@
 #include "ui/widgets.h"
 #include "core/str.h"
 #include "ui/menu.h"
+#include "ui/taborder.h"
 
 #define ROUND dp(3)
 
@@ -88,6 +89,8 @@ bool choice_row(u32 id, Rect r, const char *label, const char *detail, bool on)
     return a.clicked;
 }
 
+static int places(bool whole, double v) { return !whole ? 2 : v == floor(v) ? 0 : 1; }
+
 bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, double curve, const char *unit)
 {
     static double first;                /* what it was before the first click of two */
@@ -98,9 +101,16 @@ bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, 
     r.y1 = fmin2(r.y1, r.y0 + dp(ROW_H));
     bool whole = hi - lo > 20;
     char s[32];
-    snprintf(s, sizeof s, whole ? "%.0f%s" : "%.2f%s", *v, unit);
+    snprintf(s, sizeof s, "%.*f%s", places(whole, *v), *v, unit);
+    if (!text_field_open(typing) && tab_turn(typing)) {
+        Rect seen = rect_and(r, clip_now());
+        char now[32];
+        snprintf(now, sizeof now, "%.*f", places(whole, *v), *v);
+        text_field_begin(typing, now);
+        if (rect_h(seen) < rect_h(r)) tab_seen(r);
+    }
     if (text_field_open(typing)) {
-        if (text_field(typing, r, s, sizeof s, ALIGN_RIGHT)) {
+        if (typed_number(typing, r, s, sizeof s, ALIGN_RIGHT)) {
             for (char *p = s; *p; p++) if (*p == ',') *p = '.';
             char *end;
             double n = strtod(s, &end);
@@ -123,8 +133,8 @@ bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, 
             last = fclamp(last + (in.x - from) / fmax2(1, rect_w(r)) * (in.shift ? .1f : 1), 0, 1);
             from = in.x;
             *v = lo + (hi - lo) * pow(last, curve);
-            if (whole) *v = floor(*v + .5);
-            snprintf(s, sizeof s, whole ? "%.0f%s" : "%.2f%s", *v, unit);
+            if (whole) *v = fmax(lo, floor(*v + .5));
+            snprintf(s, sizeof s, "%.*f%s", places(whole, *v), *v, unit);
         }
     }
     float number = r.x1 - text_dp(FONT_REGULAR, TEXT_SMALL, s) - dp(12);
@@ -134,14 +144,14 @@ bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, 
     if (a.pressed && !a.twice) first = *v;
     if ((a.pressed && a.twice) || (a.clicked && on_number)) {
         if (a.twice) *v = first;
-        snprintf(s, sizeof s, whole ? "%.0f" : "%.2f", *v);
+        snprintf(s, sizeof s, "%.*f", places(whole, *v), *v);
         ui_release();
         text_field_begin(typing, s);
     } else if (a.held && !on_number) {
         double t = fclamp((in.x - r.x0) / fmax2(1, rect_w(r) - 1), 0, 1);
         *v = lo + (hi - lo) * pow(t, curve);
-        if (whole) *v = floor(*v + .5);
-        snprintf(s, sizeof s, whole ? "%.0f%s" : "%.2f%s", *v, unit);
+        if (whole) *v = fmax(lo, floor(*v + .5));
+        snprintf(s, sizeof s, "%.*f%s", places(whole, *v), *v, unit);
     }
     if (a.hot && in.wheel != 0 && in.ctrl) {
         double step = whole ? 1 : (hi - lo) / 100, n = *v + in.wheel * step * (in.shift ? 10 : 1);
@@ -225,7 +235,7 @@ bool number_field(u32 id, Rect r, double *v, double lo, double hi, int decimals,
         *v = n < lo ? lo : n > hi ? hi : n;
         in.wheel = 0;
     }
-    if (text_field(id, r, s, sizeof s, ALIGN_LEFT)) {
+    if (typed_number(id, r, s, sizeof s, ALIGN_LEFT)) {
         for (char *p = s; *p; p++) if (*p == ',') *p = '.';
         char *end;
         double n = strtod(s, &end);
@@ -252,6 +262,14 @@ Rect scroll_begin(u32 id, Rect r, Scroll *s)
 void scroll_end(u32 id, Rect r, Scroll *s, float height)
 {
     float room = rect_h(r), most = fmax2(0, height - room);
+    Rect goal;
+    if (tab_wanted(&goal)) {                  /* the field that Tab came to */
+        float y = s->y;
+        if (goal.y0 < r.y0) y -= r.y0 - goal.y0 + dp(ROW_GAP);
+        else if (goal.y1 > r.y1) y += goal.y1 - r.y1 + dp(ROW_GAP);
+        s->y = floorf(fclamp(y, 0, most));
+        ui_dirty_all();
+    }
     if (s->height != height) {              /* known only now: lay it out again with it */
         s->height = height;
         ui_dirty_all();

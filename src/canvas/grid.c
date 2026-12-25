@@ -1,8 +1,8 @@
 #include "canvas/grid.h"
 #include "canvas/assist.h"
 
-#define PHI 1.6180339887498949f
-#define TURNS 9                 /* quarters of the spiral: the next would be smaller than a pixel */
+#define PHI GOLDEN
+#define TURNS SPIRAL_TURNS
 #define STEPS 32                /* pieces in each */
 
 static u32 color(float k) { return color_alpha(assist.grid_color, fmin2(1, k * (float)assist.grid_strength / 100)); }
@@ -37,11 +37,12 @@ static void lines(const Canvas *c, bool vertical, Rect see)
 
 static Rect page;               /* its size as it is seen */
 static double wide, high;       /* and in pixels of the picture */
+static float strength = 1.6f;   /* of the lines */
 
 static void line(float x0, float y0, float x1, float y1)
 {
     double ax = x0 * wide, ay = y0 * high, bx = x1 * wide, by = y1 * high;
-    draw_line(view_x(ax, ay), view_y(ax, ay), view_x(bx, by), view_y(bx, by), fmax2(1, ui_scale()), color(1.6f));
+    draw_line(view_x(ax, ay), view_y(ax, ay), view_x(bx, by), view_y(bx, by), fmax2(1, ui_scale()), color(strength));
 }
 
 static void cross(float a, float b)
@@ -58,7 +59,16 @@ static void box(float m)
     line(m, 1 - m, m, m);
 }
 
-void grid_spiral(int turn, int n, float (*xy)[2])
+Rect grid_golden(float w, float h)
+{
+    bool up = h > w;
+    float a = up ? h : w, b = up ? w : h;           /* the long side and the short one */
+    if (a > b * PHI) a = b * PHI; else b = a / PHI;
+    float gw = up ? b : a, gh = up ? a : b;
+    return rect((w - gw) / 2, (h - gh) / 2, gw, gh);
+}
+
+void grid_spiral(int turn, int n, float (*xy)[2], float (*cut)[4])
 {
     float x = 0, y = 0, w = PHI, h = 1;
     int per = (n - 1) / TURNS;
@@ -79,6 +89,14 @@ void grid_spiral(int turn, int n, float (*xy)[2])
             float *to = xy[q * per + i];
             to[0] = turn & 1 ? 1 - px / PHI : px / PHI;
             to[1] = turn & 2 ? 1 - py : py;
+        }
+        if (cut) {
+            float at = q % 4 == 0 ? x + s : q % 4 == 1 ? y + s : q % 4 == 2 ? x + w - s : y + h - s;
+            float l[4] = { q % 2 ? x : at, q % 2 ? at : y, q % 2 ? x + w : at, q % 2 ? at : y + h };
+            for (int k = 0; k < 4; k++) {
+                float v = k % 2 ? l[k] : l[k] / PHI;
+                cut[q][k] = turn >> k % 2 & 1 ? 1 - v : v;
+            }
         }
         switch (q % 4) {
         case 0: x += s; w -= s; break;
@@ -101,19 +119,34 @@ static void triangles(void)
 #undef L
 }
 
+/* It is never stretched to the page: where the page is not golden, some of it is left out. */
+static void spiral(void)
+{
+    float xy[TURNS * STEPS + 1][2], cut[TURNS][4], w = rect_w(page), h = rect_h(page);
+    Rect g = grid_golden(w, h);
+    int a = h > w;                      /* on a page higher than wide it stands */
+    grid_spiral(assist.overlay_turn, COUNT(xy), xy, cut);
+#define X(v) ((g.x0 + (v) * rect_w(g)) / w)
+#define Y(v) ((g.y0 + (v) * rect_h(g)) / h)
+    float was = strength;
+    strength = .7f;                     /* the squares it comes from are only its reason */
+    line(X(0), Y(0), X(1), Y(0));
+    line(X(1), Y(0), X(1), Y(1));
+    line(X(1), Y(1), X(0), Y(1));
+    line(X(0), Y(1), X(0), Y(0));
+    for (int i = 0; i < TURNS - 1; i++) line(X(cut[i][a]), Y(cut[i][!a]), X(cut[i][2 + a]), Y(cut[i][2 + !a]));
+    strength = was;
+    for (int i = 0; i + 1 < COUNT(xy); i++) line(X(xy[i][a]), Y(xy[i][!a]), X(xy[i + 1][a]), Y(xy[i + 1][!a]));
+#undef X
+#undef Y
+}
+
 static void overlay(int which)
 {
     switch (which) {
     case OVER_THIRDS: cross(1 / 3.f, 2 / 3.f); break;
     case OVER_GOLDEN: cross(1 - 1 / PHI, 1 / PHI); break;
-    case OVER_SPIRAL: {
-        float xy[TURNS * STEPS + 1][2];
-        grid_spiral(assist.overlay_turn, COUNT(xy), xy);
-        /* on a page higher than wide it lies along the other side */
-        int a = rect_h(page) > rect_w(page);
-        for (int i = 0; i + 1 < COUNT(xy); i++) line(xy[i][a], xy[i][!a], xy[i + 1][a], xy[i + 1][!a]);
-        break;
-    }
+    case OVER_SPIRAL: spiral(); break;
     case OVER_DIAGONALS: line(0, 0, 1, 1); line(1, 0, 0, 1); break;
     case OVER_TRIANGLES: triangles(); break;
     case OVER_CENTER: line(.5f, 0, .5f, 1); line(0, .5f, 1, .5f); break;

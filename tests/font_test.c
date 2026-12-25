@@ -127,6 +127,31 @@ static void several(void)
     editing_end(&e);
 }
 
+/* Where Ctrl and the arrows stop, going back from the end and then ahead. */
+static bool stops(const char *text, const char *want)
+{
+    Editing e = { 0 };
+    char s[200] = "";
+    editing_begin(&e, text);
+    for (int i = e.n; i > 0;) { i = editing_back(&e, i, true); snprintf(s + strlen(s), sizeof s - strlen(s), "%d ", i); }
+    strcat(s, "|");
+    for (int i = 0; i < e.n;) { i = editing_ahead(&e, i, true); snprintf(s + strlen(s), sizeof s - strlen(s), " %d", i); }
+    editing_end(&e);
+    if (strcmp(s, want)) printf("%s: %s, not %s\n", text, s, want);
+    return !strcmp(s, want);
+}
+
+static void words(void)
+{
+    CHECK(stops("1920", "0 | 4"));
+    CHECK(stops("1920 px", "5 0 | 5 7"));
+    CHECK(stops("-12.50 cm", "7 1 0 | 1 7 9"));
+    CHECK(stops("doc.width = 3", "12 10 4 3 0 | 3 4 10 12 13"));
+    CHECK(stops("one\n  two", "6 4 3 0 | 3 6 9"));
+    CHECK(stops("don't, no", "7 5 0 | 5 7 9"));
+    CHECK(stops("\xC2\xBFqu\xC3\xA9? s\xC3\xAD", "8 6 2 0 | 2 6 8 11"));
+}
+
 static void lines(const Font *f)
 {
     Typeset t;
@@ -254,6 +279,7 @@ int main(int argc, char **argv)
     CHECK(f && font_names(f, &is) && !strcmp(is.family, "Arial") && !strcmp(is.style, "Regular") && is.weight == 400 && !is.italic);
     editing();
     several();
+    words();
     if (f) {
         CHECK(font_kern(f, font_glyph(f, 'A'), font_glyph(f, 'V')) < 0 && !font_kern(f, font_glyph(f, 'H'), font_glyph(f, 'H')));
         lines(f);

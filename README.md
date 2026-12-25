@@ -15,7 +15,7 @@ Iro is young, and still being built from the ground up.
 - **Three ways to keep the files of a project**: linked from where they are, copied into the folder of the project, or all inside a single `.irop`, which is a ZIP.
 - **Opens and places pictures**: PNG, JPEG, TIFF, BMP, GIF, WebP and JPEG XL, by opening, dropping or pasting them, with their color profile taken into account. A placed picture keeps pointing at its file, so scaling and turning it again loses nothing.
 - **Text** written straight on the canvas, that can always be written again: any font of the computer, or a file of yours in TTF, OTF, WOFF or WOFF2, with kerning, leading, tracking, alignment and boxes.
-- **Brushes with a tip you draw**: a graph says how much they paint from the centre to the edge, hard, soft, hollow or like a ring.
+- **Brushes you draw point by point**: a matrix of as many points as you want, each with its opacity, comes out as one smooth blot at any size, in one piece or in several. **Curves** say how its angle, skew, size or opacity change as the stroke goes. The ones you like are kept.
 - **Text is sharp from any distance**: from close, letters and their effects are drawn again at the resolution of the screen, only where they are seen. Pixels appear when exporting, or before with the pixel preview (Ctrl+Shift+Y).
 - **The composition, measured**: a heat map of the visual weight with its centre of gravity, the directions of the lines and the point where they meet, and the main palette against seven harmonies, saying what each colour does in it and why. It follows the picture while it changes, and can be asked from the console.
 - **Your own letters**: draw the O of a text your way, node by node, and every O of that text looks so, or only those you choose. The font is not touched, and each node can follow a formula.
@@ -39,6 +39,7 @@ Iro is young, and still being built from the ground up.
 - **Parameters and formulas**: almost any value can be worked out from others, as in `d1 * 2` for a dimension or a colour made from another one. A project with parameters is a **template**, that can be exported with other values from a terminal, without opening a window.
 - **Rulers, guides and a magnet** whose reach and force can be set. Guides are **lines** at any angle, **circles and arcs** drawn from their center or through points, and **curves**: through their points, smooth, or cubic Bézier. Each one has its name and its color, and its place in pixels, in any other unit or in **percentage**. And a **grid** with the thirds, the golden section and spiral, diagonals and safe areas over it.
 - **Saves** its own [project file](docs/project-format.md) and **exports** PNG, JPEG, TIFF and BMP, with the color profile inside: sRGB, Display P3, Adobe RGB compatible, CMYK, gray or bitmap.
+- **Fields as you expect them**: by words with Ctrl, two or three clicks, several carets with Ctrl+D, undo, the arrows for numbers and Tab to the next one; the same in the texts of the canvas and in the console.
 - **A workspace of your own.** Panels can be docked at any side, grouped in tabs, or left floating.
 - **Tools**: move, brush, eraser, text, guides, white balance, eyedropper, hand and zoom, and undo for everything.
 - **Color** by wheel, HSB, RGB, HSL, CMYK, gray or hexadecimal.

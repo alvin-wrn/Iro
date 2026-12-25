@@ -3,8 +3,14 @@
 #include "platform/win.h"
 #include <shellapi.h>
 
+static bool alone;
+static char *own;
+
+void clipboard_private(void) { alone = true; }
+
 char *clipboard_get(void)
 {
+    if (alone) return own ? mem_strdup(own) : NULL;
     char *s = NULL;
     if (!OpenClipboard(NULL)) return NULL;
     HANDLE h = GetClipboardData(CF_UNICODETEXT);
@@ -19,6 +25,7 @@ char *clipboard_get(void)
 
 void clipboard_set(const char *s)
 {
+    if (alone) { char *t = mem_strdup(s); mem_free(own); own = t; return; }
     wchar_t *w = utf8_to_wide(s);
     size_t n = (wcslen(w) + 1) * sizeof *w;
     HGLOBAL g = GlobalAlloc(GMEM_MOVEABLE, n);

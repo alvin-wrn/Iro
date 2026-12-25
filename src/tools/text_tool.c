@@ -10,7 +10,6 @@
 #include "files/resources.h"
 #include "i18n/lang.h"
 #include "media/typeset.h"
-#include "platform/clipboard.h"
 #include "tools/color.h"
 #include "tools/font_picker.h"
 #include "tools/links.h"
@@ -18,6 +17,7 @@
 #include "tools/tool.h"
 #include "ui/dialog.h"
 #include "ui/menu.h"
+#include "ui/typing.h"
 #include "ui/widgets.h"
 
 void notice_say(const char *text, bool bad);
@@ -285,9 +285,9 @@ static void point(const ToolEvent *e, Point how)
     double x, y;
     if (!ed.laid || ed.stale || !back(&ed.o, e->x, e->y, &x, &y)) return;
     int at = typeset_at(&ed.t, x, y);
-    if (how == POINT_ALSO) editing_also(&ed.b, at);
-    else if (how == POINT_ONLY) editing_put(&ed.b, at, at);
-    else { editing_main(&ed.b)->at = at; editing_main(&ed.b)->goal = -1; }
+    if (how == POINT_ALSO) typing_also(&ed.b, at);
+    else if (how == POINT_ONLY) typing_press(&ed.b, at, in.clicks);
+    else typing_reach(&ed.b, at);
     ui_dirty_all();
 }
 
@@ -298,8 +298,8 @@ static void down(const ToolEvent *e, void *user)
     check();
     if (ed.on && ed.laid && inside(&ed.t, &ed.o, e->x, e->y)) {
         ui_set_focus(KEYBOARD);
-        if (in.clicks == 2) { if (!e->alt) point(e, POINT_ONLY); editing_word(&ed.b); return; }
-        point(e, e->alt ? POINT_ALSO : e->shift ? POINT_REACH : POINT_ONLY);
+        if (e->alt && in.clicks == 2) { editing_word(&ed.b); return; }      /* the one put by the first click */
+        point(e, e->alt ? POINT_ALSO : POINT_ONLY);
         ed.holding = true;
         return;
     }
@@ -403,30 +403,11 @@ static void go(Go way)
     ui_dirty_all();
 }
 
-static void copy(void)
-{
-    char *s = editing_chosen(&ed.b);
-    if (*s) clipboard_set(s);
-    mem_free(s);
-}
-
-static void erase(int (*far_)(const Editing *, int, bool))
-{
-    Editing *b = &ed.b;
-    if (!editing_some(b)) {
-        for (int i = 0; i < b->c.n; i++) b->c.v[i].mark = far_(b, b->c.v[i].at, in.ctrl);
-        editing_tidy(b);
-    }
-    if (editing_some(b)) { editing_insert(b, ""); changed(); }
-}
-
 static void keys(void)
 {
     static const struct { int key; Go way; } ways[] = { { VK_LEFT, GO_LEFT }, { VK_RIGHT, GO_RIGHT }, { VK_UP, GO_UP }, { VK_DOWN, GO_DOWN }, { VK_HOME, GO_HOME }, { VK_END, GO_END } };
     Editing *b = &ed.b;
     for (int i = 0; i < COUNT(ways); i++) while (ui_key_hit(ways[i].key)) go(ways[i].way);
-    while (ui_key_hit(VK_BACK)) erase(editing_back);
-    while (ui_key_hit(VK_DELETE)) erase(editing_ahead);
     if (ui_key_hit(VK_ESCAPE)) {
         if (b->c.n == 1) { finish(); return; }
         editing_alone(b);
@@ -438,23 +419,14 @@ static void keys(void)
         editing_insert(b, "\n");
         changed();
     }
+    Caret was = *editing_main(b);
+    int carets = b->c.n;
+    if (typing_edit(b, true)) changed();
+    else if (carets != b->c.n || memcmp(&was, editing_main(b), sizeof was)) ui_dirty_all();
     if (in.ctrl && !in.alt) {
-        if (ui_key_hit('A')) { editing_put(b, b->n, 0); ui_dirty_all(); }
-        while (ui_key_hit('D')) { editing_next(b); ui_dirty_all(); }
-        if (in.shift && ui_key_hit('L')) { for (int i = 0; i < 1000 && editing_next(b); i++) { } ui_dirty_all(); }
-        if (ui_key_hit('C')) copy();
-        if (ui_key_hit('X') && editing_some(b)) { copy(); editing_insert(b, ""); changed(); }
-        if (ui_key_hit('V')) {
-            char *t = clipboard_get();
-            if (t && *t) { editing_insert(b, t); changed(); }
-            mem_free(t);
-        }
-        if (ui_key_hit('Z') && (in.shift ? editing_redo(b) : editing_undo(b))) changed();
-        if (ui_key_hit('Y') && editing_redo(b)) changed();
         /* the others are for the program, as always */
         while (in.nkeys) { int vk = in.keys[0]; ui_key_hit(vk); command_key(vk, true, in.shift); if (!ed.on) return; }
-    } else if (in.text[0]) { editing_insert(b, in.text); changed(); }
-    in.text[0] = 0;
+    }
 }
 /* ---- what is seen ---- */
 

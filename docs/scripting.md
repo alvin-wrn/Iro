@@ -173,7 +173,7 @@ On a layer:
 
 | | |
 |---|---|
-| `paint(points)`, `erase(points)` | A stroke through `[[x, y], ...]`, or `[x, y, pressure]` with pressure from 0 to 1. `size hardness opacity flow spacing color tip closed` |
+| `paint(points)`, `erase(points)` | A stroke through `[[x, y], ...]`, or `[x, y, pressure]` with pressure from 0 to 1. `size radius hardness opacity flow spacing color tip shape brush closed`, and what is below |
 | `fill(colour, opacity =)` | What is selected, or all of it |
 | `effect(kind, ...)` | A new one, over the others |
 | `move(x, y)`, `rotate(degrees)`, `scale(k)` or `scale(x, y)` | From where it is |
@@ -206,6 +206,19 @@ margin = doc.relate("distance", a, b, 400)
 margin.value = doc.width / 2
 ```
 
+## Brushes
+
+`size` is the whole width of the brush and `radius` half of it: from the centre of its shape to the farthest point of it, which is what the panel calls size. `brush = "name"` takes one of those kept in the panel, and whatever is said besides goes over it.
+
+`shape` is one of `hard medium soft air ring hollow square diamond triangle star flat spray`, or a matrix, by rows. A row is a text, where a blank or a dot paints nothing, a figure that many tenths and any other letter all of it; or a list of numbers from 0 to 1. The matrix says with how much detail the brush is drawn, and not its pixels: what is painted is one smooth blot at any size, or several if they are apart. Its centre is that of the space taken by the points that paint.
+
+`angle skew_x skew_y` (degrees) and `scale width height fade` (% more or less than what it is) change it as the stroke goes: a number, that is always so, or `[[pixels, value], ...]` over the way gone since the first touch. It begins at 0, and where it ends it begins again.
+
+```iro
+dots = Layer("dots")
+dots.paint([[80, 90], [560, 90]], radius = 26, spacing = 110, shape = ["##....", "##..55", "##..55", "##...."], angle = [[0, 0], [240, 180]])
+dots.paint([[80, 200], [560, 200]], radius = 18, shape = "flat", scale = [[0, -60], [60, 0], [120, -60]])
+```
 ## For an agent
 
 It is the same language: whoever writes it only needs this page. What there is can be asked (`doc.layers.length`, `layer.kind`, `doc.pixel(x, y)`), the value of the last line is what it answers, and an error says its line and leaves the project as it was. `src/script/session.h` is where programs come in.

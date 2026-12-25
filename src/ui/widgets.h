@@ -34,8 +34,11 @@ Rect labelled(Rect *c, const char *label, float label_width);
 /* A list that opens. groups[i], if given, puts gaps between options. */
 bool dropdown(u32 id, Rect r, const char *const *names, int n, const u8 *groups, int *v);
 
-/* True when the text was accepted: Enter, or leaving the field. */
+/* True when the text was accepted: Enter, Tab, which goes on to the next one, or
+   leaving the field. */
 bool text_field(u32 id, Rect r, char *buf, size_t cap, Align align);
+/* For one that begins with a number: up and down move it, and it stays open. */
+bool typed_number(u32 id, Rect r, char *buf, size_t cap, Align align);
 void text_field_begin(u32 id, const char *s);           /* as if it had been clicked */
 /* What is searched for: buf follows each key. True when it changed. */
 bool search_field(u32 id, Rect r, char *buf, size_t cap, const char *hint);

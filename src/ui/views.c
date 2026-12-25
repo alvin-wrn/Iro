@@ -125,8 +125,13 @@ static void compare(const CmdVec *a, const CmdVec *b)
     changed(all);
 }
 
+static u32 runs;
+u32 ui_view_now(void) { return running ? running->id : 0; }
+u32 ui_run(void) { return runs; }
+
 static void run(View *v)
 {
+    runs++;
     v->dirty = false;
     v->wake = -1;
     if (v->id == hover_view) { cursor = CURSOR_ARROW; tip.id = 0; }

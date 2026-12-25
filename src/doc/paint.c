@@ -343,7 +343,7 @@ static void run(const Op *op)
 {
     switch (op->kind) {
     case OP_OPEN: stroke_end(); open_project(op->project); break;
-    case OP_BEGIN: stroke_begin(&op->brush); break;
+    case OP_BEGIN: stroke_begin(&op->brush); nib_free(op->brush.nib); mem_free((void *)op->brush.sway); break;
     case OP_TO: stroke_to(op->x, op->y, op->alpha); break;
     case OP_DAB: stroke_dab(op->x, op->y, op->size / 2, op->alpha); break;
     case OP_END: stroke_end(); break;
@@ -457,7 +457,17 @@ bool paint_can_redo(void) { return redo_n > 0; }
 u32 paint_changes(void) { return (u32)changes; }
 u64 paint_history_bytes(void) { return history_bytes(); }
 
-void paint_begin(const Brush *b) { push((Op){ .kind = OP_BEGIN, .brush = *b }); }
+void paint_begin(const Brush *b)
+{
+    Op op = { .kind = OP_BEGIN, .brush = *b };
+    nib_ref(b->nib);
+    if (b->sway) {
+        Sway *own = mem_alloc(SWAYS * sizeof *own);
+        memcpy(own, b->sway, SWAYS * sizeof *own);
+        op.brush.sway = own;
+    }
+    push(op);
+}
 void paint_to(float x, float y) { paint_pressed(x, y, 1); }
 void paint_pressed(float x, float y, float pressure) { push((Op){ .kind = OP_TO, .x = x, .y = y, .alpha = pressure }); }
 void paint_dab(float x, float y, float size, float a) { push((Op){ .kind = OP_DAB, .x = x, .y = y, .size = size, .alpha = a }); }

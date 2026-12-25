@@ -533,7 +533,7 @@ static void value_field(Rect r, const char *tip, u32 id, const char *prop, doubl
     u32 at = ui_id(prop, (int)id);
     if (b >= 0) draw_rect(r, dp(3), color_mix(theme.surface, theme.accent, .35f));
     ui_tip(at, r, tip);
-    if (!text_field(at, rect_inset(r, dp(1)), s, sizeof s, ALIGN_LEFT) || !strcmp(s, was)) return;
+    if (!typed_number(at, rect_inset(r, dp(1)), s, sizeof s, ALIGN_LEFT) || !strcmp(s, was)) return;
     /* 0,5 is .5, as in all the others */
     char *comma = strchr(s, ',');
     if (comma && strspn(s, "0123456789,-. ") == strlen(s)) *comma = '.';

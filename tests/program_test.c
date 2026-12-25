@@ -135,6 +135,15 @@ static void tools(void)
     CHECK(gives("doc.layers[0].paint([[20, 100], [200, 100]], size = 30, color = #0000ff, hardness = 100)", "") && at(100, 100) == 0x0000FF && at(100, 130) == 0xFF0000);
     undo();
     CHECK(at(100, 100) == 0xFF0000);
+    /* a brush written point by point, and one that turns */
+    CHECK(gives("doc.layers[0].paint([[100, 100]], size = 80, shape = ['#..#'], color = #0000ff)", "") && at(100, 100) == 0xFF0000 && at(70, 100) == 0x0000FF && at(130, 100) == 0x0000FF);
+    undo();
+    CHECK(gives("doc.layers[0].paint([[100, 100]], radius = 40, shape = [[1, 1, 1, 1, 1, 1]], angle = 90, color = #0000ff)", "") && at(100, 70) == 0x0000FF && at(70, 100) == 0xFF0000);
+    undo();
+    CHECK(gives("doc.layers[0].paint([[60, 60], [160, 60]], size = 60, spacing = 100, shape = ['######'], angle = [[0, 0], [60, 90], [120, 0]], color = #0000ff)", "") && at(40, 60) == 0x0000FF && at(120, 40) == 0x0000FF && at(60, 40) == 0xFF0000);
+    undo();
+    CHECK(fails("doc.layers[0].paint([[1, 1]], shape = 'nothing')", "script.one.of", 1) && fails("doc.layers[0].paint([[1, 1]], angle = [[0, 1]])", "script.need.points", 1));
+    CHECK(fails("doc.layers[0].paint([[1, 1]], brush = 'nobody')", "script.no.name", 1));
     CHECK(fails("doc.layers[0].paint([[20, 100], [200, 100]], size = 30)\nno", "script.unknown", 2) && at(100, 100) == 0xFF0000);
     /* only where it is selected, and then the selection */
     CHECK(gives("doc.select('rect', 50, 50, 100, 80)\ndoc.selection", "[50, 50, 100, 80]") && gives("doc.active.fill(#00ff00)", "") && at(60, 60) == 0x00FF00 && at(160, 60) == 0xFF0000);
@@ -339,7 +348,7 @@ static void documented(void)
         s = to + 3;
         found++;
     }
-    CHECK(found == 6);
+    CHECK(found == 7);
     mem_free(all);
 }
 

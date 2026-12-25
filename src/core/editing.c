@@ -104,39 +104,66 @@ static int one(const Editing *e, int i, int way)
     return iclamp(i, 0, e->n);
 }
 
-static bool blank(char c) { return c == ' ' || c == '\n' || c == '\t'; }
+/* 0: blank, 1: signs, 2: letters and figures. Of the letter that begins there. */
+static int kind(const Editing *e, int i)
+{
+    const char *s = e->s + i;
+    if (*s == ' ' || *s == '\n' || *s == '\t') return 0;
+    const char *p = s;
+    u32 c = utf8_next(&p);
+    if (c == 0xA0 || (c >= 0x2000 && c <= 0x200A) || c == 0x3000) return 0;
+    if (c == '_' || (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z')) return 2;
+    u8 was = i ? (u8)s[-1] : 0, next = (u8)*p;
+    bool digits = was >= '0' && was <= '9' && next >= '0' && next <= '9';
+    if (c == '.' || c == ',') return digits ? 2 : 1;                /* 12.5 is one thing */
+    if (c == '\'' || c == 0x2019) return ((was | 32) >= 'a' && (was | 32) <= 'z' && ((next | 32) >= 'a' && (next | 32) <= 'z')) || (was >= 0x80 && next >= 0x80) ? 2 : 1;
+    if (c < 0x80 || c == 0xA1 || c == 0xA7 || c == 0xAB || c == 0xB0 || c == 0xB1 || c == 0xB7 || c == 0xBB || c == 0xBF || c == 0xD7 || c == 0xF7) return 1;
+    return (c >= 0x2010 && c <= 0x2BFF) || (c >= 0x3001 && c <= 0x3003) || (c >= 0x3008 && c <= 0x3011) ? 1 : 2;
+}
 
-/* 0: blank, 1: signs, 2: letters and figures */
-static int kind(char c) { return blank(c) ? 0 : (u8)c >= 0x80 || c == '_' || (c >= '0' && c <= '9') || ((c | 32) >= 'a' && (c | 32) <= 'z') ? 2 : 1; }
-
+/* The blanks and what is before them, all of one kind; the end of a line stops it. */
 int editing_back(const Editing *e, int i, bool word)
 {
-    if (!word) return one(e, i, -1);
-    while (i > 0 && blank(e->s[i - 1])) i--;
-    while (i > 0 && !blank(e->s[i - 1])) i--;
+    int was = i;
+    if (!word || !i || e->s[i - 1] == '\n') return one(e, i, -1);
+    while (i > 0 && e->s[i - 1] != '\n' && !kind(e, one(e, i, -1))) i = one(e, i, -1);
+    if (!i || e->s[i - 1] == '\n') return i < was ? i : one(e, i, -1);
+    for (int k = kind(e, one(e, i, -1)); i > 0 && kind(e, one(e, i, -1)) == k;) i = one(e, i, -1);
     return i;
 }
 
 int editing_ahead(const Editing *e, int i, bool word)
 {
-    if (!word) return one(e, i, 1);
-    while (i < e->n && !blank(e->s[i])) i++;
-    while (i < e->n && blank(e->s[i])) i++;
+    if (!word || i >= e->n) return one(e, i, 1);
+    if (e->s[i] == '\n') i++;
+    else for (int k = kind(e, i); k && i < e->n && kind(e, i) == k;) i = one(e, i, 1);
+    while (i < e->n && e->s[i] != '\n' && !kind(e, i)) i = one(e, i, 1);
     return i;
+}
+
+void editing_span(const Editing *e, int at, Span by, int *from, int *to)
+{
+    int a = at, b = at;
+    if (by == SPAN_LINE) {
+        while (a > 0 && e->s[a - 1] != '\n') a--;
+        while (b < e->n && e->s[b] != '\n') b++;
+    } else if (by == SPAN_WORD && e->n) {
+        /* of two that touch there, the one with more to it */
+        int k = b < e->n ? kind(e, b) : 0;
+        if (a > 0) k = imax(k, kind(e, one(e, a, -1)));
+        while (a > 0 && e->s[a - 1] != '\n' && kind(e, one(e, a, -1)) == k) a = one(e, a, -1);
+        while (b < e->n && e->s[b] != '\n' && kind(e, b) == k) b = one(e, b, 1);
+    }
+    *from = a;
+    *to = b;
 }
 
 static void word(const Editing *e, Caret *c)
 {
-    int a = c->at, b = c->at;
-    if (!e->n) return;
-    /* of two that touch there, the one with more to it */
-    int k = b < e->n ? kind(e->s[b]) : 0;
-    if (a > 0) k = imax(k, kind(e->s[a - 1]));
-    while (a > 0 && kind(e->s[a - 1]) == k && e->s[a - 1] != '\n') a--;
-    while (b < e->n && kind(e->s[b]) == k && e->s[b] != '\n') b++;
+    int a, b;
+    editing_span(e, c->at, SPAN_WORD, &a, &b);
     *c = (Caret){ b, a, -1 };
 }
-
 void editing_word(Editing *e) { word(e, editing_main(e)); editing_tidy(e); }
 
 bool editing_next(Editing *e)
@@ -149,7 +176,7 @@ bool editing_next(Editing *e)
     for (int k = 1; k <= e->n; k++) {               /* from there on, and then from the beginning */
         int i = (a + k) % (e->n + 1);
         if (i + n > e->n || memcmp(e->s + i, e->s + a, (size_t)n)) continue;
-        if (e->whole && ((i > 0 && kind(e->s[i - 1]) == 2 && kind(e->s[i]) == 2) || (i + n < e->n && kind(e->s[i + n]) == 2 && kind(e->s[i + n - 1]) == 2))) continue;
+        if (e->whole && ((i > 0 && kind(e, one(e, i, -1)) == 2 && kind(e, i) == 2) || (i + n < e->n && kind(e, i + n) == 2 && kind(e, one(e, i + n, -1)) == 2))) continue;
         bool taken = false;
         for (int j = 0; j < e->c.n; j++) taken |= i < caret_to(e->c.v[j]) && i + n > caret_from(e->c.v[j]);
         if (taken) continue;

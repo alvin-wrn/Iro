@@ -29,6 +29,9 @@ void editing_end(Editing *e);
 void editing_insert(Editing *e, const char *s);
 int editing_back(const Editing *e, int at, bool word);
 int editing_ahead(const Editing *e, int at, bool word);
+/* What is around a place: from a to b. */
+typedef enum { SPAN_PLACE = 1, SPAN_WORD, SPAN_LINE } Span;
+void editing_span(const Editing *e, int at, Span by, int *a, int *b);
 void editing_word(Editing *e);                          /* the main one chooses the word it is in */
 void editing_put(Editing *e, int at, int mark);         /* only one */
 void editing_also(Editing *e, int at);                  /* one more, or one less if it was there */

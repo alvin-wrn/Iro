@@ -80,7 +80,7 @@ int main(void)
     wheel(false, true, 1);
     CHECK(brush() == 2);                            /* also the small ones move */
     for (int i = 0; i < 100; i++) wheel(false, true, 1);
-    CHECK(brush() == 1000 && view_now.zoom == zoom);
+    CHECK(brush() == 2000 && view_now.zoom == zoom);
     wheel(false, false, 1);
     CHECK(view_now.zoom == zoom && view_now.oy > oy);
 
