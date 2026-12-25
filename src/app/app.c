@@ -13,6 +13,7 @@
 #include "jobs/jobs.h"
 #include "media/fonts.h"
 #include "panels/panel.h"
+#include "script/session.h"
 #include "platform/clock.h"
 #include "platform/http.h"
 #include "platform/sampler.h"
@@ -198,6 +199,25 @@ static void loop(void)
     }
 }
 
+static void nobody(void) { }
+
+int app_export(const char *data, const char *project, const char *const *set, int n, const char *out)
+{
+    ScriptError e = { 0 };
+    char why[256];
+    config_load(data);
+    restore();
+    jobs_start(nobody);
+    thread_register_current("Interface");
+    const char *bad = session_export(project, set, n, out, &e);
+    jobs_stop();
+    fonts_stop();
+    if (!bad) return 0;
+    if (bad == e.why) session_why(&e, why, sizeof why); else str_copy(why, sizeof why, tr(bad));
+    fprintf(stderr, "%s\n", why);
+    return 1;
+}
+
 int app_run(const char *data, const char *project)
 {
     config_load(data);
@@ -215,6 +235,8 @@ int app_run(const char *data, const char *project)
     panel_color_register();
     panel_tool_options_register();
     panel_monitor_register();
+    panel_console_register();
+    panel_formulas_register();
     panel_settings_register();
     panel_addons_register();
     commands_register();
@@ -225,6 +247,7 @@ int app_run(const char *data, const char *project)
     ui_set_scale(window_scale());
     jobs_start(window_wake);
     thread_register_current("Interface");
+    session_start();
     paint_start(&(PaintEvents){ painted, refused });
     sampler_start(sampled);
     device_start(w, config.render, draw_now);
@@ -240,6 +263,7 @@ int app_run(const char *data, const char *project)
     ext_unload_all();
     sampler_stop();
     paint_stop();
+    session_end();
     jobs_stop();
     fonts_stop();
     device_stop();

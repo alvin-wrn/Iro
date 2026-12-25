@@ -29,6 +29,8 @@ Iro es joven y se sigue construyendo desde los cimientos.
 - **Capas y guías en grupos**, en la misma lista, para nombrarlas, ocultarlas, bloquearlas y moverlas juntas. Los proyectos con **cientos de capas** siguen yendo rápido.
 - **Relaciones**, como en un plano: una cota entre dos guías, entre dos capas o de cualquiera de ellas al origen, que se cambia con un doble clic; un ángulo, paralelas, perpendiculares y tangentes. Si una se mueve, la otra la mantiene, y una cota que contradice a otras se rechaza, con esas en rojo. Una guía también puede ir con una capa.
 - **Capas vivas**: copia o espejo de otra capa, a una distancia, un ángulo y un tamaño, o reflejada en una guía. Lo que se hace en una aparece en la otra.
+- **Una consola y un lenguaje propio** (F12), para [escribir lo que se hace a mano](docs/scripting.md): capas, guías, pintar, selecciones, texto, efectos, exportar. Todo sigue a aquello de lo que está hecho: `guide.x = doc.width / 2` se queda en el medio cuando cambia el lienzo.
+- **Parámetros y fórmulas**: casi cualquier valor puede salir de otros, como `d1 * 2` en una cota o un color hecho a partir de otro. Un proyecto con parámetros es una **plantilla**, que se exporta con otros valores desde una terminal, sin abrir ninguna ventana.
 - **Reglas, guías e imán**, con alcance y fuerza configurables. Las guías son **rectas** con cualquier ángulo, **círculos y arcos** trazados desde el centro o por puntos, y **curvas**: por sus puntos, suaves o Bézier cúbicas. Cada una tiene su nombre, su color y su sitio en píxeles, en cualquier otra unidad o en **porcentaje**. Y una **rejilla** con los tercios, la sección y la espiral áureas, diagonales y zonas seguras encima.
 - **Guarda** su propio [archivo de proyecto](docs/project-format.md) y **exporta** PNG, JPEG, TIFF y BMP con el perfil de color incrustado: sRGB, Display P3, compatible con Adobe RGB, CMYK, grises o mapa de bits.
 - **Un espacio de trabajo tuyo.** Los paneles se acoplan a cualquier lado, se agrupan en pestañas o se dejan flotando.
@@ -59,7 +61,7 @@ gcc build.c -o build.exe
 
 ## Ampliarlo
 
-La documentación está en inglés: [arquitectura](docs/architecture.md), [archivo de proyecto](docs/project-format.md), [extensiones](docs/extensions.md), [idiomas y temas](docs/languages-and-themes.md) y [publicación](docs/publishing.md).
+La documentación está en inglés: [arquitectura](docs/architecture.md), [el lenguaje](docs/scripting.md), [archivo de proyecto](docs/project-format.md), [extensiones](docs/extensions.md), [idiomas y temas](docs/languages-and-themes.md) y [publicación](docs/publishing.md).
 
 ## Licencia
 

@@ -6,6 +6,8 @@
 #include "core/base.h"
 
 int app_run(const char *data_folder, const char *project);     /* a file to open, or NULL */
+/* Without a window: the project as a picture, with those values. 0 when it could be done. */
+int app_export(const char *data, const char *project, const char *const *set, int n, const char *out);
 
 /* Puts a language or theme to use and remembers it. */
 void app_use(const Addon *a);

@@ -193,6 +193,7 @@ static void apply(const DockOp *o)
             tree_add_tab(n, "canvases", -1);
             tree_add_tab(n, "guides", -1);
             tree_add_tab(n, "relations", -1);
+            tree_add_tab(n, "formulas", -1);
             n->active = 0;
         }
         break;

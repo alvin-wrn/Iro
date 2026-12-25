@@ -6,6 +6,7 @@
 #include "doc/edit.h"
 #include "i18n/lang.h"
 #include "panels/panel.h"
+#include "script/session.h"
 #include "ui/widgets.h"
 
 static Scroll scroll;
@@ -99,7 +100,7 @@ static void tying(Rect *c, const Project *p, const Canvas *cv)
 
 static void one(Rect *c, const Project *p, const Canvas *cv, const Relation *r)
 {
-    char a[80], b[80], both[180], s[64], to[64];
+    char a[80], b[80], both[180], s[256], to[256];
     Rect all = cut_top(c, dp(ROW_H * 2)), row = all;
     cut_top(c, dp(4));
     Act act = ui_act(ui_id("row", (int)r->id), (Rect){ all.x0, all.y0, all.x1 - dp(ROW_H), all.y0 + dp(ROW_H) });
@@ -119,10 +120,11 @@ static void one(Rect *c, const Project *p, const Canvas *cv, const Relation *r)
     }
     cut_right(&row, dp(ROW_H));
     if (r->along) { draw_text(cut_left(&row, dp(16)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, r->along == ALONG_X ? "X" : "Y"); }
-    ties_text(p, r, s, sizeof s);
+    snprintf(a, sizeof a, "d%d", host_dimension(p, r->id));
+    draw_text(cut_left(&row, dp(26)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.accent, a);
+    ties_written(p, r, s, sizeof s);
     str_copy(to, sizeof to, s);
-    double v;
-    if (text_field(ui_id("value", (int)r->id), rect_inset(row, dp(1)), to, sizeof to, ALIGN_LEFT) && strcmp(s, to) && ties_read(p, r, to, &v)) edit_do((Edit){ .kind = EDIT_RELATION_VALUE, .a = (int)r->id, .v = v });
+    if (text_field(ui_id("value", (int)r->id), rect_inset(row, dp(1)), to, sizeof to, ALIGN_LEFT) && strcmp(s, to)) ties_write(p, r, to);
 }
 
 /* ---- a layer that shows another ---- */

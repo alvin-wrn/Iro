@@ -1,0 +1,279 @@
+/* Programs over a real project: the same edits as the interface, one step to go back to, and
+   formulas that go on after it, are undone with it, and come back from the file. */
+#include "doc/compose.h"
+#include "files/project_file.h"
+#include "jobs/jobs.h"
+#include "media/media.h"
+#include "platform/fs.h"
+#include "platform/win.h"
+#include "script/session.h"
+#include "test.h"
+
+static void changed(bool s) { (void)s; }
+static const char *refusal;
+static void refused(const char *why) { refusal = why; }
+
+static struct { bool done, ok; char out[4000]; ScriptError e; } last;
+static void ended(bool ok, const char *out, const ScriptError *e, void *user)
+{
+    (void)user;
+    last.done = true;
+    last.ok = ok;
+    snprintf(last.out, sizeof last.out, "%s", out);
+    last.e = *e;
+}
+
+static bool gives(const char *text, const char *want)
+{
+    memset(&last, 0, sizeof last);
+    session_run(text, ended, NULL);
+    paint_wait();
+    jobs_drain_ui();
+    size_t n = strlen(last.out);
+    if (n && last.out[n - 1] == '\n') last.out[n - 1] = 0;
+    if (last.ok && !strcmp(last.out, want)) return true;
+    printf("program  \"%s\"\n         gives \"%s\" %s %s (%d)\n", text, last.out, last.ok ? "" : last.e.why, last.e.what, last.e.line);
+    return false;
+}
+
+static bool fails(const char *text, const char *why, int line)
+{
+    memset(&last, 0, sizeof last);
+    u32 before = paint_changes();
+    session_run(text, ended, NULL);
+    paint_wait();
+    jobs_drain_ui();
+    if (!last.ok && !strcmp(last.e.why, why) && last.e.line == line && paint_changes() == before) return true;
+    printf("program  \"%s\"\n         %s with %s %s in %d\n", text, last.ok ? "goes well" : "fails", last.e.why, last.e.what, last.e.line);
+    return false;
+}
+
+static void sync(void) { paint_wait(); jobs_drain_ui(); }
+static void undo(void) { paint_undo(); sync(); }
+static void open_new(void)
+{
+    Project *p = project_new("Test", CM_RGB, PRINT_COATED, 72, UNIT_PX);
+    project_add(p, canvas_make("One", 600, 400, 0xFFFFFFFFu, "Base"), 0);
+    paint_open(p);
+    sync();
+}
+
+static u32 at(int x, int y)
+{
+    u32 c = 0;
+    paint_wait();
+    return compose_pick(project_canvas(), x, y, &c) ? c & 0xFFFFFF : 0x12345678;
+}
+
+static void example(void)
+{
+    /* the one it was asked for with */
+    CHECK(gives("x = 0 ... 5\neach x\n     layer = Layer(`layer ${x+1}`)\n     layer.index = x\n     guide = layer.guides[0] = Guide(`${layer.name} guide`)\n     guide.x = .5*doc.width\n     guide.y = .5*doc.height", ""));
+    const Canvas *c = project_canvas();
+    CHECK(c->layer.n == 7 && c->guide.n == 6 && !strcmp(c->layer.v[0].name, "layer 1") && !strcmp(c->layer.v[5].name, "layer 6"));
+    for (int i = 0; i < 6; i++) {
+        char want[64];
+        snprintf(want, sizeof want, "layer %d guide", i + 1);
+        CHECK(!strcmp(c->guide.v[i].name, want) && c->guide.v[i].layer == c->layer.v[i].id && c->guide.v[i].x == 300 && c->guide.v[i].y == 200);
+    }
+    /* it follows the document, whoever changes it */
+    edit_do((Edit){ .kind = EDIT_CANVAS_SIZE, .a = 1000, .b = 400 });
+    sync();
+    c = project_canvas();
+    CHECK(c->guide.v[0].x == 500 && c->guide.v[5].x == 500 && gives("doc.layers[2].guides[0].x", "500"));
+    undo();
+    CHECK(project_canvas()->guide.v[0].x == 300);
+    /* a drag does not take it away from its formula */
+    Guide g = project_canvas()->guide.v[0];
+    g.x = 77;
+    edit_do((Edit){ .kind = EDIT_GUIDE_PUT, .a = 0, .guide = g });
+    sync();
+    CHECK(project_canvas()->guide.v[0].x == 300);
+    CHECK(gives("doc.guides[\"layer 1 guide\"].x = 77\ndoc.guides[\"layer 1 guide\"].x", "77"));
+    undo();
+    undo();                             /* the drag is a step, though nothing came of it */
+    /* all of the program was one step */
+    undo();
+    CHECK(project_canvas()->layer.n == 1 && project_canvas()->guide.n == 0 && !project_current()->rules);
+    paint_redo();
+    sync();
+    CHECK(project_canvas()->layer.n == 7 && project_current()->rules && project_current()->rules->bind.n == 18);
+    undo();
+}
+
+static void all_or_nothing(void)
+{
+    CHECK(fails("Layer('a')\nLayer('b')\nnothing()", "script.unknown", 3) && project_canvas()->layer.n == 1);
+    CHECK(fails("doc.layers[0].locked = true\ndoc.layers[0].x = 5\ndoc.layers[0].fill(#f00)", "layer.is.locked", 3));
+    CHECK(fails("doc.layers[4]", "script.index", 1) && fails("doc.layers[\"no\"]", "script.no.name", 1) && fails("doc.width = 'a'", "script.need.number", 1));
+    CHECK(fails("doc.widht", "script.property", 1) && fails("doc.active.blend = 'mul'", "script.one.of", 1) && fails("Layer('a', opasity = 3)", "script.property", 1));
+    CHECK(fails("a = Layer('a')\nb = Layer('b')\na.opacity = b.opacity\nb.opacity = a.opacity", "script.cycle", 4));
+    /* the same when nothing is worth another thing on the way, so that only the formulas tell */
+    CHECK(fails("a = Layer('a')\nb = Layer('b')\nc = Layer('c')\na.opacity = b.opacity\nb.opacity = c.opacity\nc.opacity = a.opacity", "script.cycle", 6));
+    /* what speaks of all follows all, also what is done by hand */
+    CHECK(gives("k = Layer('k')\nk.opacity = doc.layers.length * 10\nk.opacity", "20"));
+    edit_do((Edit){ .kind = EDIT_LAYER_ADD });
+    sync();
+    CHECK(gives("k.opacity", "30"));
+    undo();
+    undo();
+    CHECK(project_canvas()->layer.n == 1);
+    CHECK(fails("Image(\"C:\\\\not there.png\")", last.e.why, 1) && fails("doc.paint([[1,1]])", "script.property", 1));
+    CHECK(gives("a = Layer('gone')\na.delete()\ndoc.layers.length", "1") && fails("a.name", "script.gone", 1));
+    /* only looking is not a step */
+    u32 n = paint_changes();
+    CHECK(gives("doc.width + doc.height!", "1000") && paint_changes() == n);
+}
+
+static void tools(void)
+{
+    CHECK(gives("l = Layer('paint')\nl.fill(#336699)\ndoc.pixel(10, 10)", "#336699") && at(300, 200) == 0x336699);
+    undo();
+    CHECK(at(10, 10) == 0xFFFFFF);
+    /* the pixels of before are not touched by a stroke in the middle of a program */
+    CHECK(gives("l = doc.layers[0]\nl.fill(#ff0000)", "") && at(100, 100) == 0xFF0000);
+    CHECK(gives("doc.layers[0].paint([[20, 100], [200, 100]], size = 30, color = #0000ff, hardness = 100)", "") && at(100, 100) == 0x0000FF && at(100, 130) == 0xFF0000);
+    undo();
+    CHECK(at(100, 100) == 0xFF0000);
+    CHECK(fails("doc.layers[0].paint([[20, 100], [200, 100]], size = 30)\nno", "script.unknown", 2) && at(100, 100) == 0xFF0000);
+    /* only where it is selected, and then the selection */
+    CHECK(gives("doc.select('rect', 50, 50, 100, 80)\ndoc.selection", "[50, 50, 100, 80]") && gives("doc.active.fill(#00ff00)", "") && at(60, 60) == 0x00FF00 && at(160, 60) == 0xFF0000);
+    CHECK(gives("doc.select('none')\n[doc.selection]", "[none]") && gives("doc.active.erase([[60, 60]], size = 10)\ndoc.pixel(60, 60)", "#ffffff"));
+    /* effects, by hand and in formulas */
+    CHECK(gives("s = Layer('s')\ndoc.select('ellipse', 200, 100, 100, 100)\ns.fill(#000)\ndoc.select('none')\nh = s.effect('halo', right = doc.width / 20)\nh.right", "30"));
+    CHECK(gives("s.effect('blur', radius = 4)\n[s.effects.length, s.effects[1].radius, s.effects['halo'].right]", "[2, 4, 30]"));
+    CHECK(gives("s.effects[1].index = 0\ndoc.width = 800\n[s.effects[0].kind, s.effects[1].right]", "[blur, 40]"));
+    CHECK(gives("h.points = [[0, 0, #ff0000], [1, 0, #ff8800, 0]]\nh.points.length", "2") && gives("s.effects[0].delete()\ns.effects.length", "1"));
+    /* moving, by what it is worth and by functions */
+    CHECK(gives("s.x = 10\ns.y = 20\n[s.x, s.y, s.width, s.height]", "[10, 20, 100, 100]") && gives("s.move(5, -5)\n[s.x, s.y]", "[15, 15]"));
+    CHECK(gives("s.width = 200\nabs(s.width - 200) <= 2 and s.x == 15", "true") && gives("s.flip('right')\nabs(s.height - 200) <= 2", "true"));
+    CHECK(gives("m = s.mirror()\n[m.kind, m.of.name]", "[mirror, s]") && gives("m.mask('show')\ns.masked", "true") && gives("m.delete()\ns.mask('remove')\ns.masked", "false"));
+    CHECK(gives("s.x = (doc.width - s.width) / 2\nabs(s.x + s.width / 2 - 400) <= 1", "true") && gives("s.scale(.5)\nabs(s.x + s.width / 2 - 400) <= 1 and s.width < 60", "true"));
+    CHECK(gives("g = Group('both', [doc.layers[0], s])\ng.visible = false\n[s.parent.name, doc.groups.length]", "[both, 1]") && gives("g.ungroup()\n[s.parent]", "[none]"));
+    /* a size that follows something: its pixels are not scaled again when it did not change */
+    CHECK(gives("s.width = doc.width / 4\nabs(s.width - 200) <= 2", "true"));
+    { const Store *was = NULL; const Canvas *c = project_canvas(); was = c->layer.v[c->layer.n - 1].store;
+      CHECK(gives("doc.layers[0].opacity = 90", "") && gives("doc.layers[0].opacity = 100", "")); c = project_canvas(); CHECK(c->layer.v[c->layer.n - 1].store == was); }
+    CHECK(gives("s.width = 50\ns.width < 53", "true"));
+    /* relations, arcs and curves */
+    CHECK(gives("a = Guide('a', x = 100)\nb = Guide('b', x = 180)\nr = doc.relate('distance', a, b, 60)\nb.x - a.x", "60") && gives("r.value = doc.height / 4\nabs(b.x - a.x)", "100"));
+    CHECK(gives("e1 = Guide('e1', x = 0)\ne2 = Guide('e2', x = 5)\nr2 = doc.relate('distance', e1, e2, 10)\nr2.value = d1 * 2\nd2", "200") && gives("d1 = 30\n[d1, d2, abs(e2.x - e1.x)]", "[30, 60, 60]"));
+    CHECK(fails("d1 = d2", "script.cycle", 1) && fails("d3 + 1", "script.unknown", 1) && host_dimension(project_current(), project_canvas()->relation.v[1].id) == 2);
+    {
+        StrBuf o = { 0 };
+        const Rules *u = project_current()->rules;
+        host_show(project_current(), u->bind.v[rules_bind(u, project_canvas()->relation.v[1].id, "value")].formula, &o);
+        CHECK(!strcmp(o.s, "d1 * 2"));
+        sb_free(&o);
+    }
+    CHECK(gives("c = Arc(100, 100, doc.height / 8)\nc.radius", "50") && gives("k = Curve([[0, 0], [100, 50], [200, 0]], closed = true, name = 'k')\nk.points[1]", "[100, 50]"));
+    CHECK(gives("k.points = [[0, 0], [doc.width, 50], [200, 0]]\ndoc.width = 900\nk.points[1][0]", "900"));
+    /* canvases, each with its own */
+    CHECK(gives("n = Canvas('Two', 100, 50)\nq = Guide('q')\nq.x = doc.width / 2\n[doc.name, q.x, doc.canvases.length]", "[Two, 50, 2]"));
+    CHECK(gives("doc.project.canvas = doc.canvases[0]\nn.width = 300\n[doc.name, q.x]", "[One, 150]"));
+}
+
+static void texts(void)
+{
+    CHECK(gives("t = Text('Hola', size = doc.height / 10, color = #ff0000, x = 10, y = 20)\n[t.kind, t.size, t.x, t.y, t.color]", "[text, 40, 10, 20, #ff0000]"));
+    CHECK(gives("w = t.width!\nt.text = 'Hola, hola'\nt.width > 1.5 * w", "true") && gives("doc.height = 600\nt.size", "60"));
+    /* always in the middle, whatever it says and however big it is */
+    CHECK(gives("t.x = (doc.width - t.width) / 2\nabs(t.x + t.width / 2 - doc.width / 2) < 1", "true"));
+    CHECK(gives("doc.param('title', 'A much longer title')\nt.text = title\nabs(t.x + t.width / 2 - doc.width / 2) < 1", "true"));
+    CHECK(project_current()->rules->param.n == 1 && gives("title = 'No'\n[t.text, abs(t.x + t.width / 2 - doc.width / 2) < 1]", "[No, true]"));
+    CHECK(fails("t.size = t.width / 4", "script.cycle", 1) && fails("t.font = 'There is no such font'", "script.no.font", 1));
+    CHECK(gives("t.color = mix(#000000, #ffffff, .5)\nt.color.red = 255\nt.color", "#ff8080"));
+}
+
+static void files(void)
+{
+    char path[MAX_PATH], png[MAX_PATH], *temp;
+    wchar_t w[MAX_PATH];
+    int missing;
+    const char *why;
+    ScriptError e = { 0 };
+    GetTempPathW(MAX_PATH, w);
+    temp = wide_to_utf8(w);
+    snprintf(path, sizeof path, "%siro_program_test_%lu.iro", temp, GetCurrentProcessId());
+    snprintf(png, sizeof png, "%siro_program_test_%lu.png", temp, GetCurrentProcessId());
+    mem_free(temp);
+    CHECK(gives("e = t.effect('blur', radius = doc.width / 100)\ng = Group('of t', [t])\nt.opacity = doc.guides.length * 10\nq2 = Guide('free', angle = 30, y = doc.height / 3)\nz = Guide('up', x = t.x)", ""));
+    int binds = project_current()->rules->bind.n;
+    Project *f = project_freeze(project_current());
+    CHECK(project_save(f, path, &missing));
+    project_free(f);
+    Project *p = project_load(path, &why);
+    CHECK(p && p->rules && p->rules->bind.n == binds && p->rules->param.n == 1);
+    paint_open(p);
+    sync();
+    CHECK(gives("t = doc.layers[-1]\n[t.text, t.effects[0].radius == doc.width / 100]", "[No, true]"));
+    CHECK(gives("title = 'Longer again'\ndoc.width = 1200\n[t.text, t.effects[0].radius, abs(t.x + t.width / 2 - 600) < 1, abs(doc.guides['up'].x - t.x) < .01]", "[Longer again, 12, true, true]"));
+    CHECK(gives("doc.height = 900\n[doc.guides['free'].y, t.size]", "[300, 90]"));
+    /* a formula as it is read by somebody */
+    StrBuf o = { 0 };
+    const Rules *r = project_current()->rules;
+    for (int i = 0; i < r->bind.n; i++) if (!strcmp(r->bind.v[i].prop, "text")) host_show(project_current(), r->bind.v[i].formula, &o);
+    CHECK(o.n && !strcmp(o.s, "title"));
+    sb_free(&o);
+    /* a template, without opening it */
+    paint_stop();
+    session_end();
+    static const char *const set[] = { "title = \"By itself\"", "doc.width = 320" };
+    CHECK(!session_export(path, set, 2, png, &e));
+    int width = 0, height = 0;
+    double dpi;
+    CHECK(placed_load(png, &width, &height, &dpi, &why) && width == 320 && height == 600);
+    placed_forget();
+    CHECK(session_export(path, (const char *const[]){ "titel" }, 1, png, &e) && !strcmp(e.why, "script.unknown"));
+    CHECK(session_export(path, (const char *const[]){ "titel = 1" }, 1, png, &e) && !strcmp(e.why, "script.unknown") && !strcmp(e.what, "titel"));
+    CHECK(!session_export(path, (const char *const[]){ "d1 = 12" }, 1, png, &e));
+    wchar_t *a = utf8_to_wide(path), *b = utf8_to_wide(png);
+    DeleteFileW(b);
+    DeleteFileW(a);
+    mem_free(a);
+    mem_free(b);
+}
+
+/* What the documentation says, as it says it: each of its programs, over a new project. */
+static void documented(void)
+{
+    size_t n;
+    char *all = fs_read("docs/scripting.md", &n);
+    int found = 0;
+    CHECK(all != NULL);
+    for (char *s = all; s && (s = strstr(s, "```iro\n")) != NULL;) {
+        char *from = s + 7, *to = strstr(from, "```");
+        *to = 0;
+        open_new();
+        memset(&last, 0, sizeof last);
+        session_run(from, ended, NULL);
+        sync();
+        CHECK(last.ok);
+        if (!last.ok) printf("documented: %s %s in %d of\n%s\n", last.e.why, last.e.what, last.e.line, from);
+        s = to + 3;
+        found++;
+    }
+    CHECK(found == 5);
+    mem_free(all);
+}
+
+static void none(void) { }
+
+int main(void)
+{
+    jobs_start(none);
+    thread_register_current("Interface");
+    session_start();
+    paint_start(&(PaintEvents){ changed, refused });
+    CHECK(fails("doc.width", "script.no.project", 1) && gives("1 + 1", "2"));
+    open_new();
+    example();
+    all_or_nothing();
+    documented();
+    open_new();
+    tools();
+    texts();
+    files();
+    jobs_stop();
+    return REPORT("program");
+}

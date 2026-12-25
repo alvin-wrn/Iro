@@ -55,6 +55,27 @@ void paint_end(void);
 typedef void (*PaintFilter)(u32 *px, int stride, int x, int y, int w, int h, void *user);
 void paint_filter(PaintFilter fn, void *user);
 
+/* ---- many changes as one ---- */
+
+/* fn runs on the paint thread, and changes the project with the functions below. When it ends
+   all of it is one step, or nothing at all if it returns false. */
+typedef bool (*PaintJob)(void *user);
+void paint_run(PaintJob fn, void (*then)(void *user), void *user);          /* then: on the interface thread, once it is seen; or NULL */
+/* The same with a project that is of nobody else, and from any thread, when the paint thread is
+   not running. Takes it, and gives it back changed; NULL if fn returned false. */
+Project *paint_run_alone(Project *p, PaintJob fn, void *user);
+/* After each change, before it is seen: to keep formulas right. It returns true if it did something. */
+extern bool (*paint_after)(void);
+
+struct Edit;
+const Project *run_project(void);               /* as it is now; another one after each change. NULL when there is none */
+/* false when it is refused, and why. whole: as if nothing were selected. */
+bool run_edit(const struct Edit *e, bool whole, const char **refused);          /* what it holds is still of who calls */
+bool run_stroke(u32 layer, const Brush *b, const float (*pt)[3], int n, const char **refused);    /* x, y, pressure */
+bool run_filter(u32 layer, PaintFilter fn, void *user, const char **refused);
+void run_rules(Rules *r);                       /* takes it */
+void run_dress(void);                           /* effects are made now: for looking at pixels */
+
 /* ---- what is on the screen ---- */
 
 /* The interface marks with `want` what it shows, and then calls this. */

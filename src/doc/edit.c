@@ -30,6 +30,21 @@ static void numbered(const Canvas *c, char *out, size_t cap, const char *base)
     }
 }
 
+static bool undressed;
+void edit_undressed(bool on) { undressed = on; }
+
+/* Each effect can be told from any other: those that are new, or a copy, get a number. */
+static void number_effects(Layer *l, bool all)
+{
+    bool some = all;
+    for (int i = 0; l->fx && i < l->fx->n; i++) some |= !l->fx->v[i].id;
+    if (!l->fx || !some) return;
+    Effects *e = effects_new(l->fx);
+    for (int i = 0; i < e->n; i++) if (all || !e->v[i].id) e->v[i].id = doc_new_id();
+    effects_free(l->fx);
+    l->fx = e;
+}
+
 /* ---- joining layers ---- */
 
 typedef struct { const Canvas *c; int from, to; Store *out; bool lower; } Join;
@@ -220,6 +235,22 @@ static bool on_canvases(Project *p, int i, const Edit *e)
         for (int k = 0; k < n->relation.n; k++) for (int q = 0; q < 2; q++) {
             End *end = q ? &n->relation.v[k].b : &n->relation.v[k].a;
             if (end->kind == END_LAYER) end->id = n->layer.v[canvas_find_layer(old, end->id)].id;
+        }
+        /* and all the others are other ones too */
+        for (int k = 0; k < n->layer.n; k++) number_effects(&n->layer.v[k], true);
+        for (int k = 0; k < n->guide.n; k++) n->guide.v[k].id = doc_new_id();
+        for (int k = 0; k < n->group.n; k++) n->group.v[k].id = doc_new_id();
+        for (int k = 0; k < n->relation.n; k++) {
+            n->relation.v[k].id = doc_new_id();
+            for (int q = 0; q < 2; q++) { End *end = q ? &n->relation.v[k].b : &n->relation.v[k].a; if (end->kind == END_GUIDE) end->id = n->guide.v[canvas_find_guide(old, end->id)].id; }
+        }
+        for (int k = 0; k < n->layer.n; k++) if (n->layer.v[k].live.axis) n->layer.v[k].live.axis = n->guide.v[canvas_find_guide(old, n->layer.v[k].live.axis)].id;
+        for (int k = 0; k < n->tree.n; k++) {
+            Nested *t = &n->tree.v[k];
+            int g = canvas_find_guide(old, t->id), of = canvas_find_group(old, t->id), up = canvas_find_group(old, t->up);
+            if (t->kind == NEST_GUIDE && g >= 0) t->id = n->guide.v[g].id;
+            if (t->kind == NEST_GROUP && of >= 0) t->id = n->group.v[of].id;
+            if (up >= 0) t->up = n->group.v[up].id;
         }
         project_add(p, n, i + 1);
         p->active = i + 1;
@@ -693,6 +724,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         } else if (l->shown) put_shown(&n, store_copy(l->shown));
         if (part) n.live.of = 0;
         n.locked = false;
+        number_effects(&n, true);
         add_name(n.name, sizeof n.name, l->name, e->text);
         vec_insert(&c->layer, k + 1, n);
         c->active = k + 1;
@@ -1007,7 +1039,8 @@ Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool
         if (o >= 0 && now->canvas.v[o] == p->canvas.v[k]) continue;
         nest_arrange(p->canvas.v[k]);
         live_place(p->canvas.v[k], p->aspect);
-        canvas_dress(p->canvas.v[k]);
+        for (int q = 0; q < p->canvas.v[k]->layer.n; q++) number_effects(&p->canvas.v[k]->layer.v[q], false);
+        if (undressed) live_make(p->canvas.v[k]); else canvas_dress(p->canvas.v[k]);
     }
     if (changed) return p;
     project_free(p);

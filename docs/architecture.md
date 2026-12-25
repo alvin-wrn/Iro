@@ -20,6 +20,7 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 | `src/canvas` | How a canvas is seen: view, rulers, guides, dimensions, magnet, grid and composition |
 | `src/files` | The project file, its resources, ZIP, WOFF, and one file for each format to read (`read_*.c`, `jxl/`) or to export |
 | `src/media` | The pixels of placed pictures and of text; the fonts there are, and setting text in lines |
+| `src/script` | The language: its syntax, its values, what is worked out again when something changes, and what it can do with a project |
 | `src/tools`, `src/panels` | One file for each family of tools, and for each panel |
 | `src/i18n`, `src/addons`, `src/ext` | Languages; catalog and installing; DLLs |
 | `src/app` | What puts it together: start, loop, commands, title bar, first run, home, templates, dialogs |

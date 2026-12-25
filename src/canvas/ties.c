@@ -6,6 +6,8 @@
 #include "doc/edit.h"
 #include "i18n/lang.h"
 #include "platform/clock.h"
+#include "app/app.h"
+#include "script/session.h"
 #include "ui/widgets.h"
 
 #define DEG (3.14159265358979323846 / 180)
@@ -149,6 +151,38 @@ void ties_text(const Project *p, const Relation *r, char *out, size_t cap)
     snprintf(out, cap, "%s %s", s, unit_names[p->unit]);
 }
 
+void ties_written(const Project *p, const Relation *r, char *out, size_t cap)
+{
+    StrBuf s = { 0 };
+    int i = rules_bind(p->rules, r->id, "value");
+    if (i < 0) { ties_text(p, r, out, cap); return; }
+    host_show(p, p->rules->bind.v[i].formula, &s);
+    str_copy(out, cap, s.n ? s.s : "");
+    sb_free(&s);
+}
+
+static void refused(bool ok, const char *out, const ScriptError *e, void *user)
+{
+    char why[256];
+    (void)out; (void)user;
+    if (ok) return;
+    session_why(e, why, sizeof why);
+    notice_say(why, true);
+}
+
+void ties_write(const Project *p, const Relation *r, const char *text)
+{
+    double v;
+    StrBuf s = { 0 };
+    const char *t = text + strspn(text, " ");
+    bool formula = strpbrk(t, "*+/()[\"!") || (*t && strchr(t + 1, '-')) || (*t >= 'a' && *t <= 'z') || (*t >= 'A' && *t <= 'Z');
+    if (!formula && !ties_read(p, r, text, &v)) return;
+    if (!formula && rules_bind(p->rules, r->id, "value") < 0) { edit_do((Edit){ .kind = EDIT_RELATION_VALUE, .a = (int)r->id, .v = v }); return; }
+    if (formula) sb_printf(&s, "@%u.value = %s", (unsigned)r->id, text); else sb_printf(&s, "@%u.value = %.12g", (unsigned)r->id, v);
+    session_run(s.s, refused, NULL);
+    sb_free(&s);
+}
+
 /* What 100% of it is: how wide or how high the canvas is. */
 static double whole(const Canvas *c, const Relation *r)
 {
@@ -247,11 +281,12 @@ static void label(const Project *p, const Canvas *c, const Relation *r, float x,
     vec_push(&labels, ((Label){ r->id, box, number_ }));
     if (write) {
         u32 id = ui_id("write", 0);
-        char now[64];
-        double to;
-        if (begin_writing) { text_field_begin(id, s); begin_writing = false; }
-        str_copy(now, sizeof now, s);
-        if (text_field(id, box, now, sizeof now, ALIGN_CENTER) && strcmp(now, s) && ties_read(p, r, now, &to)) edit_do((Edit){ .kind = EDIT_RELATION_VALUE, .a = (int)r->id, .v = to });
+        char now[256];
+        ties_written(p, r, now, sizeof now);
+        if (begin_writing) { text_field_begin(id, now); begin_writing = false; }
+        char was[256];
+        str_copy(was, sizeof was, now);
+        if (text_field(id, box, now, sizeof now, ALIGN_CENTER) && strcmp(now, was)) ties_write(p, r, now);
         if (!text_field_open(id)) writing = 0;
         return;
     }

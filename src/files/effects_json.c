@@ -1,5 +1,6 @@
 #include "files/effects_json.h"
 #include "doc/blend.h"
+#include "doc/document.h"
 #include "doc/halo.h"
 
 static float usual(const FxInfo *info, int k) { return info->value[k].usual; }
@@ -130,6 +131,7 @@ Effects *effects_read(const Json *list)
         }
         f.off = json_bool(j, "off", false);
         fx_tidy(&f);
+        f.id = doc_new_id();
         e->v[e->n++] = f;
     }
     if (e->n) return e;

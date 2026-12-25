@@ -6,6 +6,7 @@
 #include "doc/dress.h"
 #include "doc/live.h"
 #include "files/effects_json.h"
+#include "files/rules_json.h"
 #include "files/resources.h"
 #include "files/zip.h"
 #include "jobs/jobs.h"
@@ -400,6 +401,7 @@ static void write(const Project *p, Out *f, char (*rel)[520])
         }
         jw_end(&w, ']');
     }
+    rules_write(&w, p);
     jw_num(&w, "activeCanvas", p->active);
     jw_begin(&w, "canvases", '[');
     for (int i = 0; i < p->canvas.n; i++) { index_canvas(f, &w, p->canvas.v[i], &first, counts.v + k); k += p->canvas.v[i]->layer.n; }
@@ -824,6 +826,7 @@ Project *project_load(const char *path, const char **why)
                 read_links(p);
                 int at = 0;
                 json_each(cj, json_get(d.root, "canvases")) if (at < p->canvas.n) read_ties(cj, p->canvas.v[at++], p->aspect);
+                rules_read(d.root, p);
             }
             json_free(&d);
         }

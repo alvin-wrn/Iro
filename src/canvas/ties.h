@@ -33,6 +33,10 @@ const char *ties_icon(const Canvas *c, const Relation *r);
 /* The value with its unit, and back: another unit may be written, "2 in" or "0.5 rad". */
 void ties_text(const Project *p, const Relation *r, char *out, size_t cap);
 bool ties_read(const Project *p, const Relation *r, const char *s, double *value);
+/* What somebody wrote for it: a number with its unit, or a formula such as d1 * 2. */
+void ties_write(const Project *p, const Relation *r, const char *s);
+/* What it is worth, or its formula when it has one: what is there to be written over. */
+void ties_written(const Project *p, const Relation *r, char *out, size_t cap);
 bool ties_blamed(u32 id);               /* it did not let the last thing be done, a moment ago */
 
 /* True while the mouse is on one of them. */

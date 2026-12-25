@@ -73,10 +73,12 @@ static bool can_paint(bool letters)
     if (l->origin && !text && !on_mask) { work_refuse("layer.is.image"); return false; }
     if (text && !(letters && retouch_can(work, l->origin))) { work_refuse(letters ? "layer.text.lost" : "layer.is.text"); return false; }
     if (layer_unseen(l)) { work_refuse("layer.is.hidden"); return false; }
-    if (text) {
-        unwritten = work;
-        work = project_copy(unwritten);
+    if (text || (work_quiet() && !on_mask)) {          /* among many changes, the pixels of before are of the project before */
+        Project *was = work;
+        work = project_copy(was);
+        if (text) unwritten = was; else project_free(was);
         canvas = project_edit(work, work->active);
+        if (work_quiet()) canvas_dress(canvas);
         Layer *own = &canvas->layer.v[which];
         apart(canvas, own->id);
         Store *s = store_copy(own->store), *seen = own->shown ? store_copy(own->shown) : NULL;
@@ -227,7 +229,7 @@ void stroke_flush(void)
     dabs.n = 0;
     if (!mask) work_lives(canvas, layer, box);
     if (layer->shown && !mask) { layer_dress_again(canvas, layer, box, seen); view_area(canvas, which, seen); }
-    view_refresh(false);
+    if (!work_quiet()) view_refresh(false);
     work_notify(false);
 }
 
@@ -284,7 +286,7 @@ static void settle(bool any)
     if (any) {
         canvas_dress(canvas);              /* a mask is seen in those that show it when the stroke ends */
         view_mark_changes(unwritten, work);
-        history_push_project(unwritten, work, 0);
+        work_step(unwritten);
         work_changed();
     } else {
         view_mark_changes(work, unwritten);
@@ -347,7 +349,7 @@ void stroke_end(void)
     }
     touched.n = 0;
     bool any = v.n > 0;
-    history_push_blocks(canvas->id, store, &v);
+    work_step_blocks(canvas->id, store, &v);
     if (any) work_changed();
     stroking = false;
     work_notify(false);
@@ -391,7 +393,7 @@ void filter_run(PaintFilter fn, void *user)
     int seen[4];
     if (any) work_lives(canvas, layer, (const int[4]){ 0, 0, canvas->w, canvas->h });
     if (any && layer->shown) { layer_dress_again(canvas, layer, NULL, seen); view_area(canvas, which, seen); }
-    history_push_blocks(canvas->id, store, &v);
+    work_step_blocks(canvas->id, store, &v);
     if (any) work_changed();
     work_notify(false);
 }

@@ -32,7 +32,7 @@ typedef struct { const char *id; float lo, hi, usual, curve; const char *unit; }
 typedef struct { const char *id; int values; FxValue value[FX_VALUES]; } FxInfo;
 extern const FxInfo fx_info[FX_KINDS];  /* the texts are "fx.<id>" and "fx.<id>.<value>" */
 
-typedef struct { FxKind kind; bool off; float v[FX_VALUES]; int points; HaloPoint point[HALO_POINTS]; } Fx;
+typedef struct { FxKind kind; bool off; float v[FX_VALUES]; int points; HaloPoint point[HALO_POINTS]; u32 id; } Fx;         /* id: 0 until it is in a project */
 typedef struct { volatile long refs; int n; Fx v[FX_MOST]; } Effects;
 
 Fx fx_usual(FxKind kind);

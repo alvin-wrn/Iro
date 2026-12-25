@@ -147,3 +147,19 @@ A layer may have `effects`, a list that is applied in order each time the layer 
 A resource with `byItself` came with a layer, and goes away when no layer uses it.
 
 A `.irop` is a ZIP: `project.iro`, stored without compressing because its blocks already are, and the same three folders. Any program for ZIP can take the files out.
+
+## Formulas
+
+`formulas`, if there is any, keeps what is worked out from other values, as [the language](scripting.md) writes it. The values themselves are in their places as always, so a program that does not know about formulas shows the same.
+
+```json
+"formulas": {
+  "variables": [{ "thing": 0, "name": "side", "formula": "@1.width / 8" }],
+  "properties": [{ "thing": 2, "name": "x", "formula": "@0 * 2" }],
+  "things": [{ "is": "variable" }, { "is": "canvas", "canvas": 0 }, { "is": "guide", "canvas": 0, "at": 0 }]
+}
+```
+
+- `@n` is the place in `things`, that says what each one is: `at` is its place in its list, and `layer`, for an effect, that of its layer.
+- `value` and `came`, in the size of a layer, are what its formula gave and the size that came out of it, in whole pixels.
+- What speaks of something that is not there is left out.

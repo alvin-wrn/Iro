@@ -76,7 +76,7 @@ typedef enum {
     EDIT_GROUP_FOLD         /* a: yes or no; only how the list is seen */
 } EditKind;
 
-typedef struct {
+typedef struct Edit {
     EditKind kind;
     u32 canvas, layer;
     int a, b, c, d;
@@ -103,6 +103,10 @@ void edit_select(Selection s, u32 gesture);     /* takes its points */
 Project *edit_apply(const Project *now, const Edit *e, const Project *base, bool *undoable, const char **refused);
 
 void edit_free(Edit *e);
+
+/* While it is on, what effects make is left for later: whoever turned it on dresses the canvases
+   before anybody sees them. For many edits one after another, on the paint thread. */
+void edit_undressed(bool on);
 
 /* The relations that did not let the last refused edit be done, for showing them. Returns
    how many; *when changes each time. From any thread. */

@@ -6,7 +6,7 @@
 #include "gfx/atlas.h"
 #include "gfx/font.h"
 
-typedef enum { FONT_REGULAR, FONT_STRONG, FONT_KINDS } FontKind;
+typedef enum { FONT_REGULAR, FONT_STRONG, FONT_MONO, FONT_KINDS } FontKind;
 
 float text_width(FontKind kind, float px, const char *s);
 float text_width_n(FontKind kind, float px, const char *s, size_t bytes);

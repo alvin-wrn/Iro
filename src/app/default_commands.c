@@ -145,7 +145,7 @@ ACT(guides_clear, edit(EDIT_GUIDE_CLEAR, ""))
 ACT(reset, dock_default())
 ACT(close_tab, dock_close(dock_context()))
 ACT(float_tab, dock_float(dock_context()))
-static void toggle_panel(void *id) { dock_toggle(id); }
+static void toggle_panel(void *id) { if (!strcmp(id, "console") && !dock_is_visible(id)) panel_console_opened(); dock_toggle(id); }
 
 ASK(has, project_canvas() != NULL)
 ASK(can_paste, project_canvas() && bring_can_paste())
@@ -313,5 +313,6 @@ void command_add_panel(const Panel *p)
     snprintf(c.id, sizeof c.id, "w:%.60s", p->id);
     snprintf(c.label, sizeof c.label, "%s", p->title);
     snprintf(c.icon, sizeof c.icon, "%s", p->icon);
+    if (!strcmp(p->id, "console")) c.key = VK_F12;
     command_add(&c);
 }

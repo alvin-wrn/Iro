@@ -1,0 +1,495 @@
+#include "script/host.h"
+#include "color/modes.h"
+#include "doc/compose.h"
+#include "doc/transform.h"
+#include "files/export.h"
+#include "media/media.h"
+#include "platform/win.h"
+
+static const char *const makers[] = { "Layer", "Text", "Image", "Guide", "Arc", "Curve", "Group", "Canvas", "command" };
+
+bool make_is(const char *name)
+{
+    for (int i = 0; i < COUNT(makers); i++) if (!strcmp(makers[i], name)) return true;
+    return false;
+}
+
+const char *make_verbs(int kind)
+{
+    switch (kind) {
+    case T_CANVAS: return " select relate param forget pixel export turn resize flatten delete copy ";
+    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as ";
+    case T_GUIDE: case T_EFFECT: case T_RELATION: return " delete ";
+    case T_GROUP: return " delete ungroup ";
+    default: return "";
+    }
+}
+
+/* ---- what is given ---- */
+
+/* The rest of what is said when something is made are its properties. */
+static bool dress_up(Script *s, Value made, const Value *arg, int n)
+{
+    for (int i = 0; i < n; i++) {
+        if (!arg[i].label) continue;
+        Value v = arg[i];
+        v.label = NULL;
+        if (!script_set(s, made.as.thing, arg[i].label, v)) return false;
+    }
+    return true;
+}
+
+static bool numbers(Script *s, const Value *arg, int n, const char *what, double *v)
+{
+    for (int i = 0; i < n; i++) if (!script_number(s, &arg[i], what, &v[i])) return false;
+    return true;
+}
+
+static bool option(Script *s, const Value *arg, int n, const char *label, double *v)
+{
+    const Value *a = script_labelled(arg, n, label);
+    return !a || script_number(s, a, label, v);
+}
+
+/* No label but these, that are separated by spaces. */
+static bool only(Script *s, const Value *arg, int n, const char *labels)
+{
+    char w[40];
+    for (int i = 0; i < n; i++) {
+        if (!arg[i].label) continue;
+        snprintf(w, sizeof w, " %s ", arg[i].label);
+        if (!strstr(labels, w)) return script_fail(s, "script.property", arg[i].label);
+    }
+    return true;
+}
+
+static const Canvas *here(void) { return run_project()->canvas.v[run_project()->active]; }
+static Value layer_now(void) { return v_thing(T_LAYER, canvas_layer(here())->id, 0); }
+
+/* ---- making ---- */
+
+static bool make_layer(Script *s, const Value *arg, int n, int plain, Value *out)
+{
+    const char *name = NULL;
+    if (plain > 1 || (plain && !script_text(s, arg, "Layer", &name))) return false;
+    if (!host_edit(s, (Edit){ .kind = EDIT_LAYER_ADD, .canvas = here()->id, .text = "Layer" }, true)) return false;
+    *out = layer_now();
+    if (name && *name) {
+        Value v = arg[0];
+        if (!script_set(s, out->as.thing, "name", v)) return false;
+    }
+    return dress_up(s, *out, arg, n);
+}
+
+static bool make_text(Script *s, const Value *arg, int n, int plain, Value *out)
+{
+    const char *text;
+    const Canvas *c = here();
+    double k = run_project()->aspect;
+    if (plain != 1 || !script_text(s, arg, "Text", &text)) return false;
+    if (!*text) text = " ";
+    Origin o = { .kind = ORIGIN_TEXT, .family = "Segoe UI", .style = "Regular", .size = 64, .color = 0xFF000000u, .m = { 1 / k, 0, c->w / 2., 0, 1, c->h / 2. } };
+    u32 id = doc_new_id();
+    if (!host_edit(s, (Edit){ .kind = EDIT_LAYER_ORIGIN, .canvas = c->id, .layer = id, .a = 1, .origin = origin_new(&o, text) }, true)) return false;
+    *out = v_thing(T_LAYER, id, 0);
+    if (arg[0].live && !script_set(s, out->as.thing, "text", arg[0])) return false;
+    /* where it is, once it is as big as it is going to be */
+    for (int pass = 0; pass < 2; pass++)
+        for (int i = 0; i < n; i++) if (arg[i].label) {
+            Value v = arg[i];
+            bool place = !strcmp(v.label, "x") || !strcmp(v.label, "y");
+            v.label = NULL;
+            if (place == (pass == 1) && !script_set(s, out->as.thing, arg[i].label, v)) return false;
+        }
+    return true;
+}
+
+static bool make_image(Script *s, const Value *arg, int n, int plain, Value *out)
+{
+    const char *path, *why;
+    const Canvas *c = here();
+    Origin o = { .kind = ORIGIN_IMAGE };
+    double dpi, aspect = run_project()->aspect;
+    if (plain != 1 || !script_text(s, arg, "Image", &path)) return false;
+    if (!placed_load(path, &o.w, &o.h, &dpi, &why)) return script_fail(s, why, path);
+    double k = fmin(1, fmin(c->w * aspect / o.w, (double)c->h / o.h));
+    o.m[0] = k / aspect;
+    o.m[4] = k;
+    o.m[2] = floor((c->w - o.w * o.m[0]) / 2 + .5);
+    o.m[5] = floor((c->h - o.h * k) / 2 + .5);
+    u32 id = doc_new_id();
+    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = c->id, .layer = id, .a = 1, .origin = origin_new(&o, NULL) };
+    e.store = placed_draw(path, e.origin, c->tw, c->th);
+    str_copy(e.path, sizeof e.path, path);
+    placed_forget();
+    if (!host_edit(s, e, true)) return false;
+    *out = v_thing(T_LAYER, id, 0);
+    return dress_up(s, *out, arg, n);
+}
+
+static bool make_guide(Script *s, const char *what, const Value *arg, int n, int plain, Value *out)
+{
+    const Canvas *c = here();
+    Guide g = guide_line(c->w / 2., c->h / 2., 90);
+    const char *name = NULL;
+    double v[5] = { 0, 0, 0, 0, 360 };
+    if (*what == 'G') { if (plain > 1 || (plain && !script_text(s, arg, what, &name))) return false; }
+    else if (*what == 'A') {
+        if (plain < 3 || plain > 5 || !numbers(s, arg, plain, what, v)) return false;
+        g = (Guide){ .shape = GUIDE_ARC, .x = v[0], .y = v[1], .radius = v[2], .angle = v[3], .sweep = v[4] };
+    } else {
+        double (*pt)[3], (*own)[2];
+        int count;
+        if (plain != 1 || !points_of(s, arg, 2, &pt, &count)) return false;
+        own = arena_alloc(script_arena(s), (size_t)count * sizeof *own);
+        for (int i = 0; i < count; i++) { own[i][0] = pt[i][0]; own[i][1] = pt[i][1]; }
+        g = (Guide){ .shape = GUIDE_CURVE, .x = own[0][0], .y = own[0][1], .curve = curve_new(CURVE_THROUGH, false, own, count) };
+        if (!g.curve) return script_fail(s, "script.need.points", "");
+    }
+    if (!guide_tidy(&g)) { guide_leave(&g); return script_fail(s, "script.arguments", what); }
+    g.id = doc_new_id();
+    if (!host_edit(s, (Edit){ .kind = EDIT_GUIDE_PUT, .canvas = c->id, .a = -1, .guide = g }, false)) return false;
+    *out = v_thing(T_GUIDE, g.id, 0);
+    if (name && *name && !script_set(s, out->as.thing, "name", arg[0])) return false;
+    if (*what == 'A') {                 /* its numbers may follow something */
+        static const char *const props[] = { "x", "y", "radius", "angle", "sweep" };
+        for (int i = 0; i < plain; i++) if (arg[i].live && !script_set(s, out->as.thing, props[i], arg[i])) return false;
+    }
+    if (*what == 'C' && !script_set(s, out->as.thing, "points", arg[0])) return false;
+    return dress_up(s, *out, arg, n);
+}
+
+static bool make_group(Script *s, const Value *arg, int n, int plain, Value *out)
+{
+    const char *name;
+    if (plain < 1 || plain > 2 || !script_text(s, arg, "Group", &name)) return false;
+    int count = 0;
+    u32 *ids = NULL;
+    if (plain == 2) {
+        if (arg[1].kind != V_LIST) return script_fail(s, "script.not.list", "");
+        count = arg[1].as.list->n;
+        for (int i = 0; i < count; i++) if (arg[1].as.list->v[i].kind != V_THING) return script_fail(s, "script.need.thing", "Group");
+        ids = mem_alloc((size_t)(count + 1) * sizeof *ids);
+        for (int i = 0; i < count; i++) ids[i] = arg[1].as.list->v[i].as.thing.id;
+    }
+    Edit e = { .kind = EDIT_GROUP_ADD, .canvas = here()->id, .ids = ids, .nids = count };
+    str_copy(e.text, sizeof e.text, *name ? name : "Group");
+    int before = here()->group.n;
+    if (!host_edit(s, e, false)) return false;
+    if (here()->group.n == before) return script_fail(s, "script.need.thing", "Group");
+    *out = v_thing(T_GROUP, here()->group.v[before].id, 0);
+    return dress_up(s, *out, arg, n);
+}
+
+static bool make_canvas(Script *s, const Value *arg, int n, int plain, Value *out)
+{
+    const char *name;
+    double v[2];
+    if (plain != 3 || !script_text(s, arg, "Canvas", &name) || !numbers(s, arg + 1, 2, "Canvas", v)) return false;
+    if (!(v[0] >= 1 && v[1] >= 1 && v[0] <= CANVAS_MOST && v[1] <= CANVAS_MOST)) return script_fail(s, "script.arguments", "Canvas");
+    Canvas *c = canvas_make(name, (int)v[0], (int)v[1], 0xFFFFFFFFu, "Layer 1");
+    *out = v_thing(T_CANVAS, c->id, 0);
+    return host_edit(s, (Edit){ .kind = EDIT_CANVAS_ADD, .made = c }, false) && dress_up(s, *out, arg, n);
+}
+
+/* ---- on the canvas ---- */
+
+static bool on_select(Script *s, const Canvas *c, const Value *arg, int n, int plain)
+{
+    static const char *const kinds[] = { "all", "none", "invert", "rect", "ellipse", "lasso", "wand", "layer", "grow", "feather", "move" };
+    static const char *const ways[WAYS] = { "new", "add", "take", "cross" };
+    static const int takes[] = { 0, 0, 0, 4, 4, 1, 3, 0, 1, 1, 2 };
+    Selection w = { .touching = true };
+    const Value *way = script_labelled(arg, n, "way"), *all = script_labelled(arg, n, "every_layer"), *touching = script_labelled(arg, n, "touching");
+    double v[4] = { 0 }, (*pt)[3];
+    int k, count;
+    if (!plain || !only(s, arg, n, " way feather every_layer touching ") || (k = which_of(s, arg, kinds, COUNT(kinds), "select")) < 0 || plain != takes[k] + 1) return false;
+    if (way) { int q = which_of(s, way, ways, WAYS, "way"); if (q < 0) return false; w.way = (SelectWay)q; }
+    if (!option(s, arg, n, "feather", &w.feather)) return false;
+    if (all) w.all = v_true(all);
+    if (touching) w.touching = v_true(touching);
+    w.kind = (SelectKind)k;
+    if (w.kind == SELECT_LASSO) {
+        if (!points_of(s, &arg[1], 3, &pt, &count)) return false;
+        for (int i = 0; i < count; i++) vec_push(&w.pt, ((Pt){ (float)pt[i][0], (float)pt[i][1] }));
+    } else if (!numbers(s, arg + 1, plain - 1, "select", v)) return false;
+    memcpy(w.box, v, sizeof w.box);
+    if (k == 3 || k == 4) { w.box[2] += v[0]; w.box[3] += v[1]; }
+    if (w.kind == SELECT_WAND) w.by = v[2];
+    if (w.kind == SELECT_GROW || w.kind == SELECT_FEATHER) w.by = v[0];
+    Selection *own = mem_alloc(sizeof *own);
+    *own = w;
+    return host_edit(s, (Edit){ .kind = EDIT_SELECT, .canvas = c->id, .select = own }, false);
+}
+
+static bool end_of(Script *s, const Value *v, End *e)
+{
+    if (v->kind == V_TEXT && !strcmp(v->as.s, "origin")) { e->kind = END_ORIGIN; return true; }
+    if (v->kind != V_THING || (v->as.thing.kind != T_GUIDE && v->as.thing.kind != T_LAYER)) return script_fail(s, "script.need.thing", "relate");
+    e->kind = v->as.thing.kind == T_GUIDE ? END_GUIDE : END_LAYER;
+    e->id = v->as.thing.id;
+    return true;
+}
+
+static bool on_relate(Script *s, const Canvas *c, const Value *arg, int n, int plain, Value *out)
+{
+    static const char *const alongs[ALONG_KINDS] = { "line", "x", "y" };
+    const Value *along = script_labelled(arg, n, "along"), *in_ = script_labelled(arg, n, "inside");
+    Relation r = { .value = NAN };
+    double from = 4, to = 4;
+    int k;
+    if (plain < 3 || plain > 4 || !only(s, arg, n, " along inside from to ") || (k = which_of(s, arg, relation_ids, REL_KINDS, "relate")) < 0) return false;
+    r.kind = (RelationKind)k;
+    if (!end_of(s, &arg[1], &r.a) || !end_of(s, &arg[2], &r.b) || (plain == 4 && !script_number(s, &arg[3], "relate", &r.value))) return false;
+    if (along) { if ((k = which_of(s, along, alongs, ALONG_KINDS, "along")) < 0) return false; r.along = (Along)k; }
+    if (in_) r.inside = v_true(in_);
+    if (!option(s, arg, n, "from", &from) || !option(s, arg, n, "to", &to)) return false;
+    const u32 id = c->id;
+    if (!host_edit(s, (Edit){ .kind = EDIT_RELATION_ADD, .canvas = id, .relation = r, .b = (int)from, .c = (int)to }, false)) return false;
+    Spot o;
+    if (!host_find(run_project(), id, &o)) return false;
+    *out = v_thing(T_RELATION, o.c->relation.v[o.c->relation.n - 1].id, 0);
+    return plain < 4 || !arg[3].live || script_set(s, out->as.thing, "value", arg[3]);
+}
+
+static bool on_export(Script *s, const Spot *o, const Value *arg, int n, int plain)
+{
+    const Project *p = o->p;
+    const char *path, *dot;
+    double quality = 92;
+    const Value *alpha = script_labelled(arg, n, "alpha");
+    int f = 0;
+    if (plain != 1 || !only(s, arg, n, " quality alpha ") || !script_text(s, arg, "export", &path) || !option(s, arg, n, "quality", &quality)) return false;
+    dot = strrchr(path, '.');
+    while (f < FORMAT_COUNT && (!dot || _stricmp(dot + 1, format_ids[f]))) f++;
+    if (f == FORMAT_COUNT && dot && !_stricmp(dot + 1, "jpeg")) f = FORMAT_JPEG;
+    if (f == FORMAT_COUNT) return script_fail(s, "script.format", path);
+    if (!host_settle(s)) return false;
+    run_dress();
+    p = run_project();
+    ExportOptions w = { .format = (Format)f, .color = export_best((Format)f, p->mode, p->print), .quality = iclamp((int)quality, 1, 100), .alpha = !alpha || v_true(alpha), .profile = true };
+    Project *frozen = project_freeze(p);
+    const char *why = frozen ? export_canvas(frozen, o->canvas, &w, path) : "script.format";
+    project_free(frozen);
+    return !why || script_fail(s, why, path);
+}
+
+static bool on_canvas(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
+{
+    const Canvas *c = o->c;
+    int plain = script_plain(arg, n);
+    const char *t;
+    double v[4] = { 0 };
+    static const char *const turns[] = { "flip_x", "flip_y", "right", "left", "half" };
+    if (!strcmp(f, "select")) return on_select(s, c, arg, n, plain);
+    if (!strcmp(f, "relate")) return on_relate(s, c, arg, n, plain, out);
+    if (!strcmp(f, "export")) return on_export(s, o, arg, n, plain);
+    if (!only(s, arg, n, "")) return false;
+    if (!strcmp(f, "param")) return n == 2 && script_text(s, arg, f, &t) && script_keep(s, t, arg[1]);
+    if (!strcmp(f, "forget")) return n == 1 && script_text(s, arg, f, &t) && script_forget(s, t);
+    if (!strcmp(f, "pixel")) {
+        u32 px, id = c->id;
+        if (n != 2 || !numbers(s, arg, 2, f, v)) return false;
+        run_dress();
+        Spot now;
+        if (host_find(run_project(), id, &now) && compose_pick(now.c, (int)floor(v[0]), (int)floor(v[1]), &px) && px >> 24) *out = v_color(px & 0xFFFFFF);
+        return true;
+    }
+    if (!strcmp(f, "turn")) {
+        int k = n == 1 ? which_of(s, arg, turns, COUNT(turns), f) : -1;
+        return k >= 0 && host_edit(s, (Edit){ .kind = EDIT_CANVAS_TURN, .canvas = c->id, .a = k }, false);
+    }
+    if (!strcmp(f, "resize")) {         /* and where the old corner goes */
+        if ((n != 2 && n != 4) || !numbers(s, arg, n, f, v)) return false;
+        for (int i = 0; i < 4; i++) v[i] = floor(fmin(1e6, fmax(-1e6, v[i])) + .5);
+        return host_edit(s, (Edit){ .kind = EDIT_CANVAS_SIZE, .canvas = c->id, .a = (int)v[0], .b = (int)v[1], .c = (int)v[2], .d = (int)v[3] }, false);
+    }
+    if (!strcmp(f, "flatten")) return !n && host_edit(s, (Edit){ .kind = EDIT_LAYER_FLATTEN, .canvas = c->id }, true);
+    if (!strcmp(f, "delete")) return !n && host_edit(s, (Edit){ .kind = EDIT_CANVAS_DELETE, .canvas = c->id }, false);
+    if (n || !host_edit(s, (Edit){ .kind = EDIT_CANVAS_COPY, .canvas = c->id, .text = " copy" }, false)) return false;
+    *out = v_thing(T_CANVAS, here()->id, 0);
+    return true;
+}
+
+/* ---- on a layer ---- */
+
+typedef struct { u32 color; int opacity; bool keep; } Pour;
+
+static void pour(u32 *px, int stride, int x, int y, int w, int h, void *user)
+{
+    const Pour *p = user;
+    (void)x; (void)y;
+    for (int j = 0; j < h; j++) for (int i = 0; i < w; i++) {
+        u32 b = px[j * stride + i], a = p->keep ? b >> 24 : 255, o = 0, k = (u32)p->opacity;
+        for (int sh = 0; sh < 32; sh += 8) {
+            u32 c = sh == 24 ? a : ((p->color >> sh & 255) * a + 127) / 255;
+            o |= ((b >> sh & 255) * (255 - k) + c * k + 127) / 255 << sh;
+        }
+        px[j * stride + i] = o;
+    }
+}
+
+static bool on_paint(Script *s, const Layer *l, bool erase, const Value *arg, int n, int plain)
+{
+    static const char *const shapes[] = { "size", "hardness", "opacity", "flow", "spacing" };
+    double v[] = { 20, 80, 100, 100, 10 }, (*pt)[3];
+    const Value *tip = script_labelled(arg, n, "tip"), *color = script_labelled(arg, n, "color"), *closed = script_labelled(arg, n, "closed");
+    Brush b = { .erase = erase, .by_size = true };
+    int count, k;
+    const char *why;
+    b.color = 0xFF000000u;
+    if (plain != 1 || !only(s, arg, n, " size hardness opacity flow spacing tip color closed ") || !points_of(s, arg, 1, &pt, &count)) return false;
+    for (int i = 0; i < COUNT(shapes); i++) if (!option(s, arg, n, shapes[i], &v[i])) return false;
+    if (color && !is_color(s, color, "color", &b.color)) return false;
+    b.size = (float)fmin(5000, fmax(.5, v[0]));
+    b.hardness = (float)fmin(1, fmax(0, v[1] / 100));
+    b.opacity = (float)fmin(1, fmax(0, v[2] / 100));
+    b.flow = (float)fmin(1, fmax(0, v[3] / 100));
+    b.spacing = (float)fmin(10, fmax(.01, v[4] / 100));
+    if (tip) { if ((k = which_of(s, tip, tip_ids, TIP_SHAPES, "tip")) < 0) return false; b.tip = tip_like((TipShape)k); }
+    bool around = closed && v_true(closed);
+    float (*own)[3] = arena_alloc(script_arena(s), (size_t)(count + 1) * sizeof *own);
+    for (int i = 0; i < count + around; i++) for (int q = 0; q < 3; q++) own[i][q] = (float)pt[i % count][q];
+    bool ok = run_stroke(l->id, &b, (const float (*)[3])own, count + around, &why);
+    script_touch(s);
+    host_of(s)->dirty = true;
+    return ok || script_fail(s, why, "");
+}
+
+static bool on_fill(Script *s, const Layer *l, const Value *arg, int n, int plain)
+{
+    double opacity = 100;
+    Pour p = { .keep = l->keep_alpha };
+    const char *why;
+    if (plain != 1 || !only(s, arg, n, " opacity ") || !is_color(s, arg, "fill", &p.color) || !option(s, arg, n, "opacity", &opacity)) return false;
+    p.opacity = (int)(fmin(100, fmax(0, opacity)) * 2.55 + .5);
+    bool ok = run_filter(l->id, pour, &p, &why);
+    script_touch(s);
+    host_of(s)->dirty = true;
+    return ok || script_fail(s, why, "");
+}
+
+static bool on_effect(Script *s, const Spot *o, const Value *arg, int n, int plain, Value *out)
+{
+    const char *ids[FX_KINDS];
+    for (int i = 0; i < FX_KINDS; i++) ids[i] = fx_info[i].id;
+    int k = plain == 1 ? which_of(s, arg, ids, FX_KINDS, "effect") : -1;
+    if (k < 0) return false;
+    if (o->l->fx && o->l->fx->n == FX_MOST) return script_fail(s, "script.effects.full", "");
+    Effects *e = effects_new(o->l->fx);
+    u32 id = doc_new_id();
+    e->v[e->n] = fx_usual((FxKind)k);
+    e->v[e->n++].id = id;
+    if (!host_edit(s, (Edit){ .kind = EDIT_LAYER_EFFECTS, .canvas = o->c->id, .layer = o->l->id, .fx = e }, false)) return false;
+    *out = v_thing(T_EFFECT, id, 0);
+    return dress_up(s, *out, arg, n);
+}
+
+static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
+{
+    const Layer *l = o->l;
+    int plain = script_plain(arg, n), k;
+    double v[4] = { 0 };
+    Edit e = { .canvas = o->c->id, .layer = l->id };
+    if (!strcmp(f, "paint") || !strcmp(f, "erase")) return on_paint(s, l, *f == 'e', arg, n, plain);
+    if (!strcmp(f, "fill")) return on_fill(s, l, arg, n, plain);
+    if (!strcmp(f, "effect")) return on_effect(s, o, arg, n, plain, out);
+    if (!strcmp(f, "copy") || !strcmp(f, "mirror")) {
+        const char *name = NULL;
+        bool live = *f == 'm';
+        if (plain > 1 || (plain && !live && !script_text(s, arg, f, &name))) return false;
+        e.kind = live ? EDIT_LAYER_LIVE : EDIT_LAYER_COPY;
+        str_copy(e.text, sizeof e.text, live ? " mirror" : " copy");
+        if (live) {
+            if (plain && (arg->kind != V_THING || arg->as.thing.kind != T_GUIDE)) return script_fail(s, "script.need.thing", f);
+            e.live = (Live){ .axis = plain ? arg->as.thing.id : 0, .flip = true, .size = 1 };
+            e.b = !plain;
+        }
+        u32 canvas = o->c->id;
+        Spot now;
+        if (!host_edit(s, e, true) || !host_find(run_project(), canvas, &now)) return false;
+        *out = v_thing(T_LAYER, canvas_layer(now.c)->id, 0);
+        return (!name || script_set(s, out->as.thing, "name", arg[0])) && dress_up(s, *out, arg, n);
+    }
+    if (!only(s, arg, n, "")) return false;
+    if (!strcmp(f, "mask")) {
+        static const char *const ways[] = { "remove", "show", "hide", "invert", "apply" };
+        if ((k = n == 1 ? which_of(s, arg, ways, COUNT(ways), f) : -1) < 0) return false;
+        e.kind = k == 4 ? EDIT_LAYER_MASK_BAKE : EDIT_LAYER_MASK;
+        e.a = k;
+        return host_edit(s, e, false);
+    }
+    if (!strcmp(f, "say_as")) {
+        if (n != 1 || (arg->kind != V_NONE && (arg->kind != V_THING || arg->as.thing.kind != T_LAYER))) return script_fail(s, "script.need.thing", f);
+        e.kind = EDIT_LAYER_TWIN;
+        e.a = arg->kind == V_THING ? (int)arg->as.thing.id : 0;
+        return host_edit(s, e, true);
+    }
+    if (!strcmp(f, "flip")) {
+        static const char *const ways[] = { "x", "y", "right", "left", "half" };
+        if ((k = n == 1 ? which_of(s, arg, ways, COUNT(ways), f) : -1) < 0) return false;
+        e.kind = EDIT_LAYER_TURN;
+        e.a = k;
+        return host_edit(s, e, false);
+    }
+    bool takes = !strcmp(f, "move") || !strcmp(f, "rotate") || !strcmp(f, "scale") || !strcmp(f, "white");
+    if (takes && (n > 3 || !numbers(s, arg, n, f, v))) return false;
+    if (!strcmp(f, "move")) { e.kind = EDIT_LAYER_SHIFT; e.a = (int)floor(fmin(1e7, fmax(-1e7, v[0])) + .5); e.b = (int)floor(fmin(1e7, fmax(-1e7, v[1])) + .5); return n == 2 && host_edit(s, e, false); }
+    if (!strcmp(f, "rotate") || !strcmp(f, "scale")) {
+        bool turn = *f == 'r';
+        e.kind = EDIT_LAYER_SCALE;
+        e.b = 1;
+        e.m[0] = turn ? v[0] : 0;
+        e.m[1] = turn ? 1 : v[0];
+        e.m[2] = turn ? 1 : n > 1 ? v[1] : v[0];
+        if (n < 1 || n > (turn ? 1 : 2) || !e.m[1] || !e.m[2]) return false;
+        return host_edit(s, e, false);
+    }
+    if (!strcmp(f, "white")) { e.kind = EDIT_LAYER_WHITE; e.a = (int)v[0]; e.b = (int)v[1]; e.c = n == 0 ? 0 : n == 3 ? imax(1, (int)v[2]) : 2; return (n == 0 || n >= 2) && host_edit(s, e, false); }
+    if (n) return false;
+    static const struct { const char *f; EditKind kind; } plainly[] = { { "delete", EDIT_LAYER_DELETE }, { "merge", EDIT_LAYER_MERGE }, { "clear", EDIT_LAYER_CLEAR }, { "rasterize", EDIT_LAYER_RASTER }, { "bake", EDIT_LAYER_BAKE }, { "untouch", EDIT_LAYER_UNTOUCH } };
+    for (int i = 0; i < COUNT(plainly); i++) if (!strcmp(f, plainly[i].f)) {
+        e.kind = plainly[i].kind;
+        if (e.kind == EDIT_LAYER_DELETE && o->c->layer.n < 2) return script_fail(s, "layer.last", "");
+        return host_edit(s, e, false);
+    }
+    return false;
+}
+
+/* ---- all of them ---- */
+
+static bool on_thing(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
+{
+    if (o->kind == T_CANVAS) return on_canvas(s, o, f, arg, n, out);
+    if (o->kind == T_LAYER) return on_layer(s, o, f, arg, n, out);
+    if (n) return false;
+    if (o->kind == T_EFFECT) {
+        Effects *e = effects_new(o->l->fx);
+        memmove(e->v + o->at, e->v + o->at + 1, (size_t)(e->n - 1 - o->at) * sizeof *e->v);
+        if (!--e->n) { effects_free(e); e = NULL; }
+        return host_edit(s, (Edit){ .kind = EDIT_LAYER_EFFECTS, .canvas = o->c->id, .layer = o->l->id, .fx = e }, false);
+    }
+    if (o->kind == T_RELATION) return host_edit(s, (Edit){ .kind = EDIT_RELATION_DELETE, .canvas = o->c->id, .a = (int)o->r->id }, false);
+    u32 id = o->kind == T_GUIDE ? o->g->id : o->group->id;
+    return host_edit(s, (Edit){ .kind = !strcmp(f, "ungroup") ? EDIT_GROUP_BREAK : EDIT_NODE_DELETE, .canvas = o->c->id, .node = id }, false);
+}
+
+bool make_call(Script *s, const Thing *on, const char *f, const Value *arg, int n, Value *out)
+{
+    int plain = script_plain(arg, n);
+    Spot o;
+    if (on) return host_first(s, 0, "") && host_spot(s, *on, &o) && on_thing(s, &o, f, arg, n, out);
+    if (!strcmp(f, "command")) {
+        const char *id;
+        if (n != 1 || !script_text(s, arg, f, &id)) return false;
+        vec_push(&host_of(s)->after, mem_strdup(id));
+        return true;
+    }
+    if (!run_project()) return script_fail(s, "script.no.project", "");
+    if (!strcmp(f, "Layer")) return make_layer(s, arg, n, plain, out);
+    if (!strcmp(f, "Text")) return make_text(s, arg, n, plain, out);
+    if (!strcmp(f, "Image")) return make_image(s, arg, n, plain, out);
+    if (!strcmp(f, "Group")) return make_group(s, arg, n, plain, out);
+    if (!strcmp(f, "Canvas")) return make_canvas(s, arg, n, plain, out);
+    return make_guide(s, f, arg, n, plain, out);
+}

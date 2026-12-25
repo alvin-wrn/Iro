@@ -6,7 +6,7 @@
 #include "doc/part.h"
 #include "jobs/jobs.h"
 
-typedef enum { OP_OPEN, OP_BEGIN, OP_TO, OP_DAB, OP_END, OP_UNDO, OP_REDO, OP_FILTER, OP_EDIT, OP_SHOW, OP_BOUNDS, OP_FREEZE } Kind;
+typedef enum { OP_OPEN, OP_BEGIN, OP_TO, OP_DAB, OP_END, OP_UNDO, OP_REDO, OP_FILTER, OP_EDIT, OP_SHOW, OP_BOUNDS, OP_FREEZE, OP_RUN } Kind;
 typedef struct {
     Kind kind;
     float x, y, size, alpha;
@@ -15,6 +15,8 @@ typedef struct {
     PaintFilter filter;
     void (*bounds)(u32, const int *);
     void (*freeze)(Project *, void *);
+    PaintJob job;
+    void (*then)(void *);
     void *user;
     Edit *edit;
     u32 ticket;
@@ -31,6 +33,11 @@ static PaintEvents events;
 static volatile LONG told, undo_n, redo_n, changes, showing;
 
 Project *work;
+static bool quiet;              /* only of the paint thread, as the next one */
+static const char *why_not;
+bool (*paint_after)(void);
+
+bool work_quiet(void) { return quiet; }
 
 static void push(Op op)
 {
@@ -64,6 +71,7 @@ static void took(void *p)
 
 void work_notify(bool structure)
 {
+    if (quiet) return;
     if (structure) jobs_to_ui(took, work ? project_ref(work) : NULL);
     else if (!InterlockedExchange(&told, 1)) jobs_to_ui(tell, NULL);
 }
@@ -75,8 +83,16 @@ static void land(void *ticket)
 }
 
 static void say_refused(void *why) { events.refused(why); }
-void work_refuse(const char *why) { jobs_to_ui(say_refused, (void *)why); }
-void work_changed(void) { InterlockedIncrement(&changes); counts(); }
+void work_refuse(const char *why) { if (quiet) why_not = why; else jobs_to_ui(say_refused, (void *)why); }
+void work_changed(void) { if (quiet) return; InterlockedIncrement(&changes); counts(); }
+
+void work_step(Project *before) { if (quiet) project_free(before); else history_push_project(before, work, 0); }
+void work_step_blocks(u32 canvas, Store *s, SavedVec *v)
+{
+    if (!quiet) { history_push_blocks(canvas, s, v); return; }
+    for (int i = 0; i < v->n; i++) block_free(v->v[i].block);
+    vec_free(v);
+}
 
 /* ---- the work ---- */
 
@@ -91,25 +107,148 @@ static void open_project(Project *p)
     work_notify(true);
 }
 
-static void run_edit(const Edit *e)
+static void begin_quiet(void) { quiet = true; why_not = NULL; edit_undressed(true); }
+static void end_quiet(void) { run_dress(); edit_undressed(false); quiet = false; }
+
+static void do_edit(const Edit *e)
 {
     stroke_end();
-    if (work) {
-        bool undoable;
-        const char *refused = NULL;
-        const Project *base = history_base(e->gesture);
-        Project *n = edit_apply(work, e, base, &undoable, &refused);
-        if (refused) work_refuse(refused);
-        if (n) {
-            view_mark_changes(work, n);
-            if (undoable && !base) history_push_project(work, n, e->gesture);
-            else project_free(work);
-            work = n;
-            if (e->kind == EDIT_SELECT) counts();       /* it is not saved */
-            else if (undoable) work_changed();
-            work_notify(true);
-        }
+    if (!work) return;
+    bool undoable;
+    const char *refused = NULL;
+    const Project *base = history_base(e->gesture);
+    Project *n = edit_apply(work, e, base, &undoable, &refused), *before = work;
+    if (refused) work_refuse(refused);
+    if (!n) return;
+    work = n;
+    if (n->rules && undoable && paint_after) { begin_quiet(); paint_after(); end_quiet(); }
+    view_mark_changes(before, work);
+    if (undoable && !base) history_push_project(before, work, e->gesture);
+    else project_free(before);
+    if (e->kind == EDIT_SELECT) counts();       /* it is not saved */
+    else if (undoable) work_changed();
+    work_notify(true);
+}
+
+/* ---- many as one ---- */
+
+const Project *run_project(void) { return work; }
+
+static void take(Project *n) { project_free(work); work = n; }
+
+void run_dress(void)
+{
+    for (int i = 0; work && i < work->canvas.n; i++) canvas_dress(work->canvas.v[i]);
+}
+
+/* What is selected of the canvas is put away, or put back. */
+static Cover *swap_selected(int i, Cover *with)
+{
+    Project *n = project_copy(work);
+    Canvas *c = project_edit(n, i);
+    Cover *was = c->selected;
+    c->selected = with;
+    take(n);
+    return was;
+}
+
+bool run_edit(const Edit *e, bool whole, const char **refused)
+{
+    bool undoable;
+    *refused = NULL;
+    int i = e->canvas ? project_find(work, e->canvas) : work->active;
+    u32 canvas = i < 0 ? 0 : work->canvas.v[i]->id;
+    whole = whole && i >= 0 && work->canvas.v[i]->selected;
+    Cover *selected = whole ? swap_selected(i, NULL) : NULL;
+    Project *n = edit_apply(work, e, NULL, &undoable, refused);
+    if (n) take(n);
+    if (whole && (i = project_find(work, canvas)) >= 0) selected = swap_selected(i, selected);
+    cover_free(selected);
+    return !*refused;
+}
+
+/* That layer is the one that is painted on; and then the one it was. */
+static bool choose(u32 canvas, u32 layer)
+{
+    const char *no;
+    return run_edit(&(Edit){ .kind = EDIT_CANVAS_CHOOSE, .canvas = canvas }, false, &no) && run_edit(&(Edit){ .kind = EDIT_LAYER_CHOOSE, .canvas = canvas, .layer = layer }, false, &no);
+}
+
+typedef struct { u32 canvas, layer, on; } Chosen;
+
+static bool choose_painted(u32 layer, Chosen *was)
+{
+    const Canvas *c = work->canvas.v[work->active];
+    was->canvas = c->id;
+    for (int i = 0; i < work->canvas.n; i++) {
+        c = work->canvas.v[i];
+        if (canvas_find_layer(c, layer) < 0) continue;
+        was->on = c->id;
+        was->layer = canvas_layer(c)->id;
+        return choose(c->id, layer);
     }
+    return false;
+}
+
+static void choose_back(const Chosen *was) { choose(was->on, was->layer); choose(was->canvas, 0); }
+
+bool run_stroke(u32 layer, const Brush *b, const float (*pt)[3], int n, const char **refused)
+{
+    Chosen was;
+    why_not = NULL;
+    if (choose_painted(layer, &was)) {
+        stroke_begin(b);
+        for (int i = 0; i < n; i++) stroke_to(pt[i][0], pt[i][1], pt[i][2]);
+        stroke_end();
+        choose_back(&was);
+    }
+    *refused = why_not;
+    return !why_not;
+}
+
+bool run_filter(u32 layer, PaintFilter fn, void *user, const char **refused)
+{
+    Chosen was;
+    why_not = NULL;
+    if (choose_painted(layer, &was)) { filter_run(fn, user); choose_back(&was); }
+    *refused = why_not;
+    return !why_not;
+}
+
+void run_rules(Rules *r)
+{
+    Project *n = project_copy(work);
+    rules_free(n->rules);
+    n->rules = r;
+    take(n);
+}
+
+static void run_job(PaintJob fn, void *user)
+{
+    stroke_end();
+    Project *before = work ? project_ref(work) : NULL;
+    begin_quiet();
+    bool good = fn(user) && work;
+    if (good) end_quiet();
+    else { edit_undressed(false); quiet = false; if (before) take(project_ref(before)); }
+    if (good && work != before) {
+        view_mark_changes(before, work);
+        history_push_project(before, work, 0);
+        work_changed();
+        work_notify(true);
+    } else project_free(before);
+}
+
+Project *paint_run_alone(Project *p, PaintJob fn, void *user)
+{
+    work = p;
+    begin_quiet();
+    bool good = fn(user);
+    end_quiet();
+    p = work;
+    work = NULL;
+    if (!good) project_free(p);
+    return good ? p : NULL;
 }
 
 static struct { Store *store; u32 canvas; int box[4]; } back;      /* what a step of pixels put back */
@@ -210,7 +349,8 @@ static void run(const Op *op)
     case OP_END: stroke_end(); break;
     case OP_UNDO: case OP_REDO: step(op->kind == OP_REDO); break;
     case OP_FILTER: filter_run(op->filter, op->user); break;
-    case OP_EDIT: run_edit(op->edit); edit_free(op->edit); break;
+    case OP_RUN: run_job(op->job, op->user); if (op->then) jobs_to_ui(op->then, op->user); break;
+    case OP_EDIT: do_edit(op->edit); edit_free(op->edit); break;
     case OP_SHOW: InterlockedExchange(&showing, 0); break;      /* done below, once for all */
     case OP_BOUNDS: find_bounds(op->bounds); break;
     case OP_FREEZE: freeze(op); break;
@@ -326,6 +466,8 @@ void paint_filter(PaintFilter fn, void *user) { push((Op){ .kind = OP_FILTER, .f
 void paint_show(void) { if (!InterlockedExchange(&showing, 1)) push((Op){ .kind = OP_SHOW }); }
 void paint_bounds(void (*fn)(u32, const int *)) { push((Op){ .kind = OP_BOUNDS, .bounds = fn }); }
 void paint_freeze(void (*job)(Project *, void *), void *user) { push((Op){ .kind = OP_FREEZE, .freeze = job, .user = user }); }
+
+void paint_run(PaintJob fn, void (*then)(void *), void *user) { push((Op){ .kind = OP_RUN, .job = fn, .then = then, .user = user }); }
 
 void edit_do(Edit e)
 {

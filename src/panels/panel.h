@@ -38,6 +38,9 @@ void panel_color_register(void);
 void panel_tool_options_register(void);
 void panel_tools_register(void);
 void panel_monitor_register(void);
+void panel_console_register(void);
+void panel_console_opened(void);        /* by somebody, and not with the rest of the window */
+void panel_formulas_register(void);
 void panel_settings_register(void);
 void panel_addons_register(void);
 

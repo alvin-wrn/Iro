@@ -16,11 +16,16 @@ static Face strong[] = {
     { "seguisb.ttf", 0 }, { "arialbd.ttf", 0 }, { "YuGothB.ttc", 0 }, { "msyhbd.ttc", 0 }, { "malgunbd.ttf", 0 },
     { "msgothic.ttc", 0 }, { "LeelaUIb.ttf", 0 }, { "Nirmala.ttc", 1 }, { "NirmalaB.ttf", 0 }, { "seguisym.ttf", 0 },
 };
+/* for programs: every letter is as wide as the others */
+static Face mono[] = {
+    { "consola.ttf", 0 }, { "cour.ttf", 0 }, { "segoeui.ttf", 0 }, { "YuGothM.ttc", 0 }, { "msyh.ttc", 0 }, { "malgun.ttf", 0 },
+    { "msgothic.ttc", 0 }, { "LeelawUI.ttf", 0 }, { "Nirmala.ttc", 0 }, { "seguisym.ttf", 0 },
+};
 #define FACES COUNT(regular)
 
 static Font *face(FontKind kind, int i)
 {
-    Face *f = &(kind == FONT_STRONG ? strong : regular)[i];
+    Face *f = &(kind == FONT_MONO ? mono : kind == FONT_STRONG ? strong : regular)[i];
     if (!f->tried) {
         wchar_t dir[MAX_PATH];
         StrBuf b = { 0 };

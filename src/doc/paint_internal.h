@@ -9,6 +9,10 @@ extern Project *work;                       /* the project of the paint thread, 
 void work_notify(bool structure);           /* from any thread: there is something new */
 void work_refuse(const char *why);
 void work_changed(void);                    /* one more thing to save */
+bool work_quiet(void);                      /* many changes are being made as one: nothing is shown nor remembered yet */
+/* A step to go back to: takes them. */
+void work_step(Project *before);
+void work_step_blocks(u32 canvas, Store *s, SavedVec *v);
 
 /* The pixels of that layer changed in that box: so do those that show it. */
 void work_lives(const Canvas *c, const Layer *l, const int box[4]);

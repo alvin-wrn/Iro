@@ -321,6 +321,7 @@ void project_free(Project *p)
     for (int i = 0; i < p->canvas.n; i++) canvas_free(p->canvas.v[i]);
     vec_free(&p->canvas);
     vec_free(&p->res);
+    rules_free(p->rules);
     mem_free(p);
 }
 
@@ -331,6 +332,7 @@ Project *project_copy(const Project *p)
     n->refs = 1;
     memset(&n->canvas, 0, sizeof n->canvas);
     memset(&n->res, 0, sizeof n->res);
+    rules_ref(n->rules);
     if (p->res.n) { vec_reserve(&n->res, p->res.n); memcpy(n->res.v, p->res.v, (size_t)p->res.n * sizeof *p->res.v); n->res.n = p->res.n; }
     for (int i = 0; i < p->canvas.n; i++) vec_push(&n->canvas, canvas_ref(p->canvas.v[i]));
     return n;

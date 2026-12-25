@@ -19,6 +19,7 @@
 #include "doc/origin.h"
 #include "doc/relation.h"
 #include "doc/nest.h"
+#include "doc/rules.h"
 #include "doc/units.h"
 #include "platform/win.h"
 
@@ -169,6 +170,7 @@ typedef struct {
     VEC(Resource) res;
     VEC(Canvas *) canvas;               /* never empty */
     int active;
+    Rules *rules;                       /* formulas; NULL: none */
     u32 changes;                        /* of a frozen one: paint_changes() when it was taken */
 } Project;
 
