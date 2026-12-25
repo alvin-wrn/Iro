@@ -595,6 +595,8 @@ static float options(Rect r, void *user)
     return r.y0 - y;
 }
 
+bool text_is_open(void) { return ed.on; }
+
 void tool_text_register(void)
 {
     tool_add(&(Tool){ .id = "text", .name = "tool.text", .icon = "text", .key = 'T', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options });

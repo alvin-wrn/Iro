@@ -41,6 +41,7 @@ void tool_choose(const char *id);
 void tool_rest(void);           /* there is no canvas in sight */
 bool tool_key(int vk);          /* a tool was chosen, or its size changed with [ ] */
 
+bool text_is_open(void);        /* a text is being written on the canvas */
 void tools_register(void);      /* those of Iro */
 void tool_move_register(void);
 void tool_select_register(void);

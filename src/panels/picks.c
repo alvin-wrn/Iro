@@ -4,6 +4,7 @@
 #include "core/str.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
+#include "panels/folds.h"
 
 static VEC(u32) picks;
 static bool grouping;                   /* the new group is to be chosen when it is there */
@@ -65,6 +66,7 @@ void picks_choose(const Canvas *c, u32 id, PickHow how)
             int g = t->kind == NEST_GROUP ? canvas_find_group(c, t->id) : -1;
             vec_push(&picks, t->id);
             if (g >= 0 && c->group.v[g].folded) i = nest_end(c, i) - 1;        /* what is in it is not seen, and goes with it */
+            if (t->kind == NEST_LAYER && !(fold_is_open(t->id, FOLD_LAYER) && fold_is_open(t->id, FOLD_GUIDES))) i = nest_end(c, i) - 1;
         }
     } else if (how == PICK_MORE) {
         int i = find(id);

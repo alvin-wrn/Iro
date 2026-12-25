@@ -30,7 +30,7 @@ static void set_cursor(LPCWSTR s)
 
 static void use_ui_cursor(void)
 {
-    static const LPCWSTR map[] = { IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEWE, IDC_SIZENS, IDC_CROSS, IDC_SIZEALL, NULL };
+    static const LPCWSTR map[] = { IDC_ARROW, IDC_HAND, IDC_IBEAM, IDC_SIZEWE, IDC_SIZENS, IDC_CROSS, IDC_SIZEALL, NULL, IDC_SIZENWSE, IDC_SIZENESW };
     if (!frame_busy()) set_cursor(map[ui_cursor()]);
 }
 

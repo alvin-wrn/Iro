@@ -258,7 +258,7 @@
   "color.ink": "Tinta total",
 
   "tool.move": "Mover",
-  "tool.move.hint": "Arrastra para mover la capa; también las guías. Mayús la mantiene recta y Alt suelta el imán.",
+  "tool.move.hint": "Arrastra para mover la capa; también las guías. Mayús la mantiene recta y Alt suelta el imán. Con cualquier herramienta, mantén Alt sobre el lienzo para escalar y girar la capa con sus tiradores: Mayús deja libre la proporción y Ctrl escala desde el centro.",
 
   "export": "Exportar",
   "export.format": "Formato",
@@ -692,5 +692,6 @@
   "script.target": "A eso no se le puede dar un valor",
   "script.unexpected": "Aquí no se esperaba",
   "script.unknown": "No existe",
-  "script.zero": "Se divide entre cero"
+  "script.zero": "Se divide entre cero",
+  "layer.effects": "Efectos"
 }

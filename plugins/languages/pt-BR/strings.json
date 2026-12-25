@@ -258,7 +258,7 @@
   "color.ink": "Tinta total",
 
   "tool.move": "Mover",
-  "tool.move.hint": "Arraste para mover a camada; também as guias. Shift mantém reto e Alt desliga o ímã.",
+  "tool.move.hint": "Arraste para mover a camada; também as guias. Shift mantém reto e Alt desliga o ímã. Com qualquer ferramenta, segure Alt sobre a tela para redimensionar e girar a camada pelas alças: Shift libera a proporção e Ctrl redimensiona a partir do centro.",
 
   "export": "Exportar",
   "export.format": "Formato",
@@ -692,5 +692,6 @@
   "script.target": "A isso não se pode dar um valor",
   "script.unexpected": "Não era esperado aqui",
   "script.unknown": "Não existe",
-  "script.zero": "Divide-se por zero"
+  "script.zero": "Divide-se por zero",
+  "layer.effects": "Efeitos"
 }

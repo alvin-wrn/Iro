@@ -828,7 +828,11 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         }
         if (e->kind == EDIT_LAYER_SHIFT) { a.m[2] = e->a; a.m[5] = e->b; }
         if (e->kind == EDIT_LAYER_TURN) a = affine_turn((Turn)e->a, box);
-        if (e->kind == EDIT_LAYER_SCALE) a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
+        if (e->kind == EDIT_LAYER_SCALE) {
+            a = affine_about((box[0] + box[2]) / 2.0, (box[1] + box[3]) / 2.0, e->m[0], e->m[1], e->m[2]);
+            a.m[2] += e->m[3];
+            a.m[5] += e->m[4];
+        }
         if (part) { transform_part(c, l, from, whole, e, &a); break; }
         if (bk >= 0) rewind_to(c, from);
         return move_layer(p, c, old, k, (Way){ a, e->kind == EDIT_LAYER_SHIFT ? GO_MOVE : e->kind == EDIT_LAYER_TURN ? GO_TURN : GO_FREE, e->b != 0 }, refused);

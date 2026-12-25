@@ -15,6 +15,7 @@ void fx_pick(const Canvas *c, u32 layer, int i);        /* its layer becomes the
 
 void fx_add(Fx f);                                      /* over the others of the active layer, and it is chosen */
 void fx_turn(const Canvas *c, u32 layer, int i);        /* shown, or not */
+void fx_turn_all(const Canvas *c, u32 layer, bool on);
 void fx_remove(const Canvas *c, u32 layer, int i);
 /* To another place, from the one that is done first, of the same layer or of another one. */
 void fx_move(const Canvas *c, u32 from, int i, u32 to, int at, bool copy);

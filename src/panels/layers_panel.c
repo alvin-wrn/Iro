@@ -5,6 +5,7 @@
 #include "core/str.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
+#include "panels/folds.h"
 #include "panels/fx_props.h"
 #include "panels/panel.h"
 #include "panels/picks.h"
@@ -20,14 +21,6 @@
 
 static Scroll scroll;
 static List list;
-static VEC(u32) closed;         /* the layers whose effects are not in the list */
-
-static int is_closed(u32 layer)
-{
-    for (int i = 0; i < closed.n; i++) if (closed.v[i] == layer) return i;
-    return -1;
-}
-
 /* An effect as one more thing of the list: never the number of a layer. */
 static u32 fx_item(u32 layer, int i) { return 1u << 31 | layer * FX_MOST | (u32)i; }
 
@@ -103,7 +96,7 @@ static void guide_row(const Canvas *c, const Nested *n, Rect r)
     Act a;
     char name[80];
     Rect t = begin(n, r, g->hidden, g->veiled, &a);
-    cut_left(&t, dp(3));
+    cut_left(&t, dp(g->layer ? 3 + STEP : 3));
     draw_icon(cut_left(&t, dp(18)), icons[g->shape], 14, guide_unseen(g) ? color_alpha(guides_color(g), .4f) : guides_color(g));
     cut_left(&t, dp(6));
     cut_right(&t, dp(4));
@@ -144,7 +137,7 @@ static void fx_row(const Canvas *c, const Layer *l, int i, int depth, Rect r)
     Rect hit = r, eye = cut_left(&hit, dp(24));
     Act a = list_row(&list, item, r, hit, on);
     if (small_button(ui_id("fxeye", (int)item), eye, f->off ? "eye-off" : "eye", tr("layer.show"), !layer_unseen(l))) fx_turn(c, l->id, i);
-    cut_left(&hit, dp(STEP) * (float)imin(depth + 1, 9) + dp(3));
+    cut_left(&hit, dp(STEP) * (float)imin(depth + 2, 10) + dp(3));
     draw_icon(cut_left(&hit, dp(18)), fx_icons[f->kind], 14, dim ? theme.muted : theme.accent);
     cut_left(&hit, dp(6));
     snprintf(key, sizeof key, "fx.%s", fx_info[f->kind].id);
@@ -153,7 +146,40 @@ static void fx_row(const Canvas *c, const Layer *l, int i, int depth, Rect r)
     if (a.menu) command_menu("fx", (Rect){ in.x, in.y, in.x, in.y });
 }
 
-static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
+/* The folder of the guides of a layer, or of its effects: a click anywhere on it opens or closes it. at: its place in the tree. */
+static void folder_row(const Canvas *c, const Layer *l, int at, Fold f, Rect r)
+{
+    const Nested *n = &c->tree.v[at];
+    const Effects *e = f == FOLD_EFFECTS ? fx_of(c, l) : NULL;
+    int end = nest_end(c, at), count = e ? e->n : end - at - 1;
+    bool shown = false, open = fold_is_open(l->id, f), unseen = layer_unseen(l);
+    for (int i = 0; e && i < e->n; i++) shown |= !e->v[i].off;
+    for (int i = at + 1; !e && i < end; i++) shown |= !c->guide.v[canvas_find_guide(c, c->tree.v[i].id)].hidden;
+    int id = (int)(l->id * 4 + (u32)f);
+    Rect t = r, eye = cut_left(&t, dp(24));
+    Act a = ui_act(ui_id("folder", id), t);
+    if (a.hot) draw_rect(r, dp(3), theme.raised);
+    if (small_button(ui_id("foldereye", id), eye, shown ? "eye" : "eye-off", tr("layer.show"), !e || !unseen)) {
+        if (e) fx_turn_all(c, l->id, !shown);
+        else {
+            Edit hide = { .kind = EDIT_NODE_HIDDEN, .a = shown, .nids = count, .ids = mem_alloc((size_t)count * sizeof *hide.ids) };
+            for (int i = 0; i < count; i++) hide.ids[i] = c->tree.v[at + 1 + i].id;
+            edit_do(hide);
+        }
+    }
+    cut_left(&t, dp(STEP) * (float)imin(n->depth + 1, 9));
+    draw_icon(cut_left(&t, dp(16)), open ? "chevron" : "chevron-right", 11, theme.muted);
+    draw_icon(cut_left(&t, dp(18)), e ? "effects" : "guide", 14, theme.muted);
+    cut_left(&t, dp(6));
+    char s[16];
+    snprintf(s, sizeof s, "%d", count);
+    draw_text(cut_right(&t, dp(24)), ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.muted, s);
+    draw_text(t, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, shown && !(e && unseen) ? theme.text : theme.muted, tr(e ? "layer.effects" : "panel.guides"));
+    if (a.pressed) fold_set(l->id, f, !open);
+}
+
+/* inside: it has guides */
+static void layer_row(const Canvas *c, const Nested *n, const Layer *l, bool inside, Rect r)
 {
     bool on = l == canvas_layer(c);
     Act a;
@@ -173,11 +199,11 @@ static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
     cut_right(&t, dp(4));
     if (layer_still(l)) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
     Rect fold = { 0 };
-    if (fx_of(c, l)) {
+    if (fx_of(c, l) || inside) {
         fold = cut_right(&t, dp(18));
-        draw_icon(fold, is_closed(l->id) >= 0 ? "chevron-right" : "chevron", 11, ui_over(fold) ? theme.text : theme.muted);
-        draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
+        draw_icon(fold, fold_is_open(l->id, FOLD_LAYER) ? "chevron" : "chevron-right", 11, ui_over(fold) ? theme.text : theme.muted);
     }
+    if (fx_of(c, l)) draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
     if (l->follow || l->twins) draw_icon(cut_right(&t, dp(16)), "link", 12, theme.muted);
     if (l->live.of) draw_icon(cut_right(&t, dp(16)), "live", 12, theme.muted);
     if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : "picture", 12, theme.muted);
@@ -196,10 +222,8 @@ static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
     name_of(l->id, top, l->name, l->name, color, on);
     bool on_mask = l->mask && ui_over(mask);
     if (a.pressed && ui_over(fold)) {
-        int k = is_closed(l->id);
-        if (k >= 0) vec_remove(&closed, k); else vec_push(&closed, l->id);
+        fold_set(l->id, FOLD_LAYER, !fold_is_open(l->id, FOLD_LAYER));
         list.held = 0;
-        ui_dirty_all();
     }
     else if (l->mask && a.pressed && (on_mask || ui_over(pic))) {
         if (!on) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
@@ -254,11 +278,15 @@ static void foot(Rect r, const Canvas *c)
 
 /* ---- the list ---- */
 
-/* which one of the tree, which of its effects or -1, and where it is from the top of the list; layer: its place, if it is one */
+/* Which one of the tree, and where it is from the top of the list. layer: its place, if it is one; fx: 0 or more, which
+   of its effects, or one of the others. The folders and the effects have the place of their layer in `at`. */
+enum { ITSELF = -1, THE_GUIDES = -2, THE_EFFECTS = -3 };
 typedef struct { int at, fx, layer; float y, h; } Row;
 static VEC(Row) rows;
 
-/* Those that are not in a closed group. */
+static float low(int i, int fx, int layer, float y) { vec_push(&rows, ((Row){ i, fx, layer, y, dp(LOW) })); return y + dp(LOW) + dp(1); }
+
+/* Those that are not in anything closed. */
 static float lay_out(const Canvas *c)
 {
     float y = 0;
@@ -269,11 +297,18 @@ static float lay_out(const Canvas *c)
         float h = dp(n->kind == NEST_LAYER ? ROW : LOW);
         int g = n->kind == NEST_GROUP ? canvas_find_group(c, n->id) : -1;
         if (n->kind == NEST_LAYER) layer--;
-        vec_push(&rows, ((Row){ i, -1, layer, y, h }));
+        vec_push(&rows, ((Row){ i, ITSELF, layer, y, h }));
         y += h + dp(1);
-        const Effects *e = n->kind == NEST_LAYER ? fx_of(c, &c->layer.v[layer]) : NULL;
-        /* the last one done is over the others */
-        for (int k = e && is_closed(n->id) < 0 ? e->n - 1 : -1; k >= 0; k--) { vec_push(&rows, ((Row){ i, k, layer, y, dp(LOW) })); y += dp(LOW) + dp(1); }
+        if (n->kind == NEST_LAYER) {
+            bool open = fold_is_open(n->id, FOLD_LAYER);
+            const Effects *e = open ? fx_of(c, &c->layer.v[layer]) : NULL;
+            if (e) y = low(i, THE_EFFECTS, layer, y);
+            /* the last one done is over the others */
+            for (int k = e && fold_is_open(n->id, FOLD_EFFECTS) ? e->n - 1 : -1; k >= 0; k--) y = low(i, k, layer, y);
+            int end = nest_end(c, i);
+            if (open && end > i + 1) y = low(i, THE_GUIDES, layer, y);
+            if (!open || !fold_is_open(n->id, FOLD_GUIDES)) i = end - 1;
+        }
         if (g >= 0 && c->group.v[g].folded) i = nest_end(c, i) - 1;
     }
     return y;
@@ -314,12 +349,12 @@ static void drop(const Canvas *c, Rect all, Rect view)
     int gap = 0, up = -1;
     u32 before = 0;
     while (gap < rows.n && y > rows.v[gap].y + rows.v[gap].h / 2) gap++;
-    while (gap < rows.n && rows.v[gap].fx >= 0) gap++;          /* not among the effects of a layer: after them */
+    while (gap < rows.n && rows.v[gap].fx != ITSELF) gap++;     /* not among the effects of a layer: after them */
     for (int i = 0; i < rows.n && !into; i++) {
         const Row *w = &rows.v[i];
         const Nested *n = &c->tree.v[w->at];
         float edge = guides ? .12f : .28f;
-        if (w->fx >= 0 || n->kind == NEST_GUIDE || (n->kind == NEST_LAYER && !guides) || y < w->y + w->h * edge || y > w->y + w->h * (1 - edge)) continue;
+        if (w->fx >= 0 || w->fx == THE_EFFECTS || n->kind == NEST_GUIDE || (n->kind == NEST_LAYER && !guides) || y < w->y + w->h * edge || y > w->y + w->h * (1 - edge)) continue;
         into = true;
         up = w->at;
         draw_rect((Rect){ all.x0, all.y0 + w->y, all.x1, all.y0 + w->y + w->h }, dp(3), color_alpha(theme.accent, .25f));
@@ -356,14 +391,14 @@ static void drop_fx(const Canvas *c, Rect all, Rect view)
     for (int k = 0; k < rows.n; k++) if (rows.v[k].fx >= 0 && fx_item(c->layer.v[rows.v[k].layer].id, rows.v[k].fx) == list.held) { from = rows.v[k].layer; i = rows.v[k].fx; }
     for (int k = 0; k < rows.n && from >= 0; k++) {
         const Row *w = &rows.v[k];
-        if (c->tree.v[w->at].kind != NEST_LAYER || y < w->y || y > w->y + w->h + dp(1)) continue;
+        if (c->tree.v[w->at].kind != NEST_LAYER || w->fx == THE_GUIDES || y < w->y || y > w->y + w->h + dp(1)) continue;
         Rect r = { all.x0, all.y0 + w->y, all.x1, all.y0 + w->y + w->h };
         const Effects *e = fx_of(c, &c->layer.v[w->layer]);
         bool over = y < w->y + w->h / 2;
         to = w->layer;
         at = w->fx < 0 ? e ? e->n : 0 : w->fx + over;
         if (w->fx < 0) draw_rect(r, dp(3), color_alpha(theme.accent, .25f));
-        else { float line = floorf((over ? r.y0 : r.y1 + dp(1)) - dp(1.5f)); draw_rect((Rect){ r.x0 + dp(24) + dp(STEP) * (float)(c->tree.v[w->at].depth + 1), line, r.x1, line + dp(2) }, 0, theme.accent); }
+        else { float line = floorf((over ? r.y0 : r.y1 + dp(1)) - dp(1.5f)); draw_rect((Rect){ r.x0 + dp(24) + dp(STEP) * (float)(c->tree.v[w->at].depth + 2), line, r.x1, line + dp(2) }, 0, theme.accent); }
     }
     if (let_go(view) && to >= 0) fx_move(c, c->layer.v[from].id, i, c->layer.v[to].id, at, in.alt);
 }
@@ -374,6 +409,7 @@ static void draw(Rect r, void *user)
     const Canvas *c = project_canvas();
     if (!c) { draw_text(r, ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.muted, tr("project.none")); return; }
     picks_tidy(c);
+    folds_follow(c);
     r = rect_inset(r, dp(6));
     mixing(&r, canvas_layer(c));
     foot(cut_bottom(&r, dp(24)), c);
@@ -387,7 +423,8 @@ static void draw(Rect r, void *user)
         if (s.y1 < view.y0) continue;           /* those out of view are not even laid out */
         const Layer *l = n->kind == NEST_LAYER ? &c->layer.v[rows.v[i].layer] : NULL;
         if (rows.v[i].fx >= 0) { if (fx_of(c, l) && rows.v[i].fx < fx_of(c, l)->n) fx_row(c, l, rows.v[i].fx, n->depth, s); }
-        else if (l) layer_row(c, n, l, s);
+        else if (rows.v[i].fx != ITSELF) folder_row(c, l, rows.v[i].at, rows.v[i].fx == THE_GUIDES ? FOLD_GUIDES : FOLD_EFFECTS, s);
+        else if (l) layer_row(c, n, l, rows.v[i].at + 1 < c->tree.n && c->tree.v[rows.v[i].at + 1].up == l->id, s);
         else if (n->kind == NEST_GUIDE) guide_row(c, n, s);
         else group_row(c, n, s);
     }

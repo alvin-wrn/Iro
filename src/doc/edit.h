@@ -36,7 +36,7 @@ typedef enum {
     EDIT_LAYER_CLEAR,
     EDIT_LAYER_SHIFT,       /* a, b: from where it was when the gesture began */
     EDIT_LAYER_TURN,        /* a: one of Turn, around the middle of what it has */
-    EDIT_LAYER_SCALE,       /* m: degrees, and how many times wider and higher; b: smooth; as SHIFT, from the beginning of the gesture */
+    EDIT_LAYER_SCALE,       /* m: degrees, how many times wider and higher, around the middle, and how far it goes then; b: smooth; as SHIFT, from the beginning of the gesture */
     EDIT_LAYER_ORIGIN,      /* origin; path: its file, when the project may not have it yet; store: its pixels, if they
                                are made. `layer`: the one that changes, or the id of a new one. a: with the
                                retouches it brings; otherwise those that are there stay */

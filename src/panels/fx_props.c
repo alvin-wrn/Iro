@@ -88,6 +88,14 @@ void fx_turn(const Canvas *c, u32 layer, int i)
     put(layer, &e, 0);
 }
 
+void fx_turn_all(const Canvas *c, u32 layer, bool on)
+{
+    Effects e;
+    if (!take(c, layer, &e)) return;
+    for (int i = 0; i < e.n; i++) e.v[i].off = !on;
+    put(layer, &e, 0);
+}
+
 static void cut(Effects *e, int i)
 {
     memmove(&e->v[i], &e->v[i + 1], (size_t)(--e->n - i) * sizeof *e->v);

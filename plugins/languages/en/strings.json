@@ -258,7 +258,7 @@
   "color.ink": "Total ink",
 
   "tool.move": "Move",
-  "tool.move.hint": "Drag to move the layer; also the guides. Shift keeps it straight and Alt turns the magnet off.",
+  "tool.move.hint": "Drag to move the layer; also the guides. Shift keeps it straight and Alt turns the magnet off. With any tool, hold Alt over the picture to scale and turn the layer by its handles: Shift lets a corner go its own way, Ctrl scales from the middle.",
 
   "export": "Export",
   "export.format": "Format",
@@ -692,5 +692,6 @@
   "script.target": "That cannot be given a value",
   "script.unexpected": "It was not expected here",
   "script.unknown": "It does not exist",
-  "script.zero": "It is divided by zero"
+  "script.zero": "It is divided by zero",
+  "layer.effects": "Effects"
 }

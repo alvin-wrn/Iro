@@ -5,6 +5,7 @@
 #include "canvas/draft.h"
 #include "canvas/grid.h"
 #include "canvas/guides.h"
+#include "canvas/handles.h"
 #include "canvas/picture.h"
 #include "canvas/rulers.h"
 #include "canvas/snap.h"
@@ -128,8 +129,10 @@ static void draw(Rect r, void *user)
     view_place(c, r);
     const Tool *tool = tool_current();
     bool draws = !strcmp(tool->id, "guide"), taking = !draft_on() && (in.ctrl || draws || !strcmp(tool->id, "move"));
-    bool idle = !panning && !drawing && !view_has_hand(), tying = taking && ties_mouse(p, c, idle);
-    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, !taking ? TAKE_NONE : draws && !in.ctrl ? TAKE_CHOSEN : TAKE_ALL) || tying;
+    bool idle = !panning && !drawing && !view_has_hand(), framing = handles_mouse(c, idle);
+    idle &= !framing;
+    bool tying = taking && ties_mouse(p, c, idle);
+    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, !taking ? TAKE_NONE : draws && !in.ctrl ? TAKE_CHOSEN : TAKE_ALL) || tying || framing;
     mouse(r, guiding);
     if (ui_over(r) && in.released[MOUSE_RIGHT] && draft_on()) draft_end(true);
     else if (ui_over(r) && in.released[MOUSE_RIGHT] && !guiding) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });
@@ -141,6 +144,7 @@ static void draw(Rect r, void *user)
     ants_draw(c);
     guides_draw(p, c, taking);
     ties_draw(p, c, taking);
+    handles_draw(p, c);
     ToolEvent e = event();
     if (!guiding && (ui_over(r) || drawing)) pointer(tool);
     if (tool->over) tool->over(&e, !guiding && !panning && !view_has_hand() && ui_over(r), tool->user);
