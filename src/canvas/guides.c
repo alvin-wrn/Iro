@@ -75,7 +75,7 @@ static void now_is(Guide *g)            /* takes it */
 static void follow(const Project *p, const Canvas *c)
 {
     Guide g = drag.from;
-    float mx = view_back_x(in.x), my = view_back_y(in.y);
+    float mx = view_back_x(in.x, in.y), my = view_back_y(in.x, in.y);
     double x = mx, y = my, at, line, aspect = p->aspect;
     char axis = guide_axis(&g, &at);
     if (hypotf(in.x - drag.sx, in.y - drag.sy) >= dp(3)) drag.moved = true;
@@ -93,7 +93,7 @@ static void follow(const Project *p, const Canvas *c)
         else { g.sweep = between(a, g.angle + g.sweep); g.angle = a; }
     } else {
         if (!in.alt) snap_point(c, view_reach(assist.range), &mx, &my);
-        bool held = mx != view_back_x(in.x) || my != view_back_y(in.y);
+        bool held = mx != view_back_x(in.x, in.y) || my != view_back_y(in.x, in.y);
         x = held ? mx : floor(x + .5);
         y = held ? my : floor(y + .5);
         if (drag.part == PART_POINT) guide_drag_point(&g, drag.point, x, y, in.alt);
@@ -135,8 +135,8 @@ static void hold(Guide g, GuidePart part, int which, int point)
     drag.from = drag.now = g;
     guide_hold(&g);
     guide_hold(&g);
-    drag.x = view_back_x(in.x);
-    drag.y = view_back_y(in.y);
+    drag.x = view_back_x(in.x, in.y);
+    drag.y = view_back_y(in.x, in.y);
     drag.sx = in.x;
     drag.sy = in.y;
     drag.gesture = ui_gesture();
@@ -144,14 +144,14 @@ static void hold(Guide g, GuidePart part, int which, int point)
 
 /* ---- finding them ---- */
 
-static float away(double x, double y) { return hypotf(view_x(x) - in.x, view_y(y) - in.y); }
+static float away(double x, double y) { return hypotf(view_x(x, y) - in.x, view_y(x, y) - in.y); }
 
 /* A line turns around its point when it is seen, and if not around the middle of what is seen of it. */
 static Guide centred(const Guide *g, double aspect)
 {
     Guide n = *g;
     const Rect b = view_now.box;
-    if (g->shape == GUIDE_LINE && !rect_has(rect_inset(b, dp(ARM)), view_x(g->x), view_y(g->y))) guide_closest(g, aspect, view_back_x((b.x0 + b.x1) / 2), view_back_y((b.y0 + b.y1) / 2), &n.x, &n.y);
+    if (g->shape == GUIDE_LINE && !rect_has(rect_inset(b, dp(ARM)), view_x(g->x, g->y), view_y(g->x, g->y))) guide_closest(g, aspect, view_back_x((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), view_back_y((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), &n.x, &n.y);
     return n;
 }
 
@@ -198,7 +198,7 @@ static void find(const Canvas *c, double aspect, GuideTake take)
         const Guide *g = &c->guide.v[i];
         if (guide_unseen(g) || (take != TAKE_ALL && !ties_picked(END_GUIDE, g->id))) continue;
         if (take != TAKE_ALL && g->shape != GUIDE_CURVE) continue;             /* the others are not in the way of drawing from them */
-        guide_closest(g, aspect, view_back_x(in.x), view_back_y(in.y), &x, &y);
+        guide_closest(g, aspect, view_back_x(in.x, in.y), view_back_y(in.x, in.y), &x, &y);
         float d = away(x, y);
         if (d <= best) { best = d; over = i; over_part = PART_BODY; }
     }
@@ -222,8 +222,8 @@ static Cursor cursor_of(const Guide *g, GuidePart part)
     char axis = guide_axis(g, &at);
     if (part == PART_TURN || part == PART_FROM || part == PART_TO) return CURSOR_HAND;
     if (part != PART_BODY || g->shape == GUIDE_CURVE || (g->shape == GUIDE_LINE && !axis)) return CURSOR_MOVE;
-    if (axis) return axis == 'x' ? CURSOR_WE : CURSOR_NS;
-    return fabsf(in.x - view_x(g->x)) > fabsf(in.y - view_y(g->y)) ? CURSOR_WE : CURSOR_NS;
+    if (axis) return axis == 'x' ? view_cursor(1, 0) : view_cursor(0, 1);
+    return fabsf(in.x - view_x(g->x, g->y)) > fabsf(in.y - view_y(g->x, g->y)) ? CURSOR_WE : CURSOR_NS;
 }
 
 /* A double click: one more point where it is, or one less. */
@@ -231,7 +231,7 @@ static void points(const Guide *old, double aspect)
 {
     Guide g = *old;
     guide_hold(&g);
-    int at = over_part == PART_POINT ? -1 : guide_add_point(&g, aspect, view_back_x(in.x), view_back_y(in.y));
+    int at = over_part == PART_POINT ? -1 : guide_add_point(&g, aspect, view_back_x(in.x, in.y), view_back_y(in.x, in.y));
     bool done = over_part == PART_POINT ? guide_drop_point(&g, over_point) : at >= 0;
     point_of = g.id;
     point_at = at;
@@ -291,19 +291,33 @@ bool guides_mouse(const Project *p, const Canvas *c, Rect top, Rect left, Rect c
 
 /* ---- drawing ---- */
 
-static void straight(bool vertical, double at, u32 color)
-{
-    Rect b = view_now.box;
-    float v = floorf(vertical ? view_x(at) : view_y(at));
-    draw_rect(vertical ? (Rect){ v, b.y0, v + 1, b.y1 } : (Rect){ b.x0, v, b.x1, v + 1 }, 0, color);
-}
-
 static void segment(double x0, double y0, double x1, double y1, u32 color)
 {
     Rect b = view_now.box;
-    float ax = view_x(x0), ay = view_y(y0), bx = view_x(x1), by = view_y(y1);
+    float ax = view_x(x0, y0), ay = view_y(x0, y0), bx = view_x(x1, y1), by = view_y(x1, y1);
     if (fmax2(ax, bx) < b.x0 || fmin2(ax, bx) > b.x1 || fmax2(ay, by) < b.y0 || fmin2(ay, by) > b.y1) return;
     draw_line(ax, ay, bx, by, 1.2f, color);
+}
+
+/* From the place nearest to the middle of the view, as far as the view goes. */
+static void endless(const Guide *g, double aspect, u32 color)
+{
+    double x0, y0, x1, y1;
+    Rect b = view_now.box;
+    Guide near_ = *g;
+    double far_ = (rect_w(b) + rect_h(b)) / view_now.zoom * fmax(1, aspect / view_now.ax);
+    guide_closest(g, aspect, view_back_x((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), view_back_y((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2), &near_.x, &near_.y);
+    guide_point(&near_, aspect, -far_, &x0, &y0);
+    guide_point(&near_, aspect, far_, &x1, &y1);
+    segment(x0, y0, x1, y1, color);
+}
+
+static void straight(bool vertical, double at, u32 color)
+{
+    if (view_now.angle) { endless(&(Guide){ .shape = GUIDE_LINE, .x = at, .y = at, .angle = vertical ? 90 : 0 }, 1, color); return; }
+    Rect b = view_now.box;
+    float v = floorf(vertical ? view_x(at, 0) : view_y(0, at));
+    draw_rect(vertical ? (Rect){ v, b.y0, v + 1, b.y1 } : (Rect){ b.x0, v, b.x1, v + 1 }, 0, color);
 }
 
 void guides_thread(double x0, double y0, double x1, double y1, u32 color) { segment(x0, y0, x1, y1, color_alpha(color, .5f)); }
@@ -313,7 +327,7 @@ static void piece(Cubic c, u32 color)
 {
     float x[4], y[4], bend = 0;
     double from[2], to[2];
-    for (int i = 0; i < 4; i++) { x[i] = view_x(c[i][0]); y[i] = view_y(c[i][1]); }
+    for (int i = 0; i < 4; i++) { x[i] = view_x(c[i][0], c[i][1]); y[i] = view_y(c[i][0], c[i][1]); }
     const Rect b = view_now.box;
     if (fmax2(fmax2(x[0], x[1]), fmax2(x[2], x[3])) < b.x0 || fmin2(fmin2(x[0], x[1]), fmin2(x[2], x[3])) > b.x1 || fmax2(fmax2(y[0], y[1]), fmax2(y[2], y[3])) < b.y0 || fmin2(fmin2(y[0], y[1]), fmin2(y[2], y[3])) > b.y1) return;
     for (int i = 0; i < 2; i++) bend = fmax2(bend, hypotf(x[i] - 2 * x[i + 1] + x[i + 2], y[i] - 2 * y[i + 1] + y[i + 2]));
@@ -332,17 +346,7 @@ void guides_shape(const Guide *g, double aspect, u32 color)
     char axis = guide_axis(g, &at);
     if (axis) { straight(axis == 'x', at, color); return; }
     if (g->shape == GUIDE_CURVE) { for (int i = 0; i < g->curve->pieces; i++) piece(g->curve->cubic[i], color); return; }
-    if (g->shape == GUIDE_LINE) {
-        /* from the place nearest to the middle of the view, as far as the view goes */
-        Rect b = view_now.box;
-        Guide near_ = *g;
-        double far_ = (rect_w(b) + rect_h(b)) / view_now.zoom * fmax(1, aspect / view_now.ax);
-        guide_closest(g, aspect, view_back_x((b.x0 + b.x1) / 2), view_back_y((b.y0 + b.y1) / 2), &near_.x, &near_.y);
-        guide_point(&near_, aspect, -far_, &x0, &y0);
-        guide_point(&near_, aspect, far_, &x1, &y1);
-        segment(x0, y0, x1, y1, color);
-        return;
-    }
+    if (g->shape == GUIDE_LINE) { endless(g, aspect, color); return; }
     double r = fmax(1, g->radius * view_now.zoom * fmax(1, view_now.ax / aspect)), step = 2 * acos(1 - fmin(.5, .1 / r)) * 180 / 3.14159265358979;
     int n = (int)fmin(20000, ceil(g->sweep / step));
     guide_point(g, aspect, g->angle, &x0, &y0);
@@ -356,7 +360,7 @@ void guides_shape(const Guide *g, double aspect, u32 color)
 
 void guides_dot(double x, double y, float size, u32 color)
 {
-    float r = dp(size), sx = view_x(x), sy = view_y(y);
+    float r = dp(size), sx = view_x(x, y), sy = view_y(x, y);
     if (!rect_has(rect_inset(view_now.box, -r), sx, sy)) return;
     draw_rect((Rect){ sx - r - 1, sy - r - 1, sx + r + 1, sy + r + 1 }, r + 1, 0xA0000000);
     draw_rect((Rect){ sx - r, sy - r, sx + r, sy + r }, r, color);

@@ -20,6 +20,47 @@
 
 static bool panning, drawing;
 
+/* What dragging with the wheel pressed does: it moves the view; with Alt it zooms, in when it goes away
+   from the middle of the view and out when it comes near; with Ctrl it turns it. Two clicks: all of it, straight. */
+static struct { enum { WHEEL_PAN, WHEEL_ZOOM, WHEEL_TURN } way; View was; float x, y; } wheel;
+
+static float from_middle(float x, float y, float *angle)
+{
+    const Rect b = view_now.box;
+    float dx = x - (b.x0 + b.x1) / 2, dy = y - (b.y0 + b.y1) / 2;
+    if (angle) *angle = atan2f(dy, dx) * 180 / IRO_PI;
+    return hypotf(dx, dy);
+}
+
+static void wheel_begin(void)
+{
+    wheel.way = !in.down[MOUSE_MIDDLE] ? WHEEL_PAN : in.alt ? WHEEL_ZOOM : in.ctrl ? WHEEL_TURN : WHEEL_PAN;
+    wheel.was = view_now;
+    wheel.x = in.x;
+    wheel.y = in.y;
+    if (in.pressed[MOUSE_MIDDLE] && in.clicks == 2 && wheel.way == WHEEL_PAN) view_home();
+}
+
+static void wheel_drag(float dx, float dy)
+{
+    float a, b;
+    if (wheel.way == WHEEL_PAN) { view_pan(dx, dy); return; }
+    float r0 = from_middle(wheel.x, wheel.y, &a), r = from_middle(in.x, in.y, &b);
+    if (wheel.way == WHEEL_ZOOM) { view_zoom_from(&wheel.was, expf((r - r0) / dp(150)), wheel.x, wheel.y); return; }
+    if (r < dp(8)) return;              /* so near the middle there is no angle */
+    float to = wheel.was.angle + b - a, square = floorf(to / 90 + .5f) * 90;
+    to = in.shift ? floorf(to / 15 + .5f) * 15 : fabsf(to - square) < 2 ? square : floorf(to * 10 + .5f) / 10;
+    view_turn_from(&wheel.was, to - wheel.was.angle);
+}
+
+static void wheel_note(void)
+{
+    char s[32];
+    if (!panning || wheel.way == WHEEL_PAN) return;
+    if (wheel.way == WHEEL_ZOOM) snprintf(s, sizeof s, "%.3g %%", (double)(view_now.zoom * 100)); else snprintf(s, sizeof s, "%g\xC2\xB0", (double)view_now.angle);
+    view_note(s);
+}
+
 /* The canvases of the project, when there are several. */
 static void strip(Rect r, const Project *p)
 {
@@ -39,7 +80,7 @@ static void strip(Rect r, const Project *p)
     if (small_button(ui_id("add", 0), add, "plus", tr("image.add"), true)) command_run("image.add");
 }
 
-static ToolEvent event(void) { return (ToolEvent){ view_back_x(in.x), view_back_y(in.y), in.x, in.y, in.shift, in.ctrl, in.alt, in.pressure, in.eraser }; }
+static ToolEvent event(void) { return (ToolEvent){ view_back_x(in.x, in.y), view_back_y(in.x, in.y), in.x, in.y, in.shift, in.ctrl, in.alt, in.pressure, in.eraser }; }
 
 static void mouse(Rect box, bool taken)
 {
@@ -57,10 +98,10 @@ static void mouse(Rect box, bool taken)
         else if (in.shift) view_pan(in.wheel * dp(64), 0);
         else view_pan(0, in.wheel * dp(64));
     }
-    if (over && !drawing && (in.pressed[MOUSE_MIDDLE] || (view_has_hand() && in.pressed[MOUSE_LEFT]))) { panning = true; lx = in.x; ly = in.y; }
+    if (over && !drawing && (in.pressed[MOUSE_MIDDLE] || (view_has_hand() && in.pressed[MOUSE_LEFT]))) { panning = true; lx = in.x; ly = in.y; wheel_begin(); }
     if (panning) {
         ui_act(ui_id("picture", 0), box);
-        if (in.x != lx || in.y != ly) view_pan(in.x - lx, in.y - ly);
+        if (in.x != lx || in.y != ly) wheel_drag(in.x - lx, in.y - ly);
         lx = in.x;
         ly = in.y;
         if (!in.down[MOUSE_MIDDLE] && !in.down[MOUSE_LEFT]) panning = false;
@@ -80,8 +121,8 @@ static void mouse(Rect box, bool taken)
             ToolEvent p = e;
             p.sx = in.trail[i].x;
             p.sy = in.trail[i].y;
-            p.x = view_back_x(p.sx);
-            p.y = view_back_y(p.sy);
+            p.x = view_back_x(p.sx, p.sy);
+            p.y = view_back_y(p.sx, p.sy);
             p.pressure = in.trail[i].pressure;
             held->move(&p, held->user);
         }
@@ -104,7 +145,8 @@ static void pointer(const Tool *tool)
         ui_set_cursor(CURSOR_NONE);
         float ax = view_aspect();
         for (int k = 0; ax != 1 && k < 72; k++) {
-            float t = (float)k * IRO_PI / 36, x = floorf(in.x + cosf(t) * size * ax / 2), y = floorf(in.y + sinf(t) * size / 2);
+            float t = (float)k * IRO_PI / 36, dx = cosf(t) * size * ax / 2, dy = sinf(t) * size / 2;
+            float x = floorf(in.x + dx * view_now.c - dy * view_now.s), y = floorf(in.y + dx * view_now.s + dy * view_now.c);
             draw_rect(rect(x, y, 2, 2), 1, k % 2 ? 0xC0FFFFFF : 0xA0000000);
         }
         if (ax != 1) return;
@@ -148,6 +190,7 @@ static void draw(Rect r, void *user)
     ToolEvent e = event();
     if (!guiding && (ui_over(r) || drawing)) pointer(tool);
     if (tool->over) tool->over(&e, !guiding && !panning && !view_has_hand() && ui_over(r), tool->user);
+    wheel_note();
     clip_pop();
     if (assist.rulers) rulers_draw(p, top, left, corner);
 }

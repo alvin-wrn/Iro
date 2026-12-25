@@ -241,6 +241,100 @@ static void draw_checker(u32 *px, int stride, IRect a, const Cmd *c)
     }
 }
 
+/* ---- what is turned ---- */
+
+typedef struct { float x, y, dx, dy; int from, to; } Row;       /* in its box, at the middle of the pixel `from`, and what each one adds */
+
+/* The part of a row that is in the box, or up to m from it. */
+static Row row_of(const Cmd *c, IRect a, int y, float m)
+{
+    float ox = (float)a.x0 + .5f - c->uv.x0, oy = (float)y + .5f - c->uv.y0, k = c->radius, s = c->b;
+    Row r = { ox * k + oy * s, oy * k - ox * s, k, -s, a.x0, a.x1 };
+    const float at[2] = { r.x, r.y }, step[2] = { r.dx, r.dy }, size[2] = { c->uv.x1, c->uv.y1 };
+    float lo = 0, hi = (float)(a.x1 - a.x0);
+    for (int i = 0; i < 2; i++) {
+        if (fabsf(step[i]) < 1e-6f) { if (at[i] < -m || at[i] > size[i] + m) hi = 0; continue; }
+        float p = (-m - at[i]) / step[i], q = (size[i] + m - at[i]) / step[i];
+        lo = fmax2(lo, floorf(fmin2(p, q)));
+        hi = fmin2(hi, ceilf(fmax2(p, q)) + 1);
+    }
+    if (hi <= lo) { r.to = r.from; return r; }
+    r.from = a.x0 + (int)lo;
+    r.to = a.x0 + (int)hi;
+    r.x += lo * r.dx;
+    r.y += lo * r.dy;
+    return r;
+}
+
+static float side(float d, bool soft) { return soft ? fclamp(d + .5f, 0, 1) : d >= -1e-3f; }
+
+static void draw_turned_image(u32 *px, int stride, IRect a, const Cmd *c)
+{
+    const Texture *t = texture_get(c->tex);
+    if (!t || !t->px) return;
+    float bw = c->uv.x1, bh = c->uv.y1, su = c->part[0] * (float)t->w / bw, sv = c->part[1] * (float)t->h / bh;
+    const u32 *src = t->px;
+    int w = t->w, h = t->h;
+    for (int l = 1; l < t->levels && su >= 1.5f; l++) {
+        src += (size_t)w * (size_t)h;
+        w = imax(1, w / 2);
+        h = imax(1, h / 2);
+        su /= 2;
+        sv /= 2;
+    }
+    u32 soft = c->color[0];
+    bool hard = c->a != 0;
+    for (int y = a.y0; y < a.y1; y++) {
+        u32 *d = px + (size_t)y * (size_t)stride;
+        Row r = row_of(c, a, y, .5f);
+        for (int x = r.from; x < r.to; x++) {
+            float n = (float)(x - r.from), lx = r.x + n * r.dx, ly = r.y + n * r.dy;
+            float k = side(lx, soft & 1) * side(ly, soft & 2) * side(bw - lx, soft & 4) * side(bh - ly, soft & 8);
+            if (k <= 0) continue;
+            float u = fclamp(lx, 0, bw) * su, v = fclamp(ly, 0, bh) * sv;
+            u32 s;
+            if (hard) s = src[(size_t)imin((int)v, h - 1) * (size_t)w + (size_t)imin((int)u, w - 1)];
+            else {
+                u -= .5f;
+                v -= .5f;
+                int iu = (int)floorf(u), iv = (int)floorf(v), i0 = iclamp(iu, 0, w - 1), i1 = iclamp(iu + 1, 0, w - 1);
+                const u32 *r0 = src + (size_t)iclamp(iv, 0, h - 1) * (size_t)w, *r1 = src + (size_t)iclamp(iv + 1, 0, h - 1) * (size_t)w;
+                u32 fu = (u32)((u - (float)iu) * 255);
+                s = mix(mix(r0[i0], r0[i1], fu), mix(r1[i0], r1[i1], fu), (u32)((v - (float)iv) * 255));
+            }
+            if (k >= 1) d[x] = s >> 24 == 255 ? s : over(d[x], s); else cover(d + x, s, k);
+        }
+    }
+}
+
+static void draw_turned_fill(u32 *px, int stride, IRect a, const Cmd *c)
+{
+    float hw = c->uv.x1 / 2, hh = c->uv.y1 / 2;
+    u32 col[2] = { premul(c->color[0]), premul(c->color[1]) };
+    for (int y = a.y0; y < a.y1; y++) {
+        u32 *d = px + (size_t)y * (size_t)stride;
+        Row r = row_of(c, a, y, .5f);
+        for (int x = r.from; x < r.to; x++) {
+            float n = (float)(x - r.from), lx = r.x + n * r.dx, ly = r.y + n * r.dy;
+            int cell = c->a != 0 ? (int)floorf(lx / c->a) + (int)floorf(ly / c->a) : 0;
+            cover(d + x, col[cell & 1], .5f - box_distance(lx - hw, ly - hh, hw, hh, 0));
+        }
+    }
+}
+
+static void draw_turned_shadow(u32 *px, int stride, IRect a, const Cmd *c)
+{
+    float hw = c->uv.x1 / 2, hh = c->uv.y1 / 2;
+    u32 col = premul(c->color[0]);
+    for (int y = a.y0; y < a.y1; y++) {
+        Row r = row_of(c, a, y, c->a);
+        for (int x = r.from; x < r.to; x++) {
+            float n = (float)(x - r.from), t = fclamp(1 - box_distance(r.x + n * r.dx - hw, r.y + n * r.dy - hh, hw, hh, 0) / c->a, 0, 1);
+            cover(px + (size_t)y * (size_t)stride + x, col, t * t);
+        }
+    }
+}
+
 void cpu_draw(u32 *px, int stride, IRect area, const CmdList *lists, int nlists)
 {
     for (int l = 0; l < nlists; l++)
@@ -258,6 +352,9 @@ void cpu_draw(u32 *px, int stride, IRect area, const CmdList *lists, int nlists)
             case CMD_ARC: case CMD_HUE_RING: draw_ring(px, stride, a, c); break;
             case CMD_CHECKER: draw_checker(px, stride, a, c); break;
             case CMD_LINE: draw_line(px, stride, a, c); break;
+            case CMD_TURNED_IMAGE: draw_turned_image(px, stride, a, c); break;
+            case CMD_TURNED_FILL: draw_turned_fill(px, stride, a, c); break;
+            case CMD_TURNED_SHADOW: draw_turned_shadow(px, stride, a, c); break;
             }
         }
 }

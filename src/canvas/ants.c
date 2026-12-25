@@ -7,7 +7,7 @@
 
 #define DASH 5
 
-typedef struct { const Cover *c; int w, h; int *px, *py; u8 *in; u32 *out; } Work;
+typedef struct { const Cover *c; int w, h; int *px, *py; u8 *in; u32 *out; float x, y; int cw, ch; } Work;       /* x, y: the corner; cw, ch: of the canvas; px and py, only when the view is straight */
 
 static u32 tex, epoch, rev;
 static struct { const Cover *of; View view; LONG made; } last;
@@ -18,6 +18,18 @@ static void look(int y, void *ctx)
 {
     const Work *w = ctx;
     u8 *o = w->in + (size_t)y * (size_t)(w->w + 2);
+    if (!w->px) {
+        int kx = 1 << 30, ky = 0;
+        const u8 *k = NULL;
+        for (int x = 0; x < w->w + 2; x++) {
+            float sx = w->x + (float)x - .5f, sy = w->y + (float)y - .5f;
+            int px = (int)floorf(view_back_x(sx, sy)), py = (int)floorf(view_back_y(sx, sy));
+            if (px < 0 || py < 0 || px >= w->cw || py >= w->ch) { o[x] = 0; continue; }
+            if (px >> 8 != kx || py >> 8 != ky) { kx = px >> 8; ky = py >> 8; k = cover_tile(w->c, kx, ky); }
+            o[x] = k[(py & 255) * TILE + (px & 255)] >> 7;
+        }
+        return;
+    }
     int py = w->py[y], ty = py >> 8, tx = 1 << 30;
     const u8 *k = NULL;
     for (int x = 0; x < w->w + 2; x++) {
@@ -55,17 +67,22 @@ void ants_draw(const Canvas *c)
         epoch = texture_epoch();
         place = (Rect){ 0 };
         if (!cover_bounds(c->selected, b)) return;
-        Rect r = rect_and((Rect){ floorf(view_x(b[0])) - 1, floorf(view_y(b[1])) - 1, ceilf(view_x(b[2])) + 1, ceilf(view_y(b[3])) + 1 }, v->box);
+        Rect r = { 1e9f, 1e9f, -1e9f, -1e9f };
+        for (int i = 0; i < 4; i++) {
+            float x = view_x(b[i & 1 ? 2 : 0], b[i & 2 ? 3 : 1]), y = view_y(b[i & 1 ? 2 : 0], b[i & 2 ? 3 : 1]);
+            r = (Rect){ fmin2(r.x0, floorf(x) - 1), fmin2(r.y0, floorf(y) - 1), fmax2(r.x1, ceilf(x) + 1), fmax2(r.y1, ceilf(y) + 1) };
+        }
+        r = rect_and(r, v->box);
         r = (Rect){ floorf(r.x0), floorf(r.y0), ceilf(r.x1), ceilf(r.y1) };
         if (rect_empty(r)) return;
-        Work w = { .c = c->selected, .w = (int)rect_w(r), .h = (int)rect_h(r) };
+        Work w = { .c = c->selected, .w = (int)rect_w(r), .h = (int)rect_h(r), .x = r.x0, .y = r.y0, .cw = c->w, .ch = c->h };
         size_t all = ((size_t)w.w + 2) * ((size_t)w.h + 2);
-        w.px = mem_alloc((size_t)(w.w + w.h + 4) * sizeof *w.px);
-        w.py = w.px + w.w + 2;
+        if (!v->angle) w.px = mem_alloc((size_t)(w.w + w.h + 4) * sizeof *w.px);
+        w.py = w.px ? w.px + w.w + 2 : NULL;
         w.in = mem_alloc(all);
         w.out = mem_alloc((size_t)w.w * (size_t)w.h * sizeof *w.out);
-        for (int x = 0; x < w.w + 2; x++) w.px[x] = (int)floorf(view_back_x(r.x0 + (float)x - .5f));
-        for (int y = 0; y < w.h + 2; y++) w.py[y] = (int)floorf(view_back_y(r.y0 + (float)y - .5f));
+        for (int x = 0; w.px && x < w.w + 2; x++) w.px[x] = (int)floorf(view_back_x(r.x0 + (float)x - .5f, 0));
+        for (int y = 0; w.px && y < w.h + 2; y++) w.py[y] = (int)floorf(view_back_y(0, r.y0 + (float)y - .5f));
         jobs_for(w.h + 2, look, &w);
         jobs_for(w.h, edge, &w);
         if (!tex) tex = texture_new();

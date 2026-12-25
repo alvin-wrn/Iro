@@ -42,7 +42,7 @@
   "tool.eyedropper": "Cuentagotas",
   "tool.eyedropper.hint": "Presiona sobre el lienzo para tomar el color que hay ahí.",
   "tool.hand": "Mano",
-  "tool.hand.hint": "Arrastra para moverte por el lienzo. Con cualquier otra herramienta, mantén la barra espaciadora o usa el botón central.",
+  "tool.hand.hint": "Arrastra para moverte por el lienzo. Con cualquier otra herramienta, mantén la barra espaciadora o usa el botón central. Arrástralo con Alt para acercar (hacia afuera) o alejar (hacia el centro), y con Ctrl para girar la vista (Mayús: de 15 en 15 grados). Doble clic con él muestra todo el lienzo, centrado y sin giro.",
   "tool.zoom": "Zoom",
   "tool.zoom.hint": "Clic para acercar, Alt+clic para alejar. Ctrl+rueda funciona con cualquier herramienta.",
   "tool.no.options": "Esta herramienta no tiene propiedades.",
@@ -693,5 +693,7 @@
   "script.unexpected": "Aquí no se esperaba",
   "script.unknown": "No existe",
   "script.zero": "Se divide entre cero",
-  "layer.effects": "Efectos"
+  "layer.effects": "Efectos",
+  "view.home": "Centrar, sin giro",
+  "view.straight": "Quitar el giro"
 }

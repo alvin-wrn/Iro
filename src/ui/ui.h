@@ -92,6 +92,13 @@ void draw_checker(Rect r, float cell);
 void draw_line(float x0, float y0, float x1, float y1, float thickness, u32 color);
 void draw_image(Rect r, Rect uv, u32 tex, u32 rev, bool hard);
 /* On one line, centred in height, cut with "…" when it does not fit. Returns its width. */
+/* A box whose corner is at x, y and that is turned: c and s are the cosine and the sine. */
+typedef struct { float x, y, w, h, c, s; } Turned;
+enum { SOFT_LEFT = 1, SOFT_TOP = 2, SOFT_RIGHT = 4, SOFT_BOTTOM = 8 };
+void draw_turned_image(Turned t, float u, float v, u32 tex, u32 rev, bool hard, int soft);     /* from 0 to u, v of it. soft: sides that are not next to another piece */
+void draw_turned_rect(Turned t, u32 color);
+void draw_turned_checker(Turned t, float cell);
+void draw_turned_shadow(Turned t, float blur);
 float draw_text(Rect r, Align align, FontKind kind, float size, u32 color, const char *s);
 /* A few letters of another font, up to the right side. */
 void draw_sample(Rect r, const Font *f, u64 id, float size, u32 color, const char *s);

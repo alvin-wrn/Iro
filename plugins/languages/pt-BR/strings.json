@@ -42,7 +42,7 @@
   "tool.eyedropper": "Conta-gotas",
   "tool.eyedropper.hint": "Pressione sobre a tela para pegar a cor que está ali.",
   "tool.hand": "Mão",
-  "tool.hand.hint": "Arraste para se mover pela tela. Com qualquer outra ferramenta, segure a barra de espaço ou use o botão do meio.",
+  "tool.hand.hint": "Arraste para se mover pela tela. Com qualquer outra ferramenta, segure a barra de espaço ou use o botão do meio. Arraste-o com Alt para aproximar (para fora) ou afastar (para o centro), e com Ctrl para girar a vista (Shift: de 15 em 15 graus). Clique duplo com ele mostra a tela inteira, centralizada e sem giro.",
   "tool.zoom": "Zoom",
   "tool.zoom.hint": "Clique para aproximar, Alt+clique para afastar. Ctrl+roda funciona com qualquer ferramenta.",
   "tool.no.options": "Esta ferramenta não tem propriedades.",
@@ -693,5 +693,7 @@
   "script.unexpected": "Não era esperado aqui",
   "script.unknown": "Não existe",
   "script.zero": "Divide-se por zero",
-  "layer.effects": "Efeitos"
+  "layer.effects": "Efeitos",
+  "view.home": "Centralizar, sem giro",
+  "view.straight": "Remover o giro"
 }

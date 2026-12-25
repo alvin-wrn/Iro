@@ -134,7 +134,7 @@ void bring_files(const char *paths, float x, float y)
 {
     const Canvas *c = project_canvas();
     bool here = c && rect_has(view_now.box, x, y), any = false, unknown = false;
-    double cx = here ? view_back_x(x) : c ? c->w / 2.0 : 0, cy = here ? view_back_y(y) : c ? c->h / 2.0 : 0;
+    double cx = here ? view_back_x(x, y) : c ? c->w / 2.0 : 0, cy = here ? view_back_y(x, y) : c ? c->h / 2.0 : 0;
     if (dialog_is_open()) return;
     for (const char *s = paths; *s; s += strlen(s) + 1) {
         const char *dot = strrchr(s, '.');
@@ -163,7 +163,7 @@ void bring_paste(void)
     if (k == CLIP_FILES) bring_files((const char *)data, -1, -1);
     if (!c || (k != CLIP_PNG && k != CLIP_DIB)) { mem_free(data); return; }
     /* in the middle of what is seen, when that is over the canvas */
-    double x = view_back_x((view_now.box.x0 + view_now.box.x1) / 2), y = view_back_y((view_now.box.y0 + view_now.box.y1) / 2);
+    double x = view_back_x((view_now.box.x0 + view_now.box.x1) / 2, (view_now.box.y0 + view_now.box.y1) / 2), y = view_back_y((view_now.box.x0 + view_now.box.x1) / 2, (view_now.box.y0 + view_now.box.y1) / 2);
     int b[4];
     if (c->selected && cover_bounds(c->selected, b)) { x = (b[0] + b[2]) / 2.; y = (b[1] + b[3]) / 2.; }
     Place *p = place_new(x > 0 && x < c->w ? x : c->w / 2.0, y > 0 && y < c->h ? y : c->h / 2.0);

@@ -5,7 +5,7 @@
      drag x0 y0 x1 y1 | wheel x y notches | key vk | ctrl vk | type text | wait ms
      drop x y file | size w h | shot file.bmp | close
      hold s|c|a | let: Shift, Ctrl and Alt, or several, as in ca, are down for the steps between them
-     rdrag x0 y0 x1 y1: with the right button
+     rdrag x0 y0 x1 y1: with the right button; wdrag, and wdouble x y: with the wheel
      rlat x y px py n ms: as lat, but right clicks; the window may be covered, and has to draw with the processor
      still x y: a right click with the mouse already there, as a hand does it; no move goes before it
      lat x y px py n ms: clicks n times at x y, every ms, and says how long the
@@ -172,6 +172,15 @@ int main(int argc, char **argv)
         else if (!strcmp(a, "type")) { for (const char *p = argv[++i]; *p;) { PostMessageW(found, WM_CHAR, utf8_next(&p), 0); Sleep(15); } }
         else if (!strcmp(a, "lat")) { latency(x, y, N(3), N(4), N(5), N(6)); i += 6; }
         else if (!strcmp(a, "rlat")) { latency_right(x, y, N(3), N(4), N(5), N(6)); i += 6; }
+        else if (!strcmp(a, "wdrag")) {
+            int x1 = N(3), y1 = N(4);
+            send(WM_MOUSEMOVE, 0, x, y);
+            send(WM_MBUTTONDOWN, MK_MBUTTON, x, y);
+            for (int k = 1; k <= 16; k++) send(WM_MOUSEMOVE, MK_MBUTTON, x + (x1 - x) * k / 16, y + (y1 - y) * k / 16);
+            send(WM_MBUTTONUP, 0, x1, y1);
+            i += 4;
+        }
+        else if (!strcmp(a, "wdouble")) { for (int k = 0; k < 2; k++) { send(WM_MBUTTONDOWN, MK_MBUTTON, x, y); send(WM_MBUTTONUP, 0, x, y); } i += 2; }
         else if (!strcmp(a, "rdrag")) {
             int x1 = N(3), y1 = N(4);
             send(WM_MOUSEMOVE, 0, x, y);

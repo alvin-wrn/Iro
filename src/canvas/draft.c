@@ -38,7 +38,7 @@ static void look(void)
 {
     const Canvas *c = project_canvas();
     const double aspect = project_current()->aspect;
-    float x = view_back_x(in.x), y = view_back_y(in.y);
+    float x = view_back_x(in.x, in.y), y = view_back_y(in.x, in.y);
     d.x = floor(x + .5);
     d.y = floor(y + .5);
     float mx = x, my = y;
@@ -51,7 +51,7 @@ static void look(void)
         Guide g = guide_line(at(from)[0], at(from)[1], floor(guide_angle_to(at(from)[0], at(from)[1], aspect, x, y) / 15 + .5) * 15);
         if (guide_tidy(&g)) guide_closest(&g, aspect, x, y, &d.x, &d.y);
     }
-    if (curved() && draft_count() > 2 && !d.pulling && hypotf(view_x(at(0)[0]) - in.x, view_y(at(0)[1]) - in.y) < dp(8)) { d.x = at(0)[0]; d.y = at(0)[1]; }
+    if (curved() && draft_count() > 2 && !d.pulling && hypotf(view_x(at(0)[0], at(0)[1]) - in.x, view_y(at(0)[0], at(0)[1]) - in.y) < dp(8)) { d.x = at(0)[0]; d.y = at(0)[1]; }
     if (d.way == DRAFT_ARC_CENTER && count() == 2) {
         double now = guide_angle_to(at(0)[0], at(0)[1], aspect, d.x, d.y), step = fmod(now - d.last + 540, 360) - 180;
         d.turned = fmod(d.turned + step, 360);
@@ -110,7 +110,7 @@ void draft_end(bool keep)
 static bool same_place(void)
 {
     int i = d.way == DRAFT_BEZIER ? count() - 2 : count() - 1;
-    return i >= 0 && hypotf(view_x(at(i)[0]) - in.x, view_y(at(i)[1]) - in.y) < dp(4);
+    return i >= 0 && hypotf(view_x(at(i)[0], at(i)[1]) - in.x, view_y(at(i)[0], at(i)[1]) - in.y) < dp(4);
 }
 
 static void put(void)

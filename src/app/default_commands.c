@@ -129,6 +129,9 @@ static void delete_key(void *u)
 ACT(zoom_in, view_zoom_center(1.5f))
 ACT(zoom_out, view_zoom_center(1 / 1.5f))
 ACT(fit, view_fit())
+ACT(home, view_home())
+ACT(straight, view_straight())
+ASK(is_turned, view_now.angle != 0)
 ACT(actual, view_actual_size())
 ACT(rulers, flip(&assist.rulers))
 ACT(guides, flip(&assist.guides))
@@ -268,6 +271,8 @@ void commands_register(void)
         { .id = "view.in", .label = "view.in", .icon = "zoom-in", .menu = "view", .group = 0, .key = VK_OEM_PLUS, .ctrl = true, .run = zoom_in, .enabled = has },
         { .id = "view.out", .label = "view.out", .icon = "zoom-out", .menu = "view", .group = 0, .key = VK_OEM_MINUS, .ctrl = true, .run = zoom_out, .enabled = has },
         { .id = "view.fit", .label = "view.fit", .icon = "fit", .menu = "view canvas", .group = 1, .key = '0', .ctrl = true, .run = fit, .enabled = has },
+        { .id = "view.home", .label = "view.home", .icon = "view-home", .menu = "view canvas", .group = 1, .run = home, .enabled = has },
+        { .id = "view.straight", .label = "view.straight", .icon = "view-straight", .menu = "view canvas", .group = 1, .run = straight, .enabled = is_turned },
         { .id = "view.actual", .label = "view.actual", .icon = "actual", .menu = "view canvas", .group = 1, .key = '1', .ctrl = true, .run = actual, .enabled = has },
         { .id = "view.rulers", .label = "view.rulers", .icon = "ruler", .menu = "view canvas", .group = 2, .key = 'R', .ctrl = true, .run = rulers, .checked = has_rulers },
         { .id = "view.guides", .label = "view.guides", .icon = "guide", .menu = "view canvas", .group = 2, .key = 'H', .ctrl = true, .run = guides, .checked = has_guides },

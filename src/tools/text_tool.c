@@ -413,7 +413,8 @@ static void keys(void)
 
 static Pt spot(const Origin *o, double x, double y)
 {
-    return (Pt){ view_x(o->m[0] * x + o->m[1] * y + o->m[2]), view_y(o->m[3] * x + o->m[4] * y + o->m[5]) };
+    double px = o->m[0] * x + o->m[1] * y + o->m[2], py = o->m[3] * x + o->m[4] * y + o->m[5];
+    return (Pt){ view_x(px, py), view_y(px, py) };
 }
 
 static void under(const Typeset *t, const Origin *o, u32 color)
@@ -439,7 +440,7 @@ static void selection(Caret c)
         double mid = l->y + (t->down - t->up) / 2;
         Pt p = spot(&ed.o, x0, mid), q = spot(&ed.o, x1, mid), h = spot(&ed.o, x0, l->y - t->up), d = spot(&ed.o, x0, l->y + t->down);
         u32 color = color_alpha(theme.accent, .35f);
-        if (!ed.o.m[1] && !ed.o.m[3]) draw_rect((Rect){ fmin2(p.x, q.x), fmin2(h.y, d.y), fmax2(p.x, q.x), fmax2(h.y, d.y) }, 0, color);
+        if (!ed.o.m[1] && !ed.o.m[3] && !view_now.angle) draw_rect((Rect){ fmin2(p.x, q.x), fmin2(h.y, d.y), fmax2(p.x, q.x), fmax2(h.y, d.y) }, 0, color);
         else draw_line(p.x, p.y, q.x, q.y, hypotf(h.x - d.x, h.y - d.y), color);
     }
 }
@@ -463,8 +464,8 @@ static void over(const ToolEvent *e, bool here, void *user)
         typeset_free(&t);
     }
     if (ed.boxing) {
-        float x = view_x(ed.x0), y = view_y(ed.y0);
-        draw_rect((Rect){ fmin2(x, e->sx), fmin2(y, e->sy), fmax2(x, e->sx), fmax2(y, e->sy) }, 0, color_alpha(theme.accent, .18f));
+        float x = fmin2((float)ed.x0, e->x), y = fmin2((float)ed.y0, e->y), w = (float)fabs(e->x - ed.x0) * view_now.zoom * view_aspect(), h = (float)fabs(e->y - ed.y0) * view_now.zoom;
+        draw_turned_rect((Turned){ view_x(x, y), view_y(x, y), w, h, view_now.c, view_now.s }, color_alpha(theme.accent, .18f));
     }
     if (!ed.on || !ed.laid || ed.stale) return;
     under(&ed.t, &ed.o, theme.accent);

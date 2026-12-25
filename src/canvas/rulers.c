@@ -39,9 +39,19 @@ static void number(char *s, size_t cap, double v)
     if (!strcmp(s, "-0")) str_copy(s, cap, "0");
 }
 
+/* What it measures is where it crosses the lines of the picture: those of x or, when the view is turned
+   so far, those of y. k: pixels of the picture in a unit. */
 static void ruler(Rect r, bool across, double k, Unit u)
 {
-    float zero = across ? view_x(0) : view_y(0), a = across ? r.x0 : r.y0, b = across ? r.x1 : r.y1, side = across ? r.y1 : r.x1;
+    float a = across ? r.x0 : r.y0, b = across ? r.x1 : r.y1, side = across ? r.y1 : r.x1;
+    const View *v = &view_now;
+    bool of_x = across == (fabsf(v->c) >= fabsf(v->s) - 1e-6f);
+    float at0 = across ? of_x ? view_back_x(a, side) : view_back_y(a, side) : of_x ? view_back_x(side, a) : view_back_y(side, a);
+    float per = of_x ? (across ? v->c : v->s) / (v->zoom * v->ax) : (across ? -v->s : v->c) / v->zoom;      /* of the picture, for each pixel of the window */
+    float zero = a - at0 / per;
+    k /= per;
+    bool back = k < 0;                  /* it counts the other way */
+    k = fabs(k);
     int parts;
     double step = ruler_step(u, k, dp(56), &parts), part = step / parts;
     u32 line = color_alpha(theme.muted, .55f);
@@ -54,7 +64,7 @@ static void ruler(Rect r, bool across, double k, Unit u)
         float len = full ? dp(RULER) : i % parts * 2 == 0 || (parts == 4 && i % 2 == 0) ? dp(5) : dp(3);
         draw_rect(across ? (Rect){ at, side - len, at + 1, side } : (Rect){ side - len, at, side, at + 1 }, 0, line);
         if (!full) continue;
-        number(s, sizeof s, (double)(i / parts) * step);
+        number(s, sizeof s, (double)(back ? -(i / parts) : i / parts) * step);
         if (across) { draw_text((Rect){ at + dp(3), r.y0, at + dp(60), r.y0 + dp(11) }, ALIGN_LEFT, FONT_REGULAR, 9, theme.muted, s); continue; }
         float y = at + dp(1);
         for (const char *p = s; *p; p++, y += dp(8)) draw_text((Rect){ r.x0, y, r.x0 + dp(10), y + dp(10) }, ALIGN_CENTER, FONT_REGULAR, 9, theme.muted, (char[2]){ *p, 0 });
@@ -72,10 +82,10 @@ static void choose(void *u)
 
 void rulers_draw(const Project *p, Rect top, Rect left, Rect corner)
 {
-    double k = unit_px(p->unit, p->dpi) * view_now.zoom;
+    double k = unit_px(p->unit, p->dpi);
     draw_rect(top, 0, theme.surface);
     draw_rect(left, 0, theme.surface);
-    ruler(top, true, k * view_aspect(), p->unit);
+    ruler(top, true, k, p->unit);
     ruler(left, false, k, p->unit);
     Act a = ui_act(ui_id("unit", 0), corner);
     draw_rect(corner, 0, a.hot ? theme.hover : theme.raised);

@@ -16,7 +16,11 @@ typedef enum {
     CMD_ARC,            /* radius = thickness, a = start, b = length; clockwise from the top */
     CMD_HUE_RING,       /* radius = thickness */
     CMD_CHECKER,        /* squares of a pixels, in the first two colours */
-    CMD_LINE            /* from uv.x0, uv.y0 to uv.x1, uv.y1; radius = thickness */
+    CMD_LINE,           /* from uv.x0, uv.y0 to uv.x1, uv.y1; radius = thickness */
+    /* a box of uv.x1 by uv.y1 whose corner is at uv.x0, uv.y0, turned: radius = cosine, b = sine; r is what it takes up */
+    CMD_TURNED_IMAGE,   /* texture tex, from 0 to `part` of it; a != 0: hard pixels; color[0]: which sides are blended with what is behind: 1 left, 2 top, 4 right, 8 bottom */
+    CMD_TURNED_FILL,    /* color[0]; with a != 0, squares of a pixels in the first two colours */
+    CMD_TURNED_SHADOW   /* around it, as far as a */
 } CmdKind;
 
 /* Uploaded to the graphics card as it is: 96 bytes, everything 4 bytes wide. */
@@ -26,7 +30,7 @@ typedef struct {
     float radius, a, b;
     u32 kind;
     u32 tex, rev;       /* rev only makes a changed texture look like a changed command */
-    u32 pad[2];
+    float part[2];
 } Cmd;
 
 typedef struct { const Cmd *v; int n; } CmdList;

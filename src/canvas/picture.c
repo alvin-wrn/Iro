@@ -52,14 +52,29 @@ void picture_draw(const Canvas *c)
 {
     const View *v = &view_now;
     follow(c);
-    Rect page = { view_x(0), view_y(0), view_x(c->w), view_y(c->h) };
-    page.x1 = fmax2(page.x0 + 1, floorf(page.x1 + .5f));
-    page.y1 = fmax2(page.y0 + 1, floorf(page.y1 + .5f));
-    draw_shadow(page, 0, dp(10));
-    if (c->paper) draw_rect(page, 0, c->paper); else draw_checker(page, dp(8));
-    clip_push(page);
-    Rect see = rect_and(page, v->box);
-    float step = TILE * v->zoom, wide = step * v->ax;
+    bool turned = v->angle != 0;
+    float step = TILE * v->zoom, wide = step * v->ax, pw = (float)c->w * v->zoom * v->ax, ph = (float)c->h * v->zoom;
+    Turned whole = { view_x(0, 0), view_y(0, 0), pw, ph, v->c, v->s };
+    Rect page = { whole.x, whole.y, whole.x + pw, whole.y + ph }, see;
+    if (turned) {
+        draw_turned_shadow(whole, dp(10));
+        if (c->paper) draw_turned_rect(whole, c->paper); else draw_turned_checker(whole, dp(8));
+        /* what is seen of it, as if the page were straight and the view turned */
+        see = (Rect){ page.x1, page.y1, page.x0, page.y0 };
+        for (int i = 0; i < 4; i++) {
+            float dx = (i & 1 ? v->box.x1 : v->box.x0) - whole.x, dy = (i & 2 ? v->box.y1 : v->box.y0) - whole.y;
+            float x = page.x0 + dx * v->c + dy * v->s, y = page.y0 + dy * v->c - dx * v->s;
+            see = (Rect){ fmin2(see.x0, x), fmin2(see.y0, y), fmax2(see.x1, x), fmax2(see.y1, y) };
+        }
+        see = rect_and(see, page);
+    } else {
+        page.x1 = fmax2(page.x0 + 1, floorf(page.x1 + .5f));
+        page.y1 = fmax2(page.y0 + 1, floorf(page.y1 + .5f));
+        draw_shadow(page, 0, dp(10));
+        if (c->paper) draw_rect(page, 0, c->paper); else draw_checker(page, dp(8));
+        see = rect_and(page, v->box);
+    }
+    clip_push(turned ? v->box : page);
     int x0 = 0, x1 = -1, y0 = 0, y1 = -1;
     if (!rect_empty(see)) {
         x0 = imax(0, (int)floorf((see.x0 - page.x0) / wide));
@@ -81,6 +96,13 @@ void picture_draw(const Canvas *c)
         if (!t->want) InterlockedExchange(&t->want, 1);
         ask |= t->rev != t->made;
         late |= !refresh(t, s);
+        if (turned) {                   /* by quarters each pixel is one of the screen; else it is seen better blended, until they are big */
+            float dx = (float)x * wide, dy = (float)y * step, w = fmin2(wide, pw - dx), h = fmin2(step, ph - dy);
+            int soft = (x ? 0 : SOFT_LEFT) | (y ? 0 : SOFT_TOP) | (x < c->tw - 1 ? 0 : SOFT_RIGHT) | (y < c->th - 1 ? 0 : SOFT_BOTTOM);
+            Turned at = { whole.x + dx * v->c - dy * v->s, whole.y + dx * v->s + dy * v->c, w, h, v->c, v->s };
+            if (s->tex) draw_turned_image(at, w / wide, h / step, s->tex, (u32)s->rev, v->zoom >= (v->c * v->s == 0 && v->ax == 1 ? 1 : 3), soft);
+            continue;
+        }
         /* whole pixels, shared by neighbours, so that no seam shows */
         Rect r = { floorf(page.x0 + (float)x * wide + .5f), floorf(page.y0 + (float)y * step + .5f),
                    floorf(page.x0 + (float)(x + 1) * wide + .5f), floorf(page.y0 + (float)(y + 1) * step + .5f) };

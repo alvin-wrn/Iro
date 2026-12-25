@@ -81,9 +81,9 @@ static void send(const double m[5])
 static void pull(const Canvas *c)
 {
     const int *b = drag.box;
-    double x = view_back_x(in.x) + drag.gx, y = view_back_y(in.y) + drag.gy, line, m[5] = { 0, 1, 1, 0, 0 };
+    double x = view_back_x(in.x, in.y) + drag.gx, y = view_back_y(in.x, in.y) + drag.gy, line, m[5] = { 0, 1, 1, 0, 0 };
     if (drag.which == TURN) {
-        double a = (atan2(view_back_y(in.y) - (b[1] + b[3]) / 2., view_back_x(in.x) - (b[0] + b[2]) / 2.) - drag.from) * 180 / IRO_PI;
+        double a = (atan2(view_back_y(in.x, in.y) - (b[1] + b[3]) / 2., view_back_x(in.x, in.y) - (b[0] + b[2]) / 2.) - drag.from) * 180 / IRO_PI;
         double near_ = floor(a / 45 + .5) * 45;
         if (in.shift) a = floor(a / 15 + .5) * 15;
         else if (assist.snap && fabs(a - near_) < 1.5) a = near_;
@@ -115,31 +115,30 @@ static void pull(const Canvas *c)
 
 static void place(int i, const int b[4], float *x, float *y)
 {
-    float mx = view_x((b[0] + b[2]) / 2.);
+    double px = (b[0] + b[2]) / 2., py = b[1];
     if (i == TURN) {                    /* over it; under it when there it would not be seen */
-        *x = mx;
-        *y = view_y(b[1]) - dp(ARM);
-        if (*y < view_now.box.y0 + dp(GRIP)) *y = view_y(b[3]) + dp(ARM);
+        float ux = view_now.s * dp(ARM), uy = -view_now.c * dp(ARM);
+        *x = view_x(px, py) + ux;
+        *y = view_y(px, py) + uy;
+        if (rect_has(rect_inset(view_now.box, dp(GRIP)), *x, *y)) return;
+        *x = view_x(px, b[3]) - ux;
+        *y = view_y(px, b[3]) - uy;
         return;
     }
-    *x = view_x(b[0] + (b[2] - b[0]) * (side[i][0] + 1) / 2.);
-    *y = view_y(b[1] + (b[3] - b[1]) * (side[i][1] + 1) / 2.);
+    px = b[0] + (b[2] - b[0]) * (side[i][0] + 1) / 2.;
+    py = b[1] + (b[3] - b[1]) * (side[i][1] + 1) / 2.;
+    *x = view_x(px, py);
+    *y = view_y(px, py);
 }
 
 /* Those of the sides, only when there is room between the corners. */
 static bool fits(int i, const int b[4])
 {
     if (i == TURN || (side[i][0] && side[i][1])) return true;
-    return (side[i][0] ? view_y(b[3]) - view_y(b[1]) : view_x(b[2]) - view_x(b[0])) > dp(GRIP * 3);
+    return (float)(side[i][0] ? b[3] - b[1] : b[2] - b[0]) * view_now.zoom > dp(GRIP * 3);
 }
 
-static Cursor cursor_of(int i)
-{
-    if (i == TURN) return CURSOR_HAND;
-    if (!side[i][0]) return CURSOR_NS;
-    if (!side[i][1]) return CURSOR_WE;
-    return side[i][0] == side[i][1] ? CURSOR_NWSE : CURSOR_NESW;
-}
+static Cursor cursor_of(int i) { return i == TURN ? CURSOR_HAND : view_cursor(side[i][0], side[i][1]); }
 
 bool handles_mouse(const Canvas *c, bool idle)
 {
@@ -180,7 +179,7 @@ bool handles_mouse(const Canvas *c, bool idle)
     drag.gesture = ui_gesture();
     memcpy(drag.box, b, sizeof drag.box);
     drag.m[1] = drag.m[2] = 1;
-    double x = view_back_x(in.x), y = view_back_y(in.y);
+    double x = view_back_x(in.x, in.y), y = view_back_y(in.x, in.y);
     if (hot == TURN) drag.from = atan2(y - (b[1] + b[3]) / 2., x - (b[0] + b[2]) / 2.);
     else {                              /* it does not jump to the pointer */
         drag.gx = b[0] + (b[2] - b[0]) * (side[hot][0] + 1) / 2. - x;
@@ -206,11 +205,7 @@ static void said(const Project *p)
         int d = unit_decimals(p->unit);
         snprintf(s, sizeof s, "%.*f \xC3\x97 %.*f %s", d, fabs(drag.m[1]) * (drag.box[2] - drag.box[0]) / k, d, fabs(drag.m[2]) * (drag.box[3] - drag.box[1]) / k, unit_names[p->unit]);
     }
-    const Rect v = view_now.box;
-    float w = text_dp(FONT_REGULAR, TEXT_SMALL, s) + dp(12), h = dp(20);
-    Rect r = rect(floorf(fmax2(v.x0, fmin2(in.x + dp(16), v.x1 - w))), floorf(fmax2(v.y0, fmin2(in.y + dp(18), v.y1 - h))), w, h);
-    draw_rect(r, dp(3), theme.popup);
-    draw_text(r, ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.text, s);
+    view_note(s);
 }
 
 void handles_draw(const Project *p, const Canvas *c)
@@ -227,25 +222,27 @@ void handles_draw(const Project *p, const Canvas *c)
     float x[8], y[8];
     for (int i = 0; i < 8; i++) {
         double px = b[0] + (b[2] - b[0]) * (side[i][0] + 1) / 2., py = b[1] + (b[3] - b[1]) * (side[i][1] + 1) / 2.;
-        x[i] = view_x(a.m[0] * px + a.m[1] * py + a.m[2]);
-        y[i] = view_y(a.m[3] * px + a.m[4] * py + a.m[5]);
+        double qx = a.m[0] * px + a.m[1] * py + a.m[2], qy = a.m[3] * px + a.m[4] * py + a.m[5];
+        x[i] = view_x(qx, qy);
+        y[i] = view_y(qx, qy);
     }
     for (int i = 0; i < 8; i += 2) line(x[i], y[i], x[(i + 2) % 8], y[(i + 2) % 8]);
     if (!fixed(l)) {
         float s = dp(GRIP);
+        if (!drag.on) {
+            float tx, ty;
+            place(TURN, b, &tx, &ty);
+            int near_ = hypotf(x[1] - tx, y[1] - ty) < hypotf(x[5] - tx, y[5] - ty) ? 1 : 5;
+            line(tx, ty, x[near_], y[near_]);
+            Rect r = rect(floorf(tx - s / 2), floorf(ty - s / 2), s, s);
+            draw_rect(rect_inset(r, -1), s, 0xA0000000);
+            draw_rect(r, s / 2, hot == TURN ? theme.accent : 0xFFFFFFFF);
+        }
         for (int i = 0; i < 8; i++) {
             if (!drag.on && !fits(i, b)) continue;
             Rect r = rect(floorf(x[i] - s / 2), floorf(y[i] - s / 2), s, s);
             draw_rect(rect_inset(r, -1), dp(2), 0xA0000000);
             draw_rect(r, dp(2), i == hot ? theme.accent : 0xFFFFFFFF);
-        }
-        if (!drag.on) {
-            float tx, ty;
-            place(TURN, b, &tx, &ty);
-            line(tx, ty, tx, ty < view_y(b[1]) ? view_y(b[1]) - s / 2 : view_y(b[3]) + s / 2);
-            Rect r = rect(floorf(tx - s / 2), floorf(ty - s / 2), s, s);
-            draw_rect(rect_inset(r, -1), s, 0xA0000000);
-            draw_rect(r, s / 2, hot == TURN ? theme.accent : 0xFFFFFFFF);
         }
     }
     if (drag.on) said(p);

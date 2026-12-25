@@ -95,6 +95,48 @@ void draw_image(Rect r, Rect uv, u32 tex, u32 rev, bool hard)
     c->a = hard;
 }
 
+static Cmd *turned(CmdKind kind, Turned t, float m)
+{
+    float x0 = 1e9f, y0 = 1e9f, x1 = -1e9f, y1 = -1e9f;
+    for (int i = 0; i < 4; i++) {
+        float px = i & 1 ? t.w + m : -m, py = i & 2 ? t.h + m : -m, x = t.x + px * t.c - py * t.s, y = t.y + px * t.s + py * t.c;
+        x0 = fmin2(x0, x); y0 = fmin2(y0, y); x1 = fmax2(x1, x); y1 = fmax2(y1, y);
+    }
+    Cmd *c = emit(kind, (Rect){ x0, y0, x1, y1 });
+    c->uv = (Rect){ t.x, t.y, t.w, t.h };
+    c->radius = t.c;
+    c->b = t.s;
+    return c;
+}
+
+void draw_turned_image(Turned t, float u, float v, u32 tex, u32 rev, bool hard, int soft)
+{
+    Cmd *c = turned(CMD_TURNED_IMAGE, t, 1);
+    c->part[0] = u;
+    c->part[1] = v;
+    c->tex = tex;
+    c->rev = rev;
+    c->a = hard;
+    c->color[0] = (u32)soft;
+}
+
+void draw_turned_rect(Turned t, u32 color) { if (color >> 24) turned(CMD_TURNED_FILL, t, 1)->color[0] = color; }
+
+void draw_turned_checker(Turned t, float cell)
+{
+    Cmd *c = turned(CMD_TURNED_FILL, t, 1);
+    c->a = fmax2(1, cell);
+    c->color[0] = theme.checker_a;
+    c->color[1] = theme.checker_b;
+}
+
+void draw_turned_shadow(Turned t, float blur)
+{
+    Cmd *c = turned(CMD_TURNED_SHADOW, t, blur + 1);
+    c->a = blur;
+    c->color[0] = theme.shadow;
+}
+
 static void mask(const AtlasItem *e, float x, float y, u32 color)
 {
     Cmd *c = emit(CMD_MASK, rect(x, y, (float)e->w, (float)e->h));

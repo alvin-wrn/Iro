@@ -17,22 +17,31 @@ static void lines(const Canvas *c, bool vertical, Rect see)
     if ((float)part * k < least) { part = assist.grid_step; every = 1; }
     while ((float)part * k < least) part *= 2;                  /* far away: one of every two, or four... */
     int size = vertical ? c->w : c->h;
-    double first = vertical ? view_back_x(see.x0) : view_back_y(see.y0), last = vertical ? view_back_x(see.x1) : view_back_y(see.y1);
+    double first = 1e18, last = -1e18;
+    for (int i = 0; i < 4; i++) {
+        float x = i & 1 ? see.x1 : see.x0, y = i & 2 ? see.y1 : see.y0;
+        double v = vertical ? view_back_x(x, y) : view_back_y(x, y);
+        first = fmin(first, v);
+        last = fmax(last, v);
+    }
     for (int i = imax(1, (int)floor(first / part)); i * part < size && i * part <= last; i++) {
-        float v = floorf(vertical ? view_x(i * part) : view_y(i * part));
         u32 k_ = color(i % every ? .45f : 1);
+        double a = i * part, x1 = vertical ? a : c->w, y1 = vertical ? c->h : a;
+        if (view_now.angle) { draw_line(view_x(vertical ? a : 0, vertical ? 0 : a), view_y(vertical ? a : 0, vertical ? 0 : a), view_x(x1, y1), view_y(x1, y1), 1, k_); continue; }
+        float v = floorf(vertical ? view_x(a, 0) : view_y(0, a));
         draw_rect(vertical ? (Rect){ v, see.y0, v + 1, see.y1 } : (Rect){ see.x0, v, see.x1, v + 1 }, 0, k_);
     }
 }
 
 /* ---- the compositions, in a box from 0 to 1 ---- */
 
-static Rect page;
+static Rect page;               /* its size as it is seen */
+static double wide, high;       /* and in pixels of the picture */
 
 static void line(float x0, float y0, float x1, float y1)
 {
-    float w = rect_w(page), h = rect_h(page);
-    draw_line(page.x0 + x0 * w, page.y0 + y0 * h, page.x0 + x1 * w, page.y0 + y1 * h, fmax2(1, ui_scale()), color(1.6f));
+    double ax = x0 * wide, ay = y0 * high, bx = x1 * wide, by = y1 * high;
+    draw_line(view_x(ax, ay), view_y(ax, ay), view_x(bx, by), view_y(bx, by), fmax2(1, ui_scale()), color(1.6f));
 }
 
 static void cross(float a, float b)
@@ -114,8 +123,10 @@ static void overlay(int which)
 
 void grid_draw(const Canvas *c)
 {
-    page = (Rect){ view_x(0), view_y(0), view_x(c->w), view_y(c->h) };
-    Rect see = rect_and(page, view_now.box);
+    page = rect(view_x(0, 0), view_y(0, 0), (float)c->w * view_now.zoom * view_now.ax, (float)c->h * view_now.zoom);
+    wide = c->w;
+    high = c->h;
+    Rect see = view_now.angle ? view_now.box : rect_and(page, view_now.box);
     if (rect_empty(see)) return;
     clip_push(see);
     if (assist.grid) { lines(c, true, see); lines(c, false, see); }

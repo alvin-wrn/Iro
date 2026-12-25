@@ -84,6 +84,46 @@ int main(void)
     wheel(false, false, 1);
     CHECK(view_now.zoom == zoom && view_now.oy > oy);
 
+    /* dragging with the wheel: Alt zooms, Ctrl turns, and what is under the pointer is right in any case */
+    view_home();
+    ui_frame(false);
+    View fit_ = view_now;
+    float px = view_back_x(550, 500), py = view_back_y(550, 500);
+    ui_mods(false, false, true);
+    mouse(MOUSE_MIDDLE, true, 550, 500);
+    ui_mouse_move(650, 500);
+    ui_frame(false);
+    CHECK(view_now.zoom > fit_.zoom && fabsf(view_x(px, py) - 550) < 1 && fabsf(view_y(px, py) - 500) < 1);
+    ui_mouse_move(500, 500);
+    ui_frame(false);
+    CHECK(view_now.zoom < fit_.zoom);
+    mouse(MOUSE_MIDDLE, false, 550, 500);
+    CHECK(fabsf(view_now.zoom - fit_.zoom) < 1e-5f && !view_now.angle);     /* back where it began, as it was */
+    ui_mods(false, true, false);
+    Rect b = view_now.box;
+    float mx = (b.x0 + b.x1) / 2, my = (b.y0 + b.y1) / 2;
+    mouse(MOUSE_MIDDLE, true, mx + 100, my);
+    ui_mouse_move(mx + 60, my + 60);
+    ui_frame(false);
+    CHECK(fabsf(view_now.angle - 45) < .2f);
+    ui_mouse_move(mx + 1, my + 100);
+    ui_frame(false);
+    CHECK(view_now.angle == 90 && view_now.c == 0 && view_now.s == 1);
+    ui_mouse_move(mx - 100, my + 20);
+    ui_frame(false);
+    mouse(MOUSE_MIDDLE, false, mx - 100, my + 20);
+    CHECK(view_now.angle > 160 && view_now.angle < 175 && view_now.zoom == fit_.zoom);
+    for (int i = 0; i < 50; i++) {
+        float x = (float)(i * 37 % 600), y = (float)(i * 91 % 400), sx = view_x(x, y), sy = view_y(x, y);
+        if (fabsf(view_back_x(sx, sy) - x) > .01f || fabsf(view_back_y(sx, sy) - y) > .01f) { CHECK(!"there and back"); break; }
+    }
+    ui_mods(false, false, false);
+    ui_mouse_move(300, 600);
+    ui_mouse_button(MOUSE_MIDDLE, true, 2);
+    ui_frame(false);
+    mouse(MOUSE_MIDDLE, false, 300, 600);
+    CHECK(!memcmp(&view_now, &fit_, sizeof fit_));
+
     /* what a click changes is still to be drawn, and the loop has to know: no other thing may come after it */
     ui_frame(true);
     CHECK(!ui_pending());

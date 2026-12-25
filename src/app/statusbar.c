@@ -58,6 +58,7 @@ static void view(Rect r, void *user)
         snprintf(key, sizeof key, "mode.%s", color_mode_ids[p->mode]);
         part(&r, tr(key), theme.muted);
         snprintf(s, sizeof s, "%.4g %%", (double)(view_now.zoom * 100));
+        if (view_now.angle) { size_t n = strlen(s); snprintf(s + n, sizeof s - n, "   %g\xC2\xB0", (double)view_now.angle); }
         part(&r, s, theme.muted);
     }
     double left = said.until - clock_now();

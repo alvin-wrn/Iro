@@ -42,7 +42,7 @@
   "tool.eyedropper": "Eyedropper",
   "tool.eyedropper.hint": "Press on the canvas to take the color that is there.",
   "tool.hand": "Hand",
-  "tool.hand.hint": "Drag to move around the canvas. With any other tool, hold the space bar or use the middle button.",
+  "tool.hand.hint": "Drag to move around the canvas. With any other tool, hold the space bar or use the middle button. Drag with it and Alt to zoom, away from the middle or towards it, or with Ctrl to turn the view (Shift: by 15 degrees). Two clicks with it show everything, straight.",
   "tool.zoom": "Zoom",
   "tool.zoom.hint": "Click to zoom in, Alt+click to zoom out. Ctrl+wheel works with any tool.",
   "tool.no.options": "This tool has no properties.",
@@ -693,5 +693,7 @@
   "script.unexpected": "It was not expected here",
   "script.unknown": "It does not exist",
   "script.zero": "It is divided by zero",
-  "layer.effects": "Effects"
+  "layer.effects": "Effects",
+  "view.home": "Centre, not turned",
+  "view.straight": "Stop turning the view"
 }

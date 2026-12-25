@@ -103,23 +103,24 @@ static void over(const ToolEvent *e, bool here, void *user)
     if (drag.kind == SELECT_LASSO) {
         for (int i = 0; i < drag.pt.n; i++) {
             const Pt *a = &drag.pt.v[i], *b = &drag.pt.v[(i + 1) % drag.pt.n];
-            ants_line(view_x(a->x), view_y(a->y), view_x(b->x), view_y(b->y), &along);
+            ants_line(view_x(a->x, a->y), view_y(a->x, a->y), view_x(b->x, b->y), view_y(b->x, b->y), &along);
         }
         return;
     }
-    float x0 = view_x(drag.x0), y0 = view_y(drag.y0), x1 = view_x(drag.x1), y1 = view_y(drag.y1);
+    float x0 = drag.x0, y0 = drag.y0, x1 = drag.x1, y1 = drag.y1;
     if (drag.kind == SELECT_RECT) {
-        ants_line(x0, y0, x1, y0, &along);
-        ants_line(x1, y0, x1, y1, &along);
-        ants_line(x1, y1, x0, y1, &along);
-        ants_line(x0, y1, x0, y0, &along);
+        const float at[5][2] = { { x0, y0 }, { x1, y0 }, { x1, y1 }, { x0, y1 }, { x0, y0 } };
+        for (int i = 0; i < 4; i++) ants_line(view_x(at[i][0], at[i][1]), view_y(at[i][0], at[i][1]), view_x(at[i + 1][0], at[i + 1][1]), view_y(at[i + 1][0], at[i + 1][1]), &along);
         return;
     }
     float cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, rx = fabsf(x1 - x0) / 2, ry = fabsf(y1 - y0) / 2;
-    int n = iclamp((int)(sqrtf(fmax2(rx, ry)) * 8), 16, 256);
-    for (int i = 0; i < n; i++) {
-        float a = (float)i * 2 * IRO_PI / (float)n, b = (float)(i + 1) * 2 * IRO_PI / (float)n;
-        ants_line(cx + rx * cosf(a), cy + ry * sinf(a), cx + rx * cosf(b), cy + ry * sinf(b), &along);
+    int n = iclamp((int)(sqrtf(fmax2(rx * view_aspect(), ry) * view_now.zoom) * 8), 16, 256);
+    float px = view_x(cx + rx, cy), py = view_y(cx + rx, cy);
+    for (int i = 1; i <= n; i++) {
+        float a = (float)i * 2 * IRO_PI / (float)n, x = cx + rx * cosf(a), y = cy + ry * sinf(a), qx = view_x(x, y), qy = view_y(x, y);
+        ants_line(px, py, qx, qy, &along);
+        px = qx;
+        py = qy;
     }
 }
 

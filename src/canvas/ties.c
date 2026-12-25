@@ -301,17 +301,17 @@ static void one(const Project *p, const Canvas *c, const Relation *r, int turn)
     double at[2][2];
     if (!relation_place(c, p->aspect, r, at)) return;
     const Rect v = view_now.box;
-    float x0 = view_x(at[0][0]), y0 = view_y(at[0][1]), x1 = view_x(at[1][0]), y1 = view_y(at[1][1]), step = dp(26);
+    float x0 = view_x(at[0][0], at[0][1]), y0 = view_y(at[0][0], at[0][1]), x1 = view_x(at[1][0], at[1][1]), y1 = view_y(at[1][0], at[1][1]), step = dp(26);
     float mx = (v.x0 + v.x1) / 2, my = (v.y0 + v.y1) / 2;
     u32 color = ties_blamed(r->id) ? theme.danger : ties.chosen == r->id ? theme.accent : 0xFF9FB8C4u;
     const Guide *a = guide_of(c, &r->a), *b = guide_of(c, &r->b);
     bool line_a = a && a->shape == GUIDE_LINE, line_b = b && b->shape == GUIDE_LINE;
     if (r->kind == REL_ANGLE) {
         const Guide *g = a ? a : b;
-        double from = a ? a->angle : 0;
+        double from = (a ? a->angle : 0) - view_now.angle;            /* as it is seen */
         float radius = dp(34);
-        if (!a && b) { x0 = view_x(at[0][0]); y0 = view_y(at[0][1]); }
-        if (g && rect_has(v, x0, y0)) draw_arc(x0, y0, radius, dp(1.5f), (float)(fmod(450 + 360 - from - r->value, 360) * DEG), (float)(r->value * DEG), color);
+        if (!a && b) { x0 = view_x(at[0][0], at[0][1]); y0 = view_y(at[0][0], at[0][1]); }
+        if (g && rect_has(v, x0, y0)) draw_arc(x0, y0, radius, dp(1.5f), (float)(fmod(450 + 720 - from - r->value, 360) * DEG), (float)(r->value * DEG), color);
         double mid = (from + r->value / 2) * DEG;
         label(p, c, r, x0 + (float)cos(mid) * dp(62), y0 - (float)sin(mid) * dp(52), 0, step, color);
         return;
@@ -325,14 +325,14 @@ static void one(const Project *p, const Canvas *c, const Relation *r, int turn)
         } else label(p, c, r, (x0 + x1) / 2 + dp(16), (y0 + y1) / 2 - dp(16), dp(22), 0, color);
         return;
     }
-    float len = hypotf(x1 - x0, y1 - y0), ux = 1, uy = 0;
+    float len = hypotf(x1 - x0, y1 - y0), ux = view_now.c, uy = view_now.s;
     if (len > .5f) { ux = (x1 - x0) / len; uy = (y1 - y0) / len; }
     else if (line_a || line_b) {
         const Guide *g = line_a ? a : b;
-        double t = g->angle * DEG;
+        double t = (g->angle - view_now.angle) * DEG;
         ux = -(float)sin(t);
         uy = -(float)cos(t);
-    } else if (r->along == ALONG_Y) { ux = 0; uy = 1; }
+    } else if (r->along == ALONG_Y) { ux = -view_now.s; uy = view_now.c; }
     float nx = -uy, ny = ux, cx = (x0 + x1) / 2, cy = (y0 + y1) / 2, middle = (mx - cx) * nx + (my - cy) * ny;
     float s = dp(22) + dp(24) * (float)(turn % 3);
     if (line_a && line_b) s = middle + (float)(turn % 5 - 2) * step;
