@@ -5,7 +5,7 @@
       "id": "en",
       "type": "language",
       "api": 1,
-      "version": "1.7.0",
+      "version": "1.8.0",
       "name": "English",
       "author": "Iro",
       "description": {
@@ -18,14 +18,14 @@
         {
           "path": "plugin.json",
           "url": "languages/en/plugin.json",
-          "sha256": "5cd2ebe1b2e589b17a8629c7315effd6f3285d80f1c953b1640245985581991b",
+          "sha256": "28b8c102330c55bc78a5dd27d97eb6f6071e37ee4cba878e80becaa256f7cea1",
           "size": 219
         },
         {
           "path": "strings.json",
           "url": "languages/en/strings.json",
-          "sha256": "b6b14310434b2106160ae0faa28d7c1c94b55482294f8ddbc8a904a6024e9e5e",
-          "size": 20866
+          "sha256": "adfbc809461c09ec48f25efc5ff5a856711f091be5d376f41df66d4955f53dcf",
+          "size": 21071
         }
       ]
     },
@@ -33,7 +33,7 @@
       "id": "es",
       "type": "language",
       "api": 1,
-      "version": "1.7.0",
+      "version": "1.8.0",
       "name": "Español",
       "author": "Iro",
       "description": {
@@ -46,14 +46,14 @@
         {
           "path": "plugin.json",
           "url": "languages/es/plugin.json",
-          "sha256": "7d63dbf22bedba70b39538ca4651054a539e9b46106ca1faf21e5b0ec7cef702",
+          "sha256": "fec1723c386555cab53df4f18cf965f928299690ceaa92edb697c68bb8ff9ec2",
           "size": 225
         },
         {
           "path": "strings.json",
           "url": "languages/es/strings.json",
-          "sha256": "11452a307f88f69b5b8330c641725d620b71c7c3f4c6a9d5720eceaf18029a59",
-          "size": 21968
+          "sha256": "e759ed734575753bd1b0e30b35bb235d714286d9b9f0bce157a185f621c8cc69",
+          "size": 22195
         }
       ]
     },
@@ -61,7 +61,7 @@
       "id": "pt-BR",
       "type": "language",
       "api": 1,
-      "version": "1.7.0",
+      "version": "1.8.0",
       "name": "Português (Brasil)",
       "author": "Iro",
       "description": {
@@ -74,14 +74,14 @@
         {
           "path": "plugin.json",
           "url": "languages/pt-BR/plugin.json",
-          "sha256": "192789d8b794656afe00fbbe0571e79876e90970967d497220acfd55db93db06",
+          "sha256": "c3510f287e774a748ff01bf4ec4cde618d026553f168a35e7ba9c9526a360fec",
           "size": 267
         },
         {
           "path": "strings.json",
           "url": "languages/pt-BR/strings.json",
-          "sha256": "cdbe6d14c13d4e86da58a05c2fe54f77b050af644fa0a30aa3ba89210e3c8482",
-          "size": 21699
+          "sha256": "7559ddc78ae0e94b60a8157fb7b49ae6a19d66dbc3fabb5b6e175c289770c631",
+          "size": 21922
         }
       ]
     },
