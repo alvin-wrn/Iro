@@ -4,6 +4,7 @@
 #include "dock/dock.h"
 #include "panels/swatches.h"
 #include "platform/fs.h"
+#include "ui/values.h"
 
 Config config = { .language = "en", .theme = "iro-dark" };
 
@@ -52,6 +53,7 @@ void config_load(const char *dir)
     assist_load(json_get(j, "assist"));
     swatches = (Swatches){ json_bool(j, "swatches", false), (int)json_num(j, "harmony", 0) };
     json_each(d, json_get(j, "disabled")) if (d->type == JSON_STR) vec_push(&disabled, mem_strdup(d->str));
+    json_each(f, json_get(j, "folded")) if (f->type == JSON_STR) section_fold(f->str, true);
 }
 
 void config_apply_layout(void)
@@ -78,6 +80,9 @@ void config_save(void)
     jw_end(&w, '}');
     jw_begin(&w, "disabled", '[');
     for (int i = 0; i < disabled.n; i++) jw_str(&w, NULL, disabled.v[i]);
+    jw_end(&w, ']');
+    jw_begin(&w, "folded", '[');
+    for (int i = 0; i < sections_folded(); i++) jw_str(&w, NULL, section_folded(i));
     jw_end(&w, ']');
     assist_save(&w, "assist");
     jw_bool(&w, "swatches", swatches.on);

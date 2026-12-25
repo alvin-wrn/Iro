@@ -21,6 +21,7 @@ extern const char *const tool_families[TOOL_FAMILIES];      /* keys of the langu
 typedef struct {
     char id[64];
     ToolFamily family;
+    bool apart;                 /* in the bar, a little away from the one before: another part of its family */
     char name[64];              /* a key of the language file, or the text itself */
     char icon[256];
     int key;                    /* chosen with this key; 0 = none */
@@ -58,9 +59,10 @@ void tool_brushes_keep(void);    /* as they are now, for the next time */
 void tool_brush_shape(Nib *n, double reach, const char *name);        /* takes it, for the brush, or the eraser if it is that; and takes the tool */
 void tool_guide_register(void);
 void tool_relate_register(void);
-void tool_relate(int kind, int slot);   /* takes it, for that kind of relation or -1, the same one; slot: see ties.h */
+void tool_relate(int kind);     /* takes the one of that kind of relation, with what is chosen already */
 void tool_text_register(void);
 void tool_white_register(void);
 void tool_view_register(void);
+void tool_pick_color(float x, float y);         /* what is seen in that place of the picture becomes the colour in use */
 
 #endif

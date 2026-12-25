@@ -2,8 +2,9 @@
    there. Its pixels stay as they are: it is one of its effects. */
 #include "doc/edit.h"
 #include "i18n/lang.h"
+#include "tools/sections.h"
 #include "tools/tool.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static double around = 2;
 
@@ -19,11 +20,10 @@ static float options(Rect r, void *user)
 {
     (void)user;
     float y = r.y0;
-    slider(ui_id("around", 0), cut_top(&r, dp(ROW_H)), tr("white.around"), &around, 1, 50, 2, " px");
-    cut_top(&r, dp(ROW_GAP));
+    Values f = values(&r, 1);
+    value_next(&f, ui_id("around", 0), tr("white.around"), &around, 1, 50, false, " px");
     if (button(ui_id("auto", 0), cut_top(&r, dp(BUTTON_H)), tr("white.auto"), BUTTON_PLAIN, project_canvas() != NULL)) edit_do((Edit){ .kind = EDIT_LAYER_WHITE });
-    cut_top(&r, dp(8));
-    cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr("tool.white.hint"), true));
+    section_help(&r, "tool.white.hint");
     return r.y0 - y;
 }
 

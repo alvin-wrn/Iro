@@ -6,8 +6,9 @@
 #include "doc/paint.h"
 #include "i18n/lang.h"
 #include "tools/links.h"
+#include "tools/sections.h"
 #include "tools/tool.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static struct { u32 layer, gesture; float x, y; int box[4]; bool known; } drag;
 
@@ -48,13 +49,9 @@ static float options(Rect r, void *user)
 {
     (void)user;
     float y = r.y0;
-    toggle(ui_id("snap", 0), cut_top(&r, dp(20)), tr("magnet.on"), &assist.snap);
-    cut_top(&r, dp(ROW_GAP));
-    slider(ui_id("range", 0), cut_top(&r, dp(ROW_H)), tr("magnet.range"), &assist.range, 1, 60, 1.5, " px");
-    cut_top(&r, dp(ROW_GAP));
-    slider(ui_id("force", 0), cut_top(&r, dp(ROW_H)), tr("magnet.force"), &assist.force, 0, 100, 1, " %");
+    section_magnet(&r);
+    section_help(&r, "tool.move.hint");
     cut_top(&r, dp(8));
-    cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr("tool.move.hint"), true));
     link_follow(&r);
     return r.y0 - y;
 }

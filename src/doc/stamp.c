@@ -1,9 +1,11 @@
 #include "doc/stamp.h"
+#include "doc/pieces.h"
 #include "jobs/jobs.h"
 
 #define LARGEST 4096                    /* beyond that it is only made larger */
+#define SHARPEST 8192                   /* the same for curves: what they lose is seen sooner */
 
-typedef struct { const Nib *nib; u16 *v; int n; float edge; } Making;
+typedef struct { const Nib *nib; u16 *v; int n; float edge; const u8 *in; bool even; } Making;
 
 static void draw_rows(int part, void *user)
 {
@@ -16,6 +18,43 @@ static void draw_rows(int part, void *user)
         float in = f <= 0 ? 0 : fclamp((f - NIB_EDGE) / (fmax2(hypotf(g[0], g[1]), .05f) * step) + .5f, 0, 1);
         m->v[y * m->n + x] = (u16)(in * k * 65535 + .5f);
     }
+}
+
+/* With curves, what is in them is known exactly. */
+static void curved_rows(int part, void *user)
+{
+    const Making *m = user;
+    const Nib *nib = m->nib;
+    float step = 2 * m->edge * nib->reach / (float)m->n;
+    for (int y = part * 16; y < imin(m->n, part * 16 + 16); y++) for (int x = 0; x < m->n; x++) {
+        size_t i = (size_t)y * (size_t)m->n + (size_t)x;
+        float k = 1;
+        if (!m->in[i]) continue;
+        if (!m->even && nib_field(nib, nib->cx - m->edge * nib->reach + ((float)x + .5f) * step, nib->cy - m->edge * nib->reach + ((float)y + .5f) * step, NULL, &k) <= 0) k = 1;
+        m->v[i] = (u16)((float)m->in[i] * k * 257 + .5f);
+    }
+}
+
+static void draw_curves(Nib *of, u16 *v, int n, float edge)
+{
+    double side = 2 * edge * nib_wide(of), k = n / side;
+    u8 *in = mem_alloc((size_t)n * (size_t)n);
+    bool even = true;
+    for (int i = 0; i < of->w * of->h && even; i++) even = !of->at[i] || of->at[i] == 255;
+    pieces_mask(of->form, k, (double)n / 2 - (of->x0 + of->cx * of->cell) * k, (double)n / 2 - (of->y0 + of->cy * of->cell) * k, (Mask){ in, n, n, n });
+    jobs_for((n + 15) / 16, curved_rows, &(Making){ of, v, n, edge, in, even });
+    mem_free(in);
+}
+
+float stamp_at(const Stamp *s, float x, float y)
+{
+    int n = s->levels ? s->n[0] : 0;
+    float k = (float)n / (2 * s->edge), a = x * k + (float)n / 2 - .5f, b = y * k + (float)n / 2 - .5f;
+    if (!n || !(a >= 0 && b >= 0 && a < (float)(n - 1) && b < (float)(n - 1))) return 0;
+    const u16 *at = s->v[0] + (int)b * n + (int)a;
+    a -= floorf(a);
+    b -= floorf(b);
+    return (((float)at[0] * (1 - a) + (float)at[1] * a) * (1 - b) + ((float)at[n] * (1 - a) + (float)at[n + 1] * a) * b) / 65535;
 }
 
 void stamp_free(Stamp *s)
@@ -34,21 +73,23 @@ void stamp_make(Stamp *s, Nib *of, float r)
     s->r = r;
     if (of->reach <= 0) return;
     s->edge = 1.01f + 2 / fmin2(r, LARGEST / 4.f);
-    float seen = 2 * s->edge * r, fine = 4 * s->edge * of->reach;       /* two at least in each point: less would miss some */
+    int most = of->form ? SHARPEST : LARGEST;
+    float seen = 2 * s->edge * r, fine = of->form ? 16 : 4 * s->edge * of->reach;       /* two at least in each point: less would miss some */
     int n = (int)ceilf(fmax2(seen, fine));
     if (seen < fine) { int k = 16; while (k < n) k *= 2; n = k; }
     else n = (n + 15) / 16 * 16;
-    n = imin(n, LARGEST);
+    n = imin(n, most);
     s->n[0] = n;
     s->v[0] = mem_alloc((size_t)n * (size_t)n * sizeof(u16));
-    jobs_for((n + 15) / 16, draw_rows, &(Making){ of, s->v[0], n, s->edge });
+    if (of->form) draw_curves(of, s->v[0], n, s->edge);
+    else jobs_for((n + 15) / 16, draw_rows, &(Making){ of, s->v[0], n, s->edge, NULL, false });
     for (s->levels = 1; s->levels < STAMP_LEVELS && n > 2 && n % 2 == 0; s->levels++, n /= 2) {
         const u16 *a = s->v[s->levels - 1];
         int half = n / 2;
         u16 *o = mem_alloc((size_t)half * (size_t)half * sizeof *o);
         for (int y = 0; y < half; y++) for (int x = 0; x < half; x++) {
-            const u16 *p = a + y * 2 * n + x * 2;
-            o[y * half + x] = (u16)(((u32)p[0] + p[1] + p[n] + p[n + 1] + 2) / 4);
+            const u16 *p = a + (size_t)y * 2 * (size_t)n + x * 2;
+            o[(size_t)y * (size_t)half + (size_t)x] = (u16)(((u32)p[0] + p[1] + p[n] + p[n + 1] + 2) / 4);
         }
         s->n[s->levels] = half;
         s->v[s->levels] = o;

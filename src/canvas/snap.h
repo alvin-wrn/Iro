@@ -41,5 +41,6 @@ typedef struct {
 } SnapHold;
 SnapHold snap_hold(void);
 void snap_release(void);
+void snap_on(int guide);                /* that guide holds something, whoever put it there; -1: nothing does */
 
 #endif

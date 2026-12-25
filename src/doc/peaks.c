@@ -168,13 +168,11 @@ Nib *peaks_nib(const Peaks *p)
     bool same = true;
     for (int i = 0; i < p->n; i++) same &= p->at[i].by == 0;
     if (same) return nib_ref(p->base);
-    Nib *n = nib_new(b->w, b->h);
+    Nib *n = nib_copy(b);                /* the silhouette is the same */
     Run r = { p, scatter_of(p), n };
     jobs_for(b->h, row, &r);
     scatter_free(r.s);
-    n->cx = b->cx;                      /* they come from the silhouette, and it is the same */
-    n->cy = b->cy;
-    n->reach = b->reach;
+
     return n;
 }
 

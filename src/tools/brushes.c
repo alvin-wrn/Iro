@@ -1,6 +1,8 @@
 /* The brush and the eraser: the same tool with settings of its own each. */
 #include "app/brush_book.h"
 #include "canvas/assist.h"
+#include "canvas/follow.h"
+#include "canvas/guides.h"
 #include "canvas/snap.h"
 #include "canvas/view.h"
 #include "core/str.h"
@@ -9,10 +11,11 @@
 #include "i18n/lang.h"
 #include "tools/color.h"
 #include "tools/nib_editor.h"
+#include "tools/sections.h"
 #include "tools/sway_editor.h"
 #include "tools/tool.h"
 #include "ui/menu.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static BrushSet sets[2];                /* the brush and the eraser */
 
@@ -24,12 +27,15 @@ static Brush made(const BrushSet *s)
                     .by_size = s->by_size, .by_flow = s->by_flow, .nib = s->nib, .sway = brush_sway(s) };
 }
 
-/* The magnet also pulls the brush, if that was asked for. */
+/* With the magnet, along the guides that are seen; Alt lets go of them. */
+static bool guided(bool alt) { return assist.snap && assist.strokes && assist.guides && !alt; }
+
 static void go(const ToolEvent *e)
 {
-    float x = e->x, y = e->y;
-    if (assist.strokes && !e->alt && project_canvas()) snap_point(project_canvas(), view_reach(assist.range), &x, &y);
-    paint_pressed(x, y, e->pressure);
+    const Canvas *c = project_canvas();
+    if (!c) return;
+    follow_to(c, project_current()->aspect, view_reach(assist.range), fmax(.5, view_reach(2)), e->x, e->y, e->pressure, !guided(e->alt), paint_pressed);
+    snap_on(follow_guide());
 }
 
 static void down(const ToolEvent *e, void *user)
@@ -38,16 +44,25 @@ static void down(const ToolEvent *e, void *user)
     b.color = color_rgb();
     b.erase = which(user) || e->eraser;
     paint_begin(&b);
+    follow_begin();
     go(e);
 }
 
 static void move(const ToolEvent *e, void *user) { (void)user; go(e); }
 static void up(const ToolEvent *e, void *user) { (void)e; (void)user; paint_end(); }
+/* Where it would begin, before it does. */
+static void over(const ToolEvent *e, bool here, void *user)
+{
+    double x, y;
+    (void)user;
+    if (here && !in.down[MOUSE_LEFT] && !e->ctrl && guided(e->alt) && follow_near(project_canvas(), project_current()->aspect, view_reach(assist.range), e->x, e->y, &x, &y)) guides_dot(x, y, 3, theme.accent);
+}
+
 static float size(void *user) { return (float)((const BrushSet *)user)->size * 2; }
 
 static void resize(void *user, float to)
 {
-    ((BrushSet *)user)->size = fclamp(floorf(to + .5f), 1, 2000) / 2;
+    ((BrushSet *)user)->size = fmin(2 * BRUSH_MOST, fmax(1, floor(to + .5))) / 2;
     ui_dirty_all();
 }
 
@@ -184,35 +199,32 @@ static float options(Rect r, void *user)
     BrushSet *s = user;
     int id = which(s);
     float y = r.y0;
-    struct { const char *key; double *v, lo, hi, curve; const char *unit; } rows[] = {
-        { "brush.size", &s->size, .5, 1000, 2.5, " px" },
-        { "brush.opacity", &s->opacity, 1, 100, 1, " %" },
-        { "brush.flow", &s->flow, 1, 100, 1, " %" },
-        { "brush.spacing", &s->spacing, 1, 400, 2, " %" },
-    };
     kept(cut_top(&r, dp(ROW_H)), s);
     cut_top(&r, dp(ROW_GAP));
-    sample(cut_top(&r, dp(56)), s);
-    cut_top(&r, dp(ROW_GAP));
-    for (int i = 0; i < COUNT(rows); i++) {
-        slider(ui_id(rows[i].key, id), cut_top(&r, dp(ROW_H)), tr(rows[i].key), rows[i].v, rows[i].lo, rows[i].hi, rows[i].curve, rows[i].unit);
-        cut_top(&r, dp(ROW_GAP));
+    sample(cut_top(&r, dp(48)), s);
+
+    if (section(&r, "brush.stroke")) {
+        Values f = values(&r, 2);
+        double wide = s->size * 2;
+        if (value_next(&f, ui_id("size", id), tr("brush.size"), &wide, 1, 2 * BRUSH_MOST, true, " px")) s->size = wide / 2;
+        value_next(&f, ui_id("spacing", id), tr("brush.spacing"), &s->spacing, 1, 400, false, " %");
+        value_next(&f, ui_id("opacity", id), tr("brush.opacity"), &s->opacity, 1, 100, false, " %");
+        value_next(&f, ui_id("flow", id), tr("brush.flow"), &s->flow, 1, 100, false, " %");
     }
-    cut_top(&r, dp(6));
-    nib_editor(&r, id, &s->nib, 0);
-    cut_top(&r, dp(6));
-    sway_editor(&r, id, s->sway);
-    cut_top(&r, dp(2));
-    toggle(ui_id("by size", id), cut_top(&r, dp(20)), tr("brush.by.size"), &s->by_size);
-    toggle(ui_id("by flow", id), cut_top(&r, dp(20)), tr("brush.by.flow"), &s->by_flow);
+    if (section(&r, "nib.title")) nib_editor(&r, id, &s->nib);
+    if (section(&r, "sway")) sway_editor(&r, id, s->sway);
+    if (section(&r, "brush.pen")) {
+        toggle(ui_id("by size", id), cut_top(&r, dp(20)), tr("brush.by.size"), &s->by_size);
+        toggle(ui_id("by flow", id), cut_top(&r, dp(20)), tr("brush.by.flow"), &s->by_flow);
+    }
+    section_follow(&r);
     return r.y0 - y;
 }
-
 void tool_brush_shape(Nib *n, double reach, const char *name)
 {
     int k = !strcmp(tool_current()->id, "eraser");
     nib_editor_put(k, &sets[k].nib, n);
-    sets[k].size = fmin(1000, fmax(.5, floor(reach * 10 + .5) / 10));
+    sets[k].size = fmin(BRUSH_MOST, fmax(.5, floor(reach * 10 + .5) / 10));
     str_copy(sets[k].name, sizeof sets[k].name, name);
     tool_choose(k ? "eraser" : "brush");
     ui_dirty_all();
@@ -224,7 +236,7 @@ void tool_brushes_register(void)
 {
     if (!book_last(sets)) for (int i = 0; i < 2; i++) sets[i] = brush_usual(i == 1);
     tool_add(&(Tool){ .id = "brush", .name = "tool.brush", .icon = "brush", .key = 'B', .cursor = CURSOR_NONE,
-                      .down = down, .every = true, .move = move, .up = up, .options = options, .size = size, .resize = resize, .outline = outline, .user = &sets[0] });
+                      .down = down, .every = true, .move = move, .up = up, .options = options, .size = size, .resize = resize, .outline = outline, .over = over, .user = &sets[0] });
     tool_add(&(Tool){ .id = "eraser", .name = "tool.eraser", .icon = "eraser", .key = 'E', .cursor = CURSOR_NONE,
-                      .down = down, .every = true, .move = move, .up = up, .options = options, .size = size, .resize = resize, .outline = outline, .user = &sets[1] });
+                      .down = down, .every = true, .move = move, .up = up, .options = options, .size = size, .resize = resize, .outline = outline, .over = over, .user = &sets[1] });
 }

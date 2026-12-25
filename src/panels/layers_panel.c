@@ -13,10 +13,11 @@
 #include "panels/panel.h"
 #include "panels/picks.h"
 #include "panels/thumbs.h"
+#include "panels/tie_props.h"
 #include "tools/color.h"
 #include "ui/list.h"
 #include "ui/menu.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 #define ROW 34.f
 #define LOW 24.f                /* that of a guide or of a group */
@@ -40,19 +41,19 @@ static void mixing(Rect *c, const Layer *l)
     }
     int blend = (int)l->blend;
     Rect row = cut_top(c, dp(ROW_H));
-    Rect marks = cut_right(&row, dp(ROW_H * 2 + 2));
-    cut_right(&row, dp(ROW_GAP));
     if (dropdown(ui_id("blend", 0), row, names, BLEND_COUNT, groups, &blend)) edit_do((Edit){ .kind = EDIT_LAYER_BLEND, .a = blend });
+    cut_top(c, dp(ROW_GAP));
+    row = cut_top(c, dp(ROW_H));
+    Rect marks = cut_right(&row, dp(ROW_H * 2 + 2));
     if (icon_button(ui_id("alpha", 0), cut_left(&marks, dp(ROW_H)), "keep-alpha", tr("layer.keep.alpha"), l->keep_alpha))
         edit_do((Edit){ .kind = EDIT_LAYER_KEEP_ALPHA, .a = !l->keep_alpha });
     if (icon_button(ui_id("lock", 0), cut_right(&marks, dp(ROW_H)), l->locked ? "lock" : "unlock", tr("layer.lock"), l->locked))
         edit_do((Edit){ .kind = EDIT_LAYER_LOCKED, .a = !l->locked });
-    cut_top(c, dp(ROW_GAP));
-    /* while it is dragged the slider goes ahead of the project */
+    /* while it is dragged the number goes ahead of the project */
     static double opacity;
     static u32 of, gesture;
     if (of != l->id || gesture != ui_gesture() || !in.down[MOUSE_LEFT]) opacity = l->opacity;
-    if (slider(ui_id("opacity", 0), cut_top(c, dp(ROW_H)), tr("layer.opacity"), &opacity, 0, 100, 1, " %")) {
+    if (value_field(ui_id("opacity", 0), cut_left(&row, fmin2(rect_w(row) - dp(8), dp(118))), tr("layer.opacity"), &opacity, 0, 100, false, " %")) {
         of = l->id;
         gesture = ui_gesture();
         edit_do((Edit){ .kind = EDIT_LAYER_OPACITY, .a = (int)opacity, .gesture = gesture });
@@ -74,7 +75,7 @@ static Rect begin(const Nested *n, Rect r, bool hidden, bool veiled, Act *a)
 /* What a click does to what is chosen. With several, a drag takes them all, and only a click leaves one. */
 static void choose(const Canvas *c, u32 id, Act a)
 {
-    if (a.pressed || a.menu) fx_pick(c, 0, -1);
+    if (a.pressed || a.menu) { fx_pick(c, 0, -1); ties.chosen = 0; }
     if (a.pressed) handles_show(id);
     PickHow how = in.shift ? PICK_RANGE : in.ctrl ? PICK_MORE : PICK_ONE;
     bool several = picks_count() > 1 && picks_has(id);
@@ -159,7 +160,7 @@ static void folder_row(const Canvas *c, const Layer *l, int at, Fold f, Rect r)
     bool shown = false, open = fold_is_open(l->id, f), unseen = layer_unseen(l);
     for (int i = 0; e && i < e->n; i++) shown |= !e->v[i].off;
     for (int i = at + 1; !e && i < end; i++) shown |= !c->guide.v[canvas_find_guide(c, c->tree.v[i].id)].hidden;
-    int id = (int)(l->id * 4 + (u32)f);
+    int id = (int)(l->id * FOLDS + (u32)f);
     Rect t = r, eye = cut_left(&t, dp(24));
     Act a = ui_act(ui_id("folder", id), t);
     if (a.hot) draw_rect(r, dp(3), theme.raised);
@@ -188,7 +189,7 @@ static void show_refs(u32 layer, int marks) { edit_do((Edit){ .kind = EDIT_NODE_
 
 static void refs_folder(u32 layer, int marks, bool unseen, int depth, Rect r)
 {
-    int id = (int)(layer * 4 + FOLD_REFS), count = 0;
+    int id = (int)(layer * FOLDS + FOLD_REFS), count = 0;
     bool open = fold_is_open(layer, FOLD_REFS);
     char s[16];
     Rect t = r, eye = cut_left(&t, dp(24));
@@ -222,6 +223,30 @@ static void ref_row(u32 layer, int marks, bool unseen, int k, int depth, Rect r)
     if (a.pressed) show_refs(layer, marks ^ 1 << k);
 }
 
+/* What ties a layer, or, with 0, only guides and the canvas. */
+static void ties_folder(const Canvas *c, u32 layer, int depth, Rect r)
+{
+    bool open = fold_is_open(layer, FOLD_TIES);
+    char s[16];
+    Act a = ui_act(ui_id("folder", (int)(layer * FOLDS + FOLD_TIES)), r);
+    if (a.hot) draw_rect(r, dp(3), theme.raised);
+    cut_left(&r, dp(24) + dp(STEP) * (float)imin(depth, 9));
+    draw_icon(cut_left(&r, dp(16)), open ? "chevron" : "chevron-right", 11, theme.muted);
+    draw_icon(cut_left(&r, dp(18)), "relations", 14, theme.muted);
+    cut_left(&r, dp(6));
+    snprintf(s, sizeof s, "%d", ties_of(c, layer));
+    draw_text(cut_right(&r, dp(24)), ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.muted, s);
+    draw_text(r, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.text, tr("relations"));
+    if (a.pressed) fold_set(layer, FOLD_TIES, !open);
+}
+
+static void one_tie(const Canvas *c, int i, u32 layer, int depth, Rect r)
+{
+    Rect t = r;
+    cut_left(&t, dp(24) + dp(STEP) * (float)imin(depth + 1, 10) + dp(3));
+    tie_row(project_current(), c, &c->relation.v[i], layer, r, t);
+}
+
 static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
 {
     bool on = l == canvas_layer(c);
@@ -245,6 +270,7 @@ static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
     draw_icon(fold, fold_is_open(l->id, FOLD_LAYER) ? "chevron" : "chevron-right", 11, ui_over(fold) ? theme.text : theme.muted);
     if (l->marks) draw_icon(cut_right(&t, dp(16)), "refs", 12, layer_unseen(l) ? theme.muted : REFS_COLOR);
     if (fx_of(c, l)) draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
+    if (c->relation.n && ties_of(c, l->id)) draw_icon(cut_right(&t, dp(16)), "relations", 12, theme.muted);
     if (l->follow || l->twins) draw_icon(cut_right(&t, dp(16)), "link", 12, theme.muted);
     if (l->live.of) draw_icon(cut_right(&t, dp(16)), "live", 12, theme.muted);
     if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : "picture", 12, theme.muted);
@@ -326,7 +352,7 @@ static void foot(Rect r, const Canvas *c)
 
 /* Which one of the tree, and where it is from the top of the list. layer: its place, if it is one; fx: 0 or more, which
    of its effects, or one of the others. The folders and the effects have the place of their layer in `at`. */
-enum { ITSELF = -1, THE_GUIDES = -2, THE_EFFECTS = -3, THE_REFS = -4, ONE_REF = -20 };     /* ONE_REF: and up from it, each kind of them */
+enum { ITSELF = -1, THE_GUIDES = -2, THE_EFFECTS = -3, THE_REFS = -4, THE_TIES = -5, ONE_REF = -20, ONE_TIE = -100 };     /* ONE_REF: and up from it, each kind of them; ONE_TIE: and down, each one of the canvas */
 typedef struct { int at, fx, layer; float y, h; } Row;
 static VEC(Row) rows;
 
@@ -353,6 +379,10 @@ static float lay_out(const Canvas *c)
             for (int k = e && fold_is_open(n->id, FOLD_EFFECTS) ? e->n - 1 : -1; k >= 0; k--) y = low(i, k, layer, y);
             if (open) y = low(i, THE_REFS, layer, y);
             for (int k = 0; k < REF_GROUPS && open && fold_is_open(n->id, FOLD_REFS); k++) y = low(i, ONE_REF + k, layer, y);
+            if (open && ties_of(c, n->id)) {
+                y = low(i, THE_TIES, layer, y);
+                for (int k = 0; k < c->relation.n && fold_is_open(n->id, FOLD_TIES); k++) if (tie_touches(c, &c->relation.v[k], n->id)) y = low(i, ONE_TIE - k, layer, y);
+            }
             int end = nest_end(c, i);
             if (open && end > i + 1) y = low(i, THE_GUIDES, layer, y);
             if (!open || !fold_is_open(n->id, FOLD_GUIDES)) i = end - 1;
@@ -472,6 +502,8 @@ static void draw(Rect r, void *user)
         const Layer *l = n->kind == NEST_LAYER ? &c->layer.v[rows.v[i].layer] : NULL;
         if (rows.v[i].fx >= 0) { if (fx_of(c, l) && rows.v[i].fx < fx_of(c, l)->n) fx_row(c, l, rows.v[i].fx, n->depth, s); }
         else if (rows.v[i].fx == THE_REFS) refs_folder(l->id, l->marks, layer_unseen(l), n->depth, s);
+        else if (rows.v[i].fx == THE_TIES) ties_folder(c, l->id, n->depth + 1, s);
+        else if (rows.v[i].fx <= ONE_TIE) { if (ONE_TIE - rows.v[i].fx < c->relation.n) one_tie(c, ONE_TIE - rows.v[i].fx, l->id, n->depth + 1, s); }
         else if (rows.v[i].fx < THE_REFS) ref_row(l->id, l->marks, layer_unseen(l), rows.v[i].fx - ONE_REF, n->depth, s);
         else if (rows.v[i].fx != ITSELF) folder_row(c, l, rows.v[i].at, rows.v[i].fx == THE_GUIDES ? FOLD_GUIDES : FOLD_EFFECTS, s);
         else if (l) layer_row(c, n, l, s);
@@ -480,6 +512,11 @@ static void draw(Rect r, void *user)
     }
     if (list.dragging) (list.held >> 31 ? drop_fx : drop)(c, (Rect){ b.x0, top, b.x1, top + high }, view);
     b.y0 += high;
+    if (ties_of(c, 0)) {
+        ties_folder(c, 0, 0, cut_top(&b, dp(LOW)));
+        cut_top(&b, dp(1));
+        for (int k = 0; k < c->relation.n && fold_is_open(0, FOLD_TIES); k++) if (tie_touches(c, &c->relation.v[k], 0)) { one_tie(c, k, 0, 0, cut_top(&b, dp(LOW))); cut_top(&b, dp(1)); }
+    }
     paper_row(c, cut_top(&b, dp(ROW)));
     if (fold_is_open(0, FOLD_LAYER)) {
         cut_top(&b, dp(1));

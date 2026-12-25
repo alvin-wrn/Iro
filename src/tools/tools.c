@@ -7,7 +7,7 @@ static char current[64] = "brush";
 
 static int rank(const Tool *t)
 {
-    static const int at[TOOL_FAMILIES] = { [TOOLS_CHOOSE] = 0, [TOOLS_IMAGE] = 1, [TOOLS_GUIDES] = 2, [TOOLS_VIEW] = 3 };
+    static const int at[TOOL_FAMILIES] = { [TOOLS_GUIDES] = 0, [TOOLS_CHOOSE] = 1, [TOOLS_IMAGE] = 2, [TOOLS_VIEW] = 3 };
     return at[t->family];
 }
 
@@ -35,6 +35,7 @@ const Tool *tool_at(int i) { return all.v[i]; }
 const Tool *tool_current(void)
 {
     for (int i = 0; i < all.n; i++) if (!strcmp(all.v[i]->id, current)) return all.v[i];
+    for (int i = 0; i < all.n; i++) if (!strcmp(all.v[i]->id, "move")) return all.v[i];
     return all.v[0];            /* the extension it came from is gone */
 }
 

@@ -13,7 +13,7 @@
 
 #define DEG (3.14159265358979323846 / 180)
 
-Ties ties = { .slot = -1 };
+Ties ties;
 const char *const angle_units[ANGLE_UNITS] = { "\xC2\xB0", "rad", "gon", "rev" };
 
 /* Where each one was drawn the last time, to know which one the mouse is on. */
@@ -125,33 +125,6 @@ void ties_add(const Project *p, const Canvas *c, RelationKind kind)
     asked = clock_now();
 }
 
-static const struct { RelationKind kind; const char *icon, *text; } kinds[] = {
-    { REL_DISTANCE, "dimension", "relation.distance" }, { REL_ANGLE, "angle", "relation.angle" },
-    { REL_JOIN, "coincident", "relation.coincident" }, { REL_EQUAL, "equal", "relation.equal" },
-    { REL_PARALLEL, "parallel", "relation.parallel" }, { REL_SQUARE, "perpendicular", "relation.perpendicular" },
-    { REL_TANGENT, "tangent", "relation.tangent" },
-};
-
-int ties_buttons(Rect *c, int on)
-{
-    int hit = -1;
-    for (int i = 0; i < COUNT(kinds); i += 2) {
-        Rect row = cut_top(c, dp(BUTTON_H));
-        float half = floorf((rect_w(row) - dp(4)) / 2);
-        for (int k = i; k < i + 2 && k < COUNT(kinds); k++) {
-            Rect r = cut_left(&row, half);
-            bool now = on == (int)kinds[k].kind;
-            if (button(ui_id("tie", k), r, "", BUTTON_PLAIN, true)) hit = (int)kinds[k].kind;
-            if (now) draw_rect(r, dp(3), theme.press);
-            cut_left(&r, dp(4));
-            draw_icon(cut_left(&r, dp(22)), kinds[k].icon, 14, theme.accent);
-            draw_text(r, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, now ? theme.accent : theme.text, tr(kinds[k].text));
-            cut_left(&row, dp(4));
-        }
-        cut_top(c, dp(ROW_GAP));
-    }
-    return hit;
-}
 static const Relation *find(const Canvas *c, u32 id)
 {
     for (int i = 0; c && i < c->relation.n; i++) if (c->relation.v[i].id == id) return &c->relation.v[i];

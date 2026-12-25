@@ -246,6 +246,11 @@ static void shapes(void)
     CHECK(gives("k = s.silhouette(20)!\n[k.length, k[0].length]", "[10, 20]") && gives("k = s.silhouette(4, 9)!\n[k.length, k[0].length]", "[9, 4]"));
     CHECK(gives("e = Layer(\"e\")\ne.paint([[450, 300]], size = 100, shape = s.silhouette()!, color = #ff0000)\n[abs(e.width - 2 * e.height) < 6, e.width > 80]", "[true, true]"));
     CHECK(gives("[Layer(\"empty\").silhouette()!.length]", "[0]"));
+    /* and as curves */
+    CHECK(gives("o = s.outline()!\n[o.length > 10, Layer(\"empty\").outline()! == \"\"]", "[true, true]"));
+    CHECK(gives("v = Layer(\"v\")\nv.paint([[450, 300]], size = 100, shape = o, color = #ff0000)\n[abs(v.width - 2 * v.height) < 6, v.width > 80]", "[true, true]"));
+    CHECK(gives("t = Layer(\"t\")\nt.paint([[300, 300]], size = 200, shape = \"M0 0H10V10H0Z M3 3V7H7V3Z\", color = #ff0000)\n[t.width == t.height, t.width > 130]", "[true, true]"));
+    CHECK(fails("v.paint([[1, 1]], shape = \"M0 0\")", "script.arguments", 1));
 }
 
 static void texts(void)

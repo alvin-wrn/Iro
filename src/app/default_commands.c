@@ -112,12 +112,11 @@ static void tie(void *kind)
     RelationKind k = (RelationKind)(intptr_t)kind;
     if (ties_can(project_current(), project_canvas(), k)) { ties_add(project_current(), project_canvas(), k); return; }
     if (ties.n == 2) ties.n = 0;
-    tool_relate((int)k, -1);
+    tool_relate((int)k);
 }
-ACT(tie_layer, ties_pick((End){ .kind = END_LAYER, .id = layer()->id, .part = 1 + 4 }, true); dock_open("relations"))
+ACT(tie_layer, ties_pick((End){ .kind = END_LAYER, .id = layer()->id, .part = 1 + 4 }, false); tool_relate(REL_DISTANCE))
 ACT(tie_edit, ties_edit())
 ACT(tie_delete, ties_remove())
-ACT(relations, dock_open("relations"))
 ACT(letters, dock_open("letters"))
 
 ACT(group_add, picks_group(); dock_open("layers"))
@@ -138,6 +137,7 @@ static void delete_key(void *u)
     (void)u;
     if (the_fx()) fx_delete(NULL);
     else if (the_guide()) edit_do((Edit){ .kind = EDIT_NODE_DELETE, .node = the_guide()->id });
+    else if (ties.chosen) ties_remove();
     else command_run("layer.clear");
 }
 
@@ -286,7 +286,7 @@ void commands_register(void)
         { .id = "relation.parallel", .label = "relation.parallel", .icon = "parallel", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_PARALLEL },
         { .id = "relation.square", .label = "relation.perpendicular", .icon = "perpendicular", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_SQUARE },
         { .id = "relation.tangent", .label = "relation.tangent", .icon = "tangent", .menu = "relation.new", .group = 0, .run = tie, .enabled = has, .user = (void *)REL_TANGENT },
-        { .id = "relation.open", .label = "panel.relations", .icon = "relations", .menu = "relation.new relation", .group = 2, .run = relations, .enabled = has },
+        { .id = "relation.props", .label = "panel.options", .icon = "sliders", .menu = "relation", .group = 2, .run = guide_props_, .enabled = has },
         { .id = "relation.edit", .label = "relation.edit", .icon = "edit", .menu = "relation", .group = 0, .run = tie_edit, .enabled = has_number },
         { .id = "relation.delete", .label = "relation.delete", .icon = "trash", .menu = "relation", .group = 0, .run = tie_delete, .enabled = has_number },
 

@@ -12,7 +12,7 @@
 #include "tools/color.h"
 #include "ui/menu.h"
 #include "ui/relief.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 #define FINE 2                          /* the picture is made this much larger, and seen smooth */
 
@@ -389,12 +389,11 @@ static bool made(Rect r, Fx *f, int i, u32 layer)
 
 /* ---- all of it ---- */
 
-static bool length(Rect *c, Fx *f, int i, int side, const char *key, bool *dragged)
+static bool length(Values *flow, Fx *f, int i, int side, const char *key, bool *dragged)
 {
     double d = f->v[side];
     const FxValue *v = &fx_info[FX_HALO].value[side];
-    bool hit = slider(ui_id("length", i * 8 + side), cut_top(c, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit);
-    cut_top(c, dp(ROW_GAP));
+    bool hit = value_next(flow, ui_id("length", i * 8 + side), tr(key), &d, v->lo, v->hi, v->curve > 1, v->unit);
     if (hit) { halo_length(f, side, (float)d); *dragged = true; }
     return hit;
 }
@@ -435,43 +434,47 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
         else {
             double o = (double)(p->color >> 24) / 2.55;
             cut_right(&row, dp(ROW_GAP));
-            if (slider(ui_id("strength", i), row, tr("halo.opacity"), &o, 0, 100, 1, " %")) { p->color = (p->color & 0xFFFFFF) | (u32)(o * 2.55 + .5) << 24; changed = *dragged = true; }
+            if (value_field(ui_id("strength", i), cut_left(&row, fmin2(rect_w(row), dp(118))), tr("halo.opacity"), &o, 0, 100, false, " %")) { p->color = (p->color & 0xFFFFFF) | (u32)(o * 2.55 + .5) << 24; changed = *dragged = true; }
         }
         cut_top(c, dp(ROW_GAP));
     } else cut_top(c, draw_paragraph(*c, TEXT_SMALL, theme.muted, tr(relief ? "halo.turn.hint" : "halo.hint"), true) + dp(ROW_GAP));
 
-    Even even = (Even)f->v[HALO_SYMMETRY];
-    const char *names[EVEN_COUNT];
-    for (int k = 0; k < EVEN_COUNT; k++) { snprintf(key, sizeof key, "halo.even.%s", even_ids[k]); names[k] = tr(key); }
-    int now = (int)even;
-    if (dropdown(ui_id("even", i), labelled(c, tr("fx.halo.symmetry"), 76), names, EVEN_COUNT, NULL, &now)) { halo_set_even(f, (Even)now); if (ours) forget_all(); changed = true; }
+    if (section(c, "halo.reach")) {
+        Even even = (Even)f->v[HALO_SYMMETRY];
+        const char *names[EVEN_COUNT];
+        for (int k = 0; k < EVEN_COUNT; k++) { snprintf(key, sizeof key, "halo.even.%s", even_ids[k]); names[k] = tr(key); }
+        int now = (int)even;
+        if (dropdown(ui_id("even", i), labelled(c, tr("fx.halo.symmetry"), 76), names, EVEN_COUNT, NULL, &now)) { halo_set_even(f, (Even)now); if (ours) forget_all(); changed = true; }
 
-    if (even == EVEN_ALL) changed |= length(c, f, i, HALO_RIGHT, "halo.length", dragged);
-    else {
-        bool sides = even == EVEN_BOTH || even == EVEN_SIDES, updown = even == EVEN_BOTH || even == EVEN_UPDOWN;
-        changed |= length(c, f, i, HALO_RIGHT, sides ? "halo.length.sides" : "fx.halo.right", dragged);
-        if (!sides) changed |= length(c, f, i, HALO_LEFT, "fx.halo.left", dragged);
-        changed |= length(c, f, i, HALO_UP, updown ? "halo.length.updown" : "fx.halo.up", dragged);
-        if (!updown) changed |= length(c, f, i, HALO_DOWN, "fx.halo.down", dragged);
-    }
-    for (int k = HALO_X; k <= HALO_Y; k++) {
-        double d = f->v[k];
-        const FxValue *v = &fx_info[FX_HALO].value[k];
-        snprintf(key, sizeof key, "fx.halo.%s", v->id);
-        if (slider(ui_id("moved", i * 2 + k), cut_top(c, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
-        cut_top(c, dp(ROW_GAP));
+        Values flow = values(c, 2);
+        if (even == EVEN_ALL) changed |= length(&flow, f, i, HALO_RIGHT, "halo.length", dragged);
+        else {
+            bool sides = even == EVEN_BOTH || even == EVEN_SIDES, updown = even == EVEN_BOTH || even == EVEN_UPDOWN;
+            changed |= length(&flow, f, i, HALO_RIGHT, sides ? "halo.length.sides" : "fx.halo.right", dragged);
+            if (!sides) changed |= length(&flow, f, i, HALO_LEFT, "fx.halo.left", dragged);
+            changed |= length(&flow, f, i, HALO_UP, updown ? "halo.length.updown" : "fx.halo.up", dragged);
+            if (!updown) changed |= length(&flow, f, i, HALO_DOWN, "fx.halo.down", dragged);
+        }
+        for (int k = HALO_X; k <= HALO_Y; k++) {
+            double d = f->v[k];
+            const FxValue *v = &fx_info[FX_HALO].value[k];
+            snprintf(key, sizeof key, "fx.halo.%s", v->id);
+            if (value_next(&flow, ui_id("moved", i * 2 + k), tr(key), &d, v->lo, v->hi, v->curve > 1, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
+        }
     }
 
     /* what the light does; how big it is, only when it does something */
-    for (int k = HALO_TIPS; k <= HALO_LIGHT; k++) {
+    Values lit = values(c, 2);
+    bool open = section(c, "halo.light");
+    for (int k = HALO_TIPS; k <= HALO_LIGHT && open; k++) {
         double d = f->v[k];
         const FxValue *v = &fx_info[FX_HALO].value[k];
         if (k == HALO_LIGHT && f->v[HALO_TIPS] <= 0 && f->v[HALO_HOLLOWS] <= 0) break;
         snprintf(key, sizeof key, "fx.halo.%s", v->id);
-        if (slider(ui_id("light", i * 16 + k), cut_top(c, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
-        cut_top(c, dp(ROW_GAP));
+        if (value_next(&lit, ui_id("light", i * 16 + k), tr(key), &d, v->lo, v->hi, v->curve > 1, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
     }
 
+    if (!section(c, "halo.joins")) return changed;
     const char *modes[BLEND_COUNT];
     u8 groups[BLEND_COUNT];
     int blend = (int)f->v[HALO_BLEND];

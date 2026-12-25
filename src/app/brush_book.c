@@ -10,7 +10,7 @@ static bool loaded, had;
 
 BrushSet brush_usual(bool erase)
 {
-    BrushSet b = { .size = erase ? 24 : 12, .opacity = 100, .flow = erase ? 100 : 60, .spacing = 12, .by_size = true, .nib = nib_shape(1, 32, 32) };
+    BrushSet b = { .size = erase ? 24 : 12, .opacity = 100, .flow = erase ? 100 : 60, .spacing = 12, .by_size = true, .nib = nib_ready(1) };
     for (int i = 0; i < SWAYS; i++) b.sway[i] = sway_usual(i);
     return b;
 }
@@ -44,6 +44,15 @@ static void write(JsonOut *w, const char *key, const BrushSet *b)
     jw_num(w, "spacing", b->spacing);
     jw_bool(w, "bySize", b->by_size);
     jw_bool(w, "byFlow", b->by_flow);
+    if (n->form) {
+        StrBuf d = { 0 };
+        form_write(n->form, &d);
+        jw_str(w, "path", d.n ? d.s : "");
+        sb_free(&d);
+        jw_num(w, "left", n->x0);
+        jw_num(w, "top", n->y0);
+        jw_num(w, "point", n->cell);
+    }
     jw_num(w, "columns", n->w);
     jw_num(w, "rows", n->h);
     StrBuf s = { 0 };
@@ -67,6 +76,21 @@ static void write(JsonOut *w, const char *key, const BrushSet *b)
     jw_end(w, '}');
 }
 
+/* The curves it says, and what was in its points over them; one from before 0.22 has only those. */
+static Nib *shaped(const Json *j, Nib *points)
+{
+    const char *d = json_str(j, "path", "");
+    Form *f = d[0] ? form_read(d) : NULL;
+    if (f) {
+        points->x0 = json_num(j, "left", -1);
+        points->y0 = json_num(j, "top", -1);
+        points->cell = fmax(0, json_num(j, "point", 0));
+    }
+    Nib *n = f ? nib_curved(f, points) : nib_traced(points);
+    nib_free(points);
+    return n;
+}
+
 static int digit(char c) { return c >= '0' && c <= '9' ? c - '0' : (c | 32) >= 'a' && (c | 32) <= 'f' ? (c | 32) - 'a' + 10 : 0; }
 static double within(const Json *j, const char *key, double def, double lo, double hi) { double v = json_num(j, key, def); return v >= lo ? fmin(v, hi) : v < lo ? lo : def; }
 
@@ -76,7 +100,7 @@ static bool read(const Json *j, BrushSet *b)
     if (!j) return false;
     *b = brush_usual(false);
     str_copy(b->name, sizeof b->name, json_str(j, "name", ""));
-    b->size = within(j, "size", b->size, .5, 1000);
+    b->size = within(j, "size", b->size, .5, BRUSH_MOST);
     b->opacity = within(j, "opacity", 100, 1, 100);
     b->flow = within(j, "flow", 100, 1, 100);
     b->spacing = within(j, "spacing", 12, 1, 1000);
@@ -85,10 +109,11 @@ static bool read(const Json *j, BrushSet *b)
     const char *s = json_str(j, "points", "");
     int w = (int)within(j, "columns", 0, 0, NIB_MOST), h = (int)within(j, "rows", 0, 0, NIB_MOST);
     if (w && h && strlen(s) == (size_t)(w * h * 2)) {
+        Nib *n = nib_new(w, h);
+        for (int i = 0; i < w * h; i++) n->at[i] = (u8)(digit(s[i * 2]) * 16 + digit(s[i * 2 + 1]));
+        nib_settle(n);
         nib_free(b->nib);
-        b->nib = nib_new(w, h);
-        for (int i = 0; i < w * h; i++) b->nib->at[i] = (u8)(digit(s[i * 2]) * 16 + digit(s[i * 2 + 1]));
-        nib_settle(b->nib);
+        b->nib = shaped(j, n);
     }
     const Json *c = json_get(j, "changes");
     for (int i = 0; i < SWAYS; i++) {

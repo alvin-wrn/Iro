@@ -196,7 +196,7 @@ static void apply(const DockOp *o)
         if (n) {                /* together with the layers, which stay in front */
             tree_add_tab(n, "canvases", -1);
             tree_add_tab(n, "guides", -1);
-            tree_add_tab(n, "relations", -1);
+
             tree_add_tab(n, "formulas", -1);
             n->active = 0;
         }
@@ -241,7 +241,11 @@ static void apply(const DockOp *o)
         float rest = 0;
         bool column = o->side == SIDE_TOP || o->side == SIDE_BOTTOM;
         float size = p && !to && dock_tree.root ? (column ? 240 : p->size > 0 ? p->size : 280) : 280;
-        if (to) {
+        if (p && p->bar) size = p->size;         /* as thick at any side: when it is this low its tab goes beside it */
+        if (to && p && p->bar) {
+            rest = fmax2(size, (column ? rect_h(to->r) : rect_w(to->r)) / ui_scale() - size);
+            if (to->parent && to->parent->column == column) to->size = rest;
+        } else if (to) {
             /* half for each */
             rest = (column ? rect_h(to->r) : rect_w(to->r)) / ui_scale();
             size = rest / 2;
@@ -323,4 +327,17 @@ void dock_tell_visible(void)
 }
 
 void dock_save(JsonOut *w, const char *key) { dock_apply(); tree_save(&dock_tree, w, key); }
-void dock_load(const Json *j) { if (tree_load(&dock_tree, j)) ui_dirty_all(); }
+/* Until 0.21 the bar of tools was 38 thick; one kept from then, and never changed, is as thick as those of now. */
+static void slim(Node *n)
+{
+    const Panel *p = n->leaf && n->tab.n == 1 ? panel_find(n->tab.v[0]) : NULL;
+    if (p && p->bar && fabsf(n->size - 38) < 1) n->size = p->size;
+    for (int i = 0; i < n->kid.n; i++) slim(n->kid.v[i]);
+}
+
+void dock_load(const Json *j)
+{
+    if (!tree_load(&dock_tree, j)) return;
+    if (dock_tree.root) slim(dock_tree.root);
+    ui_dirty_all();
+}

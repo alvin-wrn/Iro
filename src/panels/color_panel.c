@@ -7,7 +7,7 @@
 #include "panels/panel.h"
 #include "panels/swatches.h"
 #include "tools/color.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static Scroll scroll;
 
@@ -140,11 +140,21 @@ static void sliders(Rect *r)
     static const int count[MODELS] = { 3, 3, 3, 4, 1 };
     double v[4] = { 0 };
     bool changed = false;
-    if (!read_color(v)) { cut_top(r, dp((ROW_H + ROW_GAP) * 4)); return; }
-    for (int i = 0; i < count[model]; i++) {
+    if (!read_color(v)) { cut_top(r, dp(ROW_H + ROW_GAP)); return; }
+    /* one row, with the initials of the model: the names are said by the mouse over them */
+    static const char *const initials[MODELS] = { "HSB", "RGB", "HSL", "CMYK", "K" };
+    int n = count[model];
+    Rect row = cut_top(r, dp(ROW_H));
+    cut_top(r, dp(ROW_GAP));
+    float gap = dp(n > 3 ? 6 : 10), w = floorf((rect_w(row) - gap * (float)(n - 1)) / (float)imax(n, 3));
+    for (int i = 0; i < n; i++) {
         bool hue = i == 0 && (model == BY_HSB || model == BY_HSL);
-        changed |= slider(ui_id(names[model][i], model), cut_top(r, dp(ROW_H)), tr(names[model][i]), &v[i], 0, hue ? 360 : model == BY_RGB ? 255 : 100, 1, hue ? "\xC2\xB0" : model == BY_RGB ? "" : " %");
-        cut_top(r, dp(ROW_GAP));
+        char one[2] = { initials[model][i], 0 };
+        Rect at = cut_left(&row, w);
+        cut_left(&row, gap);
+        u32 id = ui_id(names[model][i], model);
+        changed |= value_short(id, at, one, 13, &v[i], 0, hue ? 360 : model == BY_RGB ? 255 : 100, hue ? "\xC2\xB0" : model == BY_RGB || n > 3 ? "" : " %");
+        if (ui_over(at) && !text_field_open(id)) ui_tip(id, at, tr(names[model][i]));
     }
     if (changed) write_color(v);
     if (model != BY_CMYK) return;

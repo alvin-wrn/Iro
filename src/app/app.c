@@ -232,7 +232,7 @@ int app_run(const char *data, const char *project)
     panel_layers_register();
     panel_canvases_register();
     panel_guides_register();
-    panel_relations_register();
+
     panel_letters_register();
     panel_analysis_register();
     panel_resources_register();

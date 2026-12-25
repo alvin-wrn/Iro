@@ -1,32 +1,31 @@
 #include "tools/nib_editor.h"
 #include "doc/peaks.h"
+#include "doc/stamp.h"
 #include "i18n/lang.h"
 #include "platform/win.h"
+#include "tools/nib_plane.h"
 #include "ui/dialog.h"
 #include "ui/relief.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 #define MOST_STEPS 200
-#define PEN (-1)                        /* the others are a NibFigure */
 
 enum { DRAW, RELIEF };                  /* its silhouette; and how much each place of it paints */
 
 typedef VEC(Nib *) Nibs;
 
-static struct { int tool, mirror, mode; bool full; } look = { PEN, 0, DRAW, true };
-static struct { Nibs undo, redo; Nib *whole; } past[2];         /* whole: as it was drawn, before it was given more or fewer points */
-static struct { u32 id; Nib *before; int x0, y0, x, y; bool paint; } drag;
-static struct { Nib *of; u32 tex, rev, epoch, back; } seen[2];
+static int mode = DRAW;
+static struct { Nibs undo, redo; } past[2];
 
 /* ---- what has been done ---- */
 
 static void empty(Nibs *v) { while (v->n) nib_free(v->v[--v->n]); }
 
-static void change(int id, const Nib *was)
+static void change(int id, Nib *was)
 {
     empty(&past[id].redo);
     if (past[id].undo.n == MOST_STEPS) { nib_free(past[id].undo.v[0]); vec_remove(&past[id].undo, 0); }
-    vec_push(&past[id].undo, nib_ref((Nib *)was));
+    vec_push(&past[id].undo, nib_ref(was));
     ui_dirty_all();
 }
 
@@ -37,9 +36,7 @@ static void put(int id, Nib **nib, Nib *now)
     *nib = now;
 }
 
-static void drawn(int id) { nib_free(past[id].whole); past[id].whole = NULL; }
-
-void nib_editor_put(int id, Nib **nib, Nib *now) { put(id, nib, now); drawn(id); }
+void nib_editor_put(int id, Nib **nib, Nib *now) { put(id, nib, now); }
 
 static void again(int id, Nib **nib, bool redo)
 {
@@ -47,100 +44,8 @@ static void again(int id, Nib **nib, bool redo)
     if (!from->n) return;
     vec_push(to, *nib);
     *nib = from->v[--from->n];
-    drawn(id);
     ui_dirty_all();
 }
-
-/* ---- the matrix ---- */
-
-static void picture(int id, Nib *n)
-{
-    if (seen[id].of == n && seen[id].epoch == texture_epoch() && seen[id].back == theme.raised) return;
-    u32 *px = mem_alloc((size_t)n->w * (size_t)n->h * sizeof *px);
-    for (int y = 0; y < n->h; y++) for (int x = 0; x < n->w; x++)
-        px[y * n->w + x] = color_mix((x + y) & 1 ? theme.raised : color_mix(theme.raised, theme.surface, .45f), theme.text, n->at[y * n->w + x] ? .3f + .7f * (float)n->at[y * n->w + x] / 255 : 0);
-    if (!seen[id].tex) seen[id].tex = texture_new();
-    texture_set(seen[id].tex, n->w, n->h, 1, px);
-    mem_free(px);
-    nib_ref(n);                         /* so that whoever writes on it makes another one */
-    nib_free(seen[id].of);
-    seen[id].of = n;
-    seen[id].rev++;
-    seen[id].epoch = texture_epoch();
-    seen[id].back = theme.raised;
-}
-
-static void figure(Nib **nib)
-{
-    int x0 = drag.x0, y0 = drag.y0, dx = drag.x - x0, dy = drag.y - y0;
-    if (in.shift && look.tool != NIB_LINE) {        /* as wide as high */
-        int k = imax(abs(dx), abs(dy));
-        dx = dx < 0 ? -k : k;
-        dy = dy < 0 ? -k : k;
-    } else if (in.shift) {              /* straight, or half way */
-        if (abs(dx) > 2 * abs(dy)) dy = 0;
-        else if (abs(dy) > 2 * abs(dx)) dx = 0;
-        else dy = dy < 0 ? -abs(dx) : abs(dx);
-    }
-    int x1 = x0 + dx, y1 = y0 + dy;
-    if (in.alt) { x0 -= dx; y0 -= dy; }             /* from its middle */
-    nib_free(*nib);
-    *nib = nib_ref(drag.before);
-    nib_sketch(nib_own(nib), (NibFigure)look.tool, x0, y0, x1, y1, drag.paint, look.full, look.mirror);
-}
-
-static void matrix(Rect r, u32 me, int id, Nib **nib)
-{
-    float cell = fmin2(rect_w(r) / (float)(*nib)->w, rect_h(r) / (float)(*nib)->h), w = cell * (float)(*nib)->w, h = cell * (float)(*nib)->h;
-    Rect b = rect(floorf(r.x0 + (rect_w(r) - w) / 2), r.y0, w, h);
-    Act a = ui_act(me, b);
-    int x = (int)floorf((in.x - b.x0) / cell), y = (int)floorf((in.y - b.y0) / cell);
-    bool right = a.hot && in.pressed[MOUSE_RIGHT] && !ui_active();
-    if (right) ui_grab(me);
-    if ((a.pressed || right) && x >= 0 && y >= 0 && x < (*nib)->w && y < (*nib)->h) {
-        bool paint = !right && !(look.tool == PEN && (*nib)->at[y * (*nib)->w + x]);       /* what is already there is taken out */
-        change(id, *nib);
-        drawn(id);
-        nib_free(drag.before);
-        drag.id = me;
-        drag.before = nib_ref(*nib);
-        drag.x0 = drag.x = x;
-        drag.y0 = drag.y = y;
-        drag.paint = paint;
-        if (look.tool == PEN || look.tool == NIB_FILL) nib_sketch(nib_own(nib), look.tool == PEN ? NIB_LINE : NIB_FILL, x, y, x, y, paint, true, look.mirror);
-        else figure(nib);
-    } else if (drag.id == me && ui_active() == me) {
-        bool moved = x != drag.x || y != drag.y;
-        int fx = drag.x, fy = drag.y;
-        drag.x = x;
-        drag.y = y;
-        if (look.tool == PEN && moved) nib_sketch(nib_own(nib), NIB_LINE, fx, fy, x, y, drag.paint, true, look.mirror);
-        else if (look.tool != PEN && look.tool != NIB_FILL) figure(nib);
-        if (moved) ui_dirty_all();
-    }
-    if (drag.id == me && !in.down[MOUSE_LEFT] && !in.down[MOUSE_RIGHT]) { drag.id = 0; nib_free(drag.before); drag.before = NULL; ui_dirty_all(); }
-    Nib *n = *nib;
-    picture(id, n);
-    draw_image(b, (Rect){ 0, 0, 1, 1 }, seen[id].tex, seen[id].rev, true);
-    clip_push(b);
-    if (n->reach > 0) {                 /* where its centre is, and how far it goes: that is its size */
-        float cx = b.x0 + n->cx * cell, cy = b.y0 + n->cy * cell, k = dp(4);
-        draw_arc(cx, cy, n->reach * cell, dp(1), 0, 7, color_alpha(theme.accent, .7f));
-        draw_line(cx - k, cy, cx + k, cy, dp(1.5f), theme.accent);
-        draw_line(cx, cy - k, cx, cy + k, dp(1.5f), theme.accent);
-    }
-    if (a.hot && drag.id != me) {
-        for (int k = 0; k < 4; k++) {
-            if (k & ~look.mirror) continue;
-            float px = (float)(k & NIB_SIDES ? n->w - 1 - x : x), py = (float)(k & NIB_ENDS ? n->h - 1 - y : y);
-            draw_rect(rect(b.x0 + px * cell, b.y0 + py * cell, cell, cell), 0, color_alpha(theme.accent, k ? .35f : .6f));
-        }
-        ui_tip(me, b, tr("nib.hint"));
-    }
-    clip_pop();
-    if (a.hot || drag.id == me) ui_set_cursor(CURSOR_CROSS);
-}
-
 /* ---- its relief ---- */
 
 /* made: the matrix that the points were for, the last time they were looked at. */
@@ -152,11 +57,30 @@ static struct { u32 id; int point; float y, from; bool moving; } pull;
 /* What paints nearly nothing is still told from what is not in the silhouette. */
 static float lifted(float v) { return .06f + .94f * v; }
 
+typedef struct { const Nib *n; Stamp all; const Form *form; } Hill;      /* all: the silhouette, as if it painted the same everywhere */
+static Hill hill_of[2];
+
+static const Hill *ground_of(int id, Nib *n)
+{
+    Hill *h = &hill_of[id];
+    h->n = n;
+    if (h->form == n->form && h->all.levels) return h;
+    Nib *even = nib_copy(n);
+    for (int i = 0; i < even->w * even->h; i++) if (even->at[i]) even->at[i] = 255;
+    stamp_free(&h->all);
+    stamp_make(&h->all, even, 200);     /* it holds the curves: nobody else can be in that place */
+    h->form = n->form;
+    nib_free(even);
+    return h;
+}
+
 /* In reaches from the centre. */
 static void hill(const void *of, float x, float y, float o[4])
 {
-    const Nib *n = of;
-    float paints = 0, inside = nib_field(n, n->cx + x * n->reach, n->cy - y * n->reach, NULL, &paints), h = inside > NIB_EDGE ? lifted(paints) : 0;
+    const Hill *at = of;
+    const Nib *n = at->n;
+    float paints = 1, h = 0;
+    if (stamp_at(&at->all, x, -y) > .5f) h = nib_field(n, n->cx + x * n->reach, n->cy - y * n->reach, NULL, &paints) > 0 ? lifted(paints) : 1;
     for (int k = 0; k < 3; k++) o[k] = (float)(theme.text >> 8 * k & 255) / 255 * h;
     o[3] = h;
 }
@@ -210,10 +134,11 @@ static void land(Rect r, u32 me, int id, Nib **nib)
     bool turning = relief_turn(&turned, me, b);
     Act a = turning ? (Act){ 0 } : ui_act(me, b);
     if ((*nib)->reach <= 0) { draw_paragraph(rect_inset(b, dp(16)), TEXT_SMALL, theme.muted, tr("nib.relief.empty"), true); return; }
+    const Hill *of = ground_of(id, *nib);
     int hot = a.hot && !a.held ? peak_under(id, &g, &off) : -1;
     if (a.pressed) {
         int hit = peak_under(id, &g, &off);
-        if (hit < 0 && relief_pick(&turned, &g, hill, *nib, in.x, in.y, &x, &y)) { hit = peaks_add(p, (*nib)->cx + x * (*nib)->reach, (*nib)->cy - y * (*nib)->reach); off = 0; }
+        if (hit < 0 && relief_pick(&turned, &g, hill, of, in.x, in.y, &x, &y)) { hit = peaks_add(p, (*nib)->cx + x * (*nib)->reach, (*nib)->cy - y * (*nib)->reach); off = 0; }
         model[id].on = hit;
         pull.id = hit < 0 ? 0 : me;
         pull.point = hit;
@@ -223,7 +148,7 @@ static void land(Rect r, u32 me, int id, Nib **nib)
         ui_dirty_all();
     } else if (pull.id == me && a.held && pull.point < p->n) {
         float dy = in.y - pull.y;
-        if (!pull.moving && fabsf(dy) >= dp(3)) { pull.moving = true; change(id, *nib); drawn(id); }
+        if (!pull.moving && fabsf(dy) >= dp(3)) { pull.moving = true; change(id, *nib); }
         if (pull.moving) {
             float now = fclamp(pull.from - dy / relief_rise(&turned, &g) * (in.shift ? .1f : 1), 0, 1);
             if (now != peaks_value(p, pull.point)) { peaks_set(p, pull.point, now); apply(id, nib); }
@@ -234,17 +159,18 @@ static void land(Rect r, u32 me, int id, Nib **nib)
         int hit = peak_under(id, &g, &off);
         if (hit >= 0) {                 /* and what it did goes with it */
             bool did = p->at[hit].by != 0;
-            if (did) { change(id, *nib); drawn(id); }
+            if (did) { change(id, *nib); }
             peaks_drop(p, hit);
             model[id].on = -1;
             if (did) apply(id, nib);
             ui_dirty_all();
         }
     }
+    of = ground_of(id, *nib);
     int w = (int)rect_w(b) * 2;
     if (hills[id].of != *nib || hills[id].w != w || hills[id].epoch != texture_epoch() || hills[id].back != theme.surface || !relief_same(&hills[id].look, &turned)) {
         u32 *px = mem_alloc((size_t)w * (size_t)w * sizeof *px);
-        relief_paint(&turned, px, w, g.r * 2, hill, *nib);
+        relief_paint(&turned, px, w, g.r * 2, hill, of);
         if (!hills[id].tex) hills[id].tex = texture_new();
         texture_set(hills[id].tex, w, w, 1, px);
         mem_free(px);
@@ -266,7 +192,7 @@ static void land(Rect r, u32 me, int id, Nib **nib)
         relief_knob(x, y, dp(on || i == hot ? 6 : 5), color_mix(0xFF000000, 0xFFFFFFFF, peaks_value(p, i)), on, 1);
     }
     if (hot >= 0 || pull.id == me) ui_set_cursor(CURSOR_NS);
-    else if (a.hot && relief_pick(&turned, &g, hill, *nib, in.x, in.y, &x, &y)) ui_set_cursor(CURSOR_CROSS);
+    else if (a.hot && relief_pick(&turned, &g, hill, of, in.x, in.y, &x, &y)) ui_set_cursor(CURSOR_CROSS);
 }
 
 static void opacity(Rect *r, int id, Nib **nib)
@@ -276,8 +202,8 @@ static void opacity(Rect *r, int id, Nib **nib)
     if (on < 0 || on >= p->n) { cut_top(r, draw_paragraph(*r, TEXT_SMALL, theme.muted, tr("nib.relief.hint"), true) + dp(ROW_GAP)); return; }
     static u32 during;
     double v = peaks_value(p, on) * 100;
-    if (slider(ui_id("opacity", id), cut_top(r, dp(ROW_H)), tr("halo.opacity"), &v, 0, 100, 1, " %")) {
-        if (during != ui_gesture()) { during = ui_gesture(); change(id, *nib); drawn(id); }
+    if (value_field(ui_id("opacity", id), rect(r->x0, r->y0, fmin2(rect_w(*r), dp(118)), dp(ROW_H)), tr("halo.opacity"), &v, 0, 100, false, " %")) {
+        if (during != ui_gesture()) { during = ui_gesture(); change(id, *nib); }
         peaks_set(p, on, (float)v / 100);
         apply(id, nib);
     }
@@ -289,86 +215,129 @@ static bool tool(Rect *row, const char *icon, const char *tip, bool on)
 {
     float s = dp(ROW_H);
     bool hit = icon_button(ui_id(tip, 0), rect(row->x0, row->y0, s, s), icon, tr(tip), on);
-    row->x0 += s + dp(2);
+    row->x0 += s + dp(1);
     return hit;
 }
 
 static bool action(Rect *row, const char *icon, const char *tip, bool enabled)
 {
     bool hit = small_button(ui_id(tip, 0), cut_right(row, dp(ROW_H)), icon, tr(tip), enabled);
-    cut_right(row, dp(2));
+    cut_right(row, dp(1));
     return hit;
-}
-
-static void tools_row(Rect *r)
-{
-    static const struct { int tool; const char *icon, *tip; } tools[] = {
-        { PEN, "edit", "nib.pen" }, { NIB_LINE, "nib-line", "nib.line" }, { NIB_BOX, "nib-box", "nib.box" }, { NIB_OVAL, "nib-oval", "nib.oval" }, { NIB_FILL, "nib-fill", "nib.fill" },
-    };
-    Rect row = cut_top(r, dp(ROW_H));
-    for (int i = 0; i < COUNT(tools); i++) if (tool(&row, tools[i].icon, tools[i].tip, look.tool == tools[i].tool)) look.tool = tools[i].tool;
-    row.x0 += dp(6);
-    if (tool(&row, "nib-full", "nib.full", look.full)) look.full = !look.full;
-    if (tool(&row, "flip-h", "nib.sides", look.mirror & NIB_SIDES)) look.mirror ^= NIB_SIDES;
-    if (tool(&row, "flip-v", "nib.ends", look.mirror & NIB_ENDS)) look.mirror ^= NIB_ENDS;
-    cut_top(r, dp(ROW_GAP));
 }
 
 static void even_out(int id, Nib **nib)
 {
     change(id, *nib);
-    drawn(id);
     Nib *n = nib_own(nib);
     for (int i = 0; i < n->w * n->h; i++) if (n->at[i]) n->at[i] = 255;
 }
 
-void nib_editor(Rect *r, int id, Nib **nib, float high)
+/* What draws, and by itself whether it adds or takes out: nothing depends on what there was under it. */
+static void drawing(Rect *row, int id, Nib **nib, float how_wide)
 {
-    const char *modes[] = { tr("nib.draw"), tr("nib.relief") };
-    if (segments(ui_id("mode", id), cut_top(r, dp(ROW_H)), modes, 2, &look.mode, 0)) ui_dirty_all();
-    cut_top(r, dp(ROW_GAP));
-    bool relief = look.mode == RELIEF;
-    if (relief) follow(id, *nib);
+    static const struct { const char *icon, *tip; } tools[PLANE_TOOLS] = {
+        { "nodes", "nib.nodes" }, { "lasso", "nib.free" }, { "nib-lines", "nib.lines" }, { "nib-box", "nib.box" }, { "nib-oval", "nib.oval" },
+    };
+    const char *ways[] = { tr("nib.add"), tr("nib.take") };
+    int takes = plane_look.takes;
+    for (int i = 0; i < PLANE_TOOLS; i++) if (tool(row, tools[i].icon, tools[i].tip, plane_look.tool == (PlaneTool)i)) plane_look.tool = (PlaneTool)i;
+    cut_left(row, dp(6));
+    if (segments(ui_id("takes", id), cut_left(row, how_wide > 0 ? dp(how_wide) : rect_w(*row)), ways, 2, &takes, 0)) {
+        plane_look.takes = takes == 1;
+        if (plane_look.tool == PLANE_NODES) nib_plane_takes(id, nib, takes == 1, change);       /* those that are chosen */
+    }
+}
 
-    if (!relief) tools_row(r);
+static void mirrors(Rect *row)
+{
+    if (tool(row, "flip-h", "nib.sides", plane_look.mirror & NIB_SIDES)) plane_look.mirror ^= NIB_SIDES;
+    if (tool(row, "flip-v", "nib.ends", plane_look.mirror & NIB_ENDS)) plane_look.mirror ^= NIB_ENDS;
+}
 
-    Rect row = cut_top(r, dp(ROW_H));
-    if (!high && action(&row, "maximize", "nib.large", true)) nib_editor_open(id, nib);
-    if (action(&row, "redo", "edit.redo", past[id].redo.n > 0)) again(id, nib, true);
-    if (action(&row, "undo", "edit.undo", past[id].undo.n > 0)) again(id, nib, false);
-    if (relief) {
-        if (action(&row, "nib-full", "nib.even", (*nib)->reach > 0)) even_out(id, nib);
-    } else if (action(&row, "clear", "nib.clear", (*nib)->reach > 0)) { put(id, nib, nib_new((*nib)->w, (*nib)->h)); drawn(id); }
-    if (action(&row, "nib-invert", "nib.invert", true)) { change(id, *nib); nib_invert(nib_own(nib)); drawn(id); }
-    if (action(&row, "rotate-right", "nib.turn", true)) { put(id, nib, nib_turn(*nib)); drawn(id); }
-    cut_right(&row, dp(2));
+static void steps(Rect *row, int id, Nib **nib)
+{
+    if (action(row, "redo", "edit.redo", past[id].redo.n > 0)) again(id, nib, true);
+    if (action(row, "undo", "edit.undo", past[id].undo.n > 0)) again(id, nib, false);
+}
+
+static void actions(Rect *row, int id, Nib **nib)
+{
+    if (mode == RELIEF) {
+        if (action(row, "nib-full", "nib.even", (*nib)->reach > 0)) even_out(id, nib);
+        if (action(row, "nib-invert", "nib.invert", true)) { change(id, *nib); nib_invert(nib_own(nib)); }
+        return;
+    }
+    bool some = nib_plane_some(id);
+    if (action(row, some ? "trash" : "clear", some ? "nib.delete" : "nib.clear", (*nib)->form->loops > 0)) { if (some) nib_plane_drop(id, nib, change); else put(id, nib, nib_curved(form_new(NULL), NULL)); }
+    if (action(row, "rotate-right", "nib.turn", true)) put(id, nib, nib_turn(*nib));
+}
+static void shapes(Rect row, int id, Nib **nib)
+{
     const char *names[NIB_SHAPES + 1];
     char key[24];
     for (int i = 0; i < NIB_SHAPES; i++) { snprintf(key, sizeof key, "tip.%s", nib_shape_id(i)); names[i] = tr(key); }
     names[NIB_SHAPES] = tr("nib.shapes");
     int now = NIB_SHAPES;               /* it is not a state: it only draws one */
-    if (dropdown(ui_id("shape", id), row, names, NIB_SHAPES, NULL, &now)) { put(id, nib, nib_shape(now, (*nib)->w, (*nib)->h)); drawn(id); }
+    if (dropdown(ui_id("shape", id), row, names, NIB_SHAPES, NULL, &now)) put(id, nib, nib_ready(now));
     if (now == NIB_SHAPES) { row.x0 += dp(7); row.x1 -= dp(20); draw_text(row, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.text, names[NIB_SHAPES]); }
-    cut_top(r, dp(ROW_GAP));
-
-    float w = rect_w(*r), most = high > 0 ? high : w;
-    Rect area = cut_top(r, floorf(high > 0 ? high : relief ? w : fmin2(most, w * (float)(*nib)->h / (float)(*nib)->w)));
-    if (relief) { follow(id, *nib); land(area, ui_id("land", id), id, nib); } else matrix(area, ui_id("matrix", id), id, nib);
-    cut_top(r, dp(ROW_GAP));
-
-    if (relief) { opacity(r, id, nib); return; }
-    row = labelled(r, tr("nib.points"), 76);
-    double cols = (*nib)->w, rows = (*nib)->h;
-    Rect left = cut_left(&row, floorf((rect_w(row) - dp(16)) / 2));
-    bool hit = number_field(ui_id("columns", id), left, &cols, 1, NIB_MOST, 0, "");
-    draw_text(cut_left(&row, dp(16)), ALIGN_CENTER, FONT_REGULAR, TEXT_SMALL, theme.muted, "\xC3\x97");
-    hit |= number_field(ui_id("rows", id), row, &rows, 1, NIB_MOST, 0, "");
-    if (hit) {
-        if (!past[id].whole) past[id].whole = nib_ref(*nib);
-        put(id, nib, nib_resize(past[id].whole, (int)(cols + .5), (int)(rows + .5)));
-    }
 }
 
+static const char *hint(void) { return tr(plane_look.tool == PLANE_NODES ? "nib.hint.nodes" : plane_look.tool == PLANE_LINES ? "nib.hint.lines" : "nib.hint.draw"); }
+
+static void plane(Rect area, int id, Nib **nib)
+{
+    u32 me = ui_id("plane", id);
+    if (mode == RELIEF) { follow(id, *nib); land(area, ui_id("land", id), id, nib); return; }
+    if (ui_focus() == me && in.ctrl && !ui_typing()) {
+        if (ui_key_hit('Z')) again(id, nib, in.shift);
+        if (ui_key_hit('Y')) again(id, nib, true);
+    }
+    nib_plane(area, me, id, nib, change);
+}
+
+/* All of it in one bar, with as much room as there is for the plane. */
+static void nib_large(Rect r, int id, Nib **nib)
+{
+    const char *modes[] = { tr("nib.draw"), tr("nib.relief") };
+    Rect row = cut_top(&r, dp(ROW_H));
+    cut_top(&r, dp(8));
+    if (segments(ui_id("mode", id), cut_left(&row, dp(150)), modes, 2, &mode, 0)) ui_dirty_all();
+    cut_left(&row, dp(16));
+    steps(&row, id, nib);
+    cut_right(&row, dp(8));
+    actions(&row, id, nib);
+    cut_right(&row, dp(16));
+    if (mode == DRAW) { drawing(&row, id, nib, 130); cut_left(&row, dp(16)); mirrors(&row); cut_left(&row, dp(16)); }
+    shapes(cut_left(&row, fmin2(rect_w(row), dp(130))), id, nib);
+    Rect foot = cut_bottom(&r, dp(mode == RELIEF ? 34 : 18));
+    cut_bottom(&r, dp(8));
+    plane(r, id, nib);
+    if (mode == RELIEF) opacity(&foot, id, nib);
+    else draw_paragraph(foot, TEXT_SMALL, theme.muted, hint(), true);
+}
+
+void nib_editor(Rect *r, int id, Nib **nib)
+{
+    const char *modes[] = { tr("nib.draw"), tr("nib.relief") };
+    if (!(*nib)->form) { Nib *n = nib_traced(*nib); nib_free(*nib); *nib = n; }
+    Rect row = cut_top(r, dp(ROW_H));
+    if (action(&row, "expand", "nib.large", true)) nib_editor_open(id, nib);
+    cut_right(&row, dp(3));
+    if (segments(ui_id("mode", id), row, modes, 2, &mode, 0)) ui_dirty_all();
+    cut_top(r, dp(ROW_GAP));
+    if (mode == DRAW) { row = cut_top(r, dp(ROW_H)); drawing(&row, id, nib, 0); cut_top(r, dp(ROW_GAP)); }
+    plane(cut_top(r, floorf(rect_w(*r))), id, nib);
+    cut_top(r, dp(ROW_GAP));
+    row = cut_top(r, dp(ROW_H));
+    steps(&row, id, nib);
+    actions(&row, id, nib);
+    cut_right(&row, dp(2));
+    if (mode == DRAW) { mirrors(&row); cut_left(&row, dp(2)); }
+    shapes(row, id, nib);
+    cut_top(r, dp(ROW_GAP));
+    if (mode == RELIEF) opacity(r, id, nib);
+}
 static struct { int id; Nib **nib, *was; } large;
 
 static void view(Rect c, void *user)
@@ -380,20 +349,21 @@ static void view(Rect c, void *user)
         if (ui_key_hit('Z')) again(large.id, large.nib, in.shift);
         if (ui_key_hit('Y')) again(large.id, large.nib, true);
     }
-    nib_editor(&c, large.id, large.nib, rect_h(c) - 5 * dp(ROW_H + ROW_GAP));
+    nib_large(c, large.id, large.nib);
     Answer a = dialog_foot(foot, tr("nib.done"), true, NULL);
     if (a == DIALOG_STAY) return;
-    if (a == DIALOG_NO && !nib_same(large.was, *large.nib)) { put(large.id, large.nib, nib_ref(large.was)); drawn(large.id); }     /* this too can be undone */
+    if (a == DIALOG_NO && !nib_same(large.was, *large.nib)) put(large.id, large.nib, nib_ref(large.was));     /* this too can be undone */
     nib_free(large.was);
     large.was = NULL;
     dialog_close();
 }
 
+/* As large as the window lets it be. */
 void nib_editor_open(int id, Nib **nib)
 {
     large.id = id;
     large.nib = nib;
     nib_free(large.was);
     large.was = nib_ref(*nib);
-    dialog_open("nib.title", 620, 760, view, NULL);
+    dialog_open("nib.title", 1500, 1300, view, NULL);
 }

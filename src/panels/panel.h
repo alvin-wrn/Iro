@@ -13,7 +13,10 @@ typedef struct {
     char title[64];             /* a key of the language file, or the text itself */
     char icon[256];
     PanelHome home;
+    bool bar;                   /* a strip of buttons: size is how thick it is at any side */
+    bool plain;                 /* seen at once for what it is: alone in its group it takes no row for its name */
     float size;                 /* width at the sides, height at the bottom, in dp */
+    float (*wants)(void);       /* the width that shows all of it in one row, in pixels; may be NULL */
     void (*draw)(Rect r, void *user);
     void (*visible)(bool on);   /* it came into view or went out of it; may be NULL */
     bool works;                 /* on a project: without one it is not shown */
@@ -32,7 +35,7 @@ void panel_canvas_register(void);
 void panel_canvases_register(void);
 void panel_layers_register(void);
 void panel_guides_register(void);
-void panel_relations_register(void);
+
 void panel_letters_register(void);
 void panel_analysis_register(void);
 void panel_resources_register(void);

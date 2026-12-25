@@ -5,7 +5,7 @@
 #include "platform/win.h"
 #include "test.h"
 #include "ui/textarea.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static void nothing(void) { }
 
@@ -22,7 +22,7 @@ static void form(Rect r, void *user)
     float top = c.y0;
     number_field(ui_id("x", 0), cut_top(&c, 30), &x, 1, 5000, 2, "px");
     number_field(ui_id("y", 0), cut_top(&c, 30), &y, 1, 5000, 2, "px");
-    slider(ui_id("red", 0), cut_top(&c, 30), "Red", &red, 0, 255, 1, "");
+    value_field(ui_id("red", 0), cut_top(&c, 30), "Red", &red, 0, 255, false, "");
     accepted += text_field(ui_id("name", 0), cut_top(&c, 30), name, sizeof name, ALIGN_LEFT);
     scroll_end(ui_id("scroll", 0), r, &scroll, c.y0 - top);
 }

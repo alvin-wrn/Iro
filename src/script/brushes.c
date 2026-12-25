@@ -1,4 +1,5 @@
 #include "script/brushes.h"
+#include "doc/pieces.h"
 #include "doc/tip.h"
 
 static bool number(Script *s, const Value *arg, int n, const char *label, double lo, double hi, double *v)
@@ -10,12 +11,19 @@ static bool number(Script *s, const Value *arg, int n, const char *label, double
     return true;
 }
 
-/* A name, or its rows: texts, where a blank or a dot paints nothing, a figure that many
+/* A name; the "d" of an SVG path, or a whole SVG; or its rows: texts, where a blank or a dot paints nothing, a figure that many
    tenths and any other letter all; or lists of numbers from 0 to 1. */
 static bool shape(Script *s, const Value *v, Nib **out)
 {
     if (v->kind == V_TEXT) {
-        for (int i = 0; i < NIB_SHAPES; i++) if (!strcmp(v->as.s, nib_shape_id(i))) { *out = nib_shape(i, 48, 48); return true; }
+        for (int i = 0; i < NIB_SHAPES; i++) if (!strcmp(v->as.s, nib_shape_id(i))) { *out = nib_ready(i); return true; }
+        if (strchr("Mm<", v->as.s[0]) && v->as.s[0]) {
+            Form *f = form_read(v->as.s);
+            if (!f) return script_fail(s, "script.arguments", "shape");
+            pieces_arrange(f);
+            *out = nib_curved(f, NULL);
+            return true;
+        }
         return script_fail(s, "script.one.of", v->as.s);
     }
     if (v->kind != V_LIST) return script_fail(s, "script.not.list", "shape");
@@ -91,9 +99,9 @@ bool brush_read(Script *s, const Value *arg, int n, Brush *b, BrushSet *hold)
         b->by_size = hold->by_size;
         b->by_flow = hold->by_flow;
     }
-    if (!number(s, arg, n, "size", .5, 5000, &size)) return false;
+    if (!number(s, arg, n, "size", .5, 2 * BRUSH_MOST, &size)) return false;
     radius = size / 2;
-    if (!number(s, arg, n, "radius", .25, 2500, &radius) || !number(s, arg, n, "hardness", 0, 100, &hardness) || !number(s, arg, n, "opacity", 0, 100, &opacity)
+    if (!number(s, arg, n, "radius", .25, BRUSH_MOST, &radius) || !number(s, arg, n, "hardness", 0, 100, &hardness) || !number(s, arg, n, "opacity", 0, 100, &opacity)
         || !number(s, arg, n, "flow", 0, 100, &flow) || !number(s, arg, n, "spacing", 1, 1000, &spacing)) return false;
     if (tip) {
         int k = 0;
@@ -113,7 +121,7 @@ bool brush_read(Script *s, const Value *arg, int n, Brush *b, BrushSet *hold)
         if (v && !change(s, v, i, &hold->sway[i])) return false;
         changes |= v != NULL;
     }
-    if (changes && !hold->nib) hold->nib = nib_shape(tip ? (int)tip_which(&b->tip) : hardness >= 95 ? TIP_HARD : hardness >= 50 ? TIP_MEDIUM : TIP_SOFT, 48, 48);
+    if (changes && !hold->nib) hold->nib = nib_ready(tip ? (int)tip_which(&b->tip) : hardness >= 95 ? TIP_HARD : hardness >= 50 ? TIP_MEDIUM : TIP_SOFT);
     b->size = (float)radius * 2;
     b->hardness = (float)hardness / 100;
     b->opacity = (float)opacity / 100;

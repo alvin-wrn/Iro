@@ -4,8 +4,9 @@
 #include "canvas/draft.h"
 #include "canvas/length.h"
 #include "i18n/lang.h"
+#include "tools/sections.h"
 #include "tools/tool.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 typedef struct { const char *name, *hint; DraftWay way; } Way;
 /* The kinds of a tool, and the ways of each kind. */
@@ -64,11 +65,9 @@ static float options(Rect r, void *user)
         double n = draft.sides;
         if (number_field(ui_id("sides", 0), labelled(&r, tr("guide.sides"), 84), &n, 3, 64, 0, "")) draft.sides = (int)n;
     }
-    cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr(now(s)->hint), true));
-    cut_top(&r, dp(8));
     flag(&r, "guide.tie", &draft.tie);
-    toggle(ui_id("snap", 0), cut_top(&r, dp(20)), tr("magnet.on"), &assist.snap);
-    toggle(ui_id("strokes", 0), cut_top(&r, dp(20)), tr("magnet.strokes"), &assist.strokes);
+    if (section_magnet(&r)) toggle(ui_id("strokes", 0), cut_top(&r, dp(20)), tr("magnet.strokes"), &assist.strokes);
+    section_help(&r, now(s)->hint);
     return r.y0 - y;
 }
 

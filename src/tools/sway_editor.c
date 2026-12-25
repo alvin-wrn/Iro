@@ -1,6 +1,6 @@
 #include "tools/sway_editor.h"
 #include "i18n/lang.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 #define HIGH 112.f
 
@@ -85,7 +85,8 @@ void sway_editor(Rect *r, int id, Sway *all)
         snprintf(names[i], sizeof names[i], "%s%s", tr(key), sway_idle(&all[i]) ? "" : " \xE2\x80\xA2");       /* those that do something */
         list[i] = names[i];
     }
-    Rect row = labelled(r, tr("sway"), 76);
+    Rect row = cut_top(r, dp(ROW_H));
+    cut_top(r, dp(ROW_GAP));
     Sway *s = &all[which[id]];
     if (small_button(ui_id("sway usual", id), cut_right(&row, dp(ROW_H)), "clear", tr("sway.none"), !sway_idle(s) || s->n > 2)) { *s = sway_usual(which[id]); point[id] = 0; }
     cut_right(&row, dp(2));
@@ -108,11 +109,11 @@ void sway_editor(Rect *r, int id, Sway *all)
     left = cut_left(&row, floorf((rect_w(row) - dp(ROW_GAP)) / 2));
     cut_left(&row, dp(ROW_GAP));
     if (number_field(ui_id("sway cycle", id), left, &cycle, .5, 1e5, 2, "px")) s->cycle = (float)cycle;
-    ui_tip(ui_id("sway cycle", id), left, tr("sway.cycle.hint"));
+    if (ui_over(left)) ui_tip(ui_id("sway cycle", id), left, tr("sway.cycle.hint"));
     if (number_field(ui_id("sway range", id), row, &range, 1, 1e4, 1, unit)) {
         float most = 0;
         for (int i = 0; i < s->n; i++) most = fmax2(most, fabsf(s->at[i][1]));
         s->range = fmax2((float)range, most);           /* no point is left out of sight */
     }
-    ui_tip(ui_id("sway range", id), row, tr("sway.range.hint"));
+    if (ui_over(row)) ui_tip(ui_id("sway range", id), row, tr("sway.range.hint"));
 }

@@ -1,13 +1,13 @@
 #include "canvas/assist.h"
 
-Assist assist = { .rulers = true, .guides = true, .snap = true, .to_guides = true, .to_edges = true, .to_middle = true, .to_grid = true, .aspect = true, .ties = true,
+Assist assist = { .rulers = true, .guides = true, .snap = true, .to_guides = true, .to_edges = true, .to_middle = true, .to_grid = true, .aspect = true, .ties = true, .strokes = true,
                   .range = 8, .force = 70, .grid_step = 64, .grid_parts = 4, .grid_strength = 40, .grid_color = 0xFF3FB6D9 };
 
 const char *const overlay_ids[OVERLAYS] = { "thirds", "golden", "spiral", "diagonals", "triangles", "center", "safe" };
 
 static const struct { const char *key; bool *v; } flags[] = {
     { "rulers", &assist.rulers }, { "guides", &assist.guides }, { "locked", &assist.locked }, { "snap", &assist.snap },
-    { "toGuides", &assist.to_guides }, { "toEdges", &assist.to_edges }, { "toMiddle", &assist.to_middle }, { "strokes", &assist.strokes },
+    { "toGuides", &assist.to_guides }, { "toEdges", &assist.to_edges }, { "toMiddle", &assist.to_middle }, { "alongGuides", &assist.strokes },
     { "grid", &assist.grid }, { "toGrid", &assist.to_grid }, { "aspect", &assist.aspect }, { "ties", &assist.ties }, { "percent", &assist.percent }, { "pixels", &assist.pixels },
 };
 

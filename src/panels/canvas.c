@@ -19,7 +19,9 @@
 
 #define STRIP 22.f
 
-static bool panning, drawing;
+static bool panning, drawing, picking;
+/* Alt and the right button: sideways it makes the brush larger or smaller, where it was pressed. */
+static struct { bool on; float x, y, last, size; } sizing;
 
 /* What dragging with the wheel pressed does: it moves the view; with Alt it zooms, in when it goes away
    from the middle of the view and out when it comes near; with Ctrl it turns it. Two clicks: all of it, straight. */
@@ -81,6 +83,14 @@ static void strip(Rect r, const Project *p)
     if (small_button(ui_id("add", 0), add, "plus", tr("image.add"), true)) command_run("image.add");
 }
 
+/* Each pixel is one of the edge: it goes with the pointer. Ten times finer with Shift. */
+static void size_drag(const Tool *tool)
+{
+    sizing.size = fmax2(1, sizing.size + 2 * (in.x - sizing.last) / view_now.zoom * (in.shift ? .1f : 1));
+    sizing.last = in.x;
+    tool->resize(tool->user, sizing.size);
+}
+
 static ToolEvent event(void) { return (ToolEvent){ view_back_x(in.x, in.y), view_back_y(in.x, in.y), in.x, in.y, in.shift, in.ctrl, in.alt, in.pressure, in.eraser }; }
 
 static void mouse(Rect box, bool taken)
@@ -106,11 +116,35 @@ static void mouse(Rect box, bool taken)
         if (!in.down[MOUSE_MIDDLE] && !in.down[MOUSE_LEFT]) panning = false;
         return;
     }
+    if (over && in.pressed[MOUSE_RIGHT] && in.alt && !drawing && !draft_on() && tool->size && tool->resize && tool->size(tool->user) > 0) {
+        sizing.on = true;
+        sizing.x = sizing.last = in.x;
+        sizing.y = in.y;
+        sizing.size = tool->size(tool->user);
+        ui_grab(ui_id("picture", 0));
+    }
+    if (sizing.on) {
+        ui_act(ui_id("picture", 0), box);
+        if (in.x != sizing.last && tool->resize) size_drag(tool);
+        lx = in.x;
+        ly = in.y;
+        return;
+    }
     Act a = taken ? (Act){ 0 } : ui_act(ui_id("picture", 0), box);
     ToolEvent e = event();
+    /* Ctrl takes the colour of what is seen there, whatever the tool */
+    if (a.pressed && in.ctrl) picking = true;
+    if (picking) {
+        tool_pick_color(e.x, e.y);
+        if (!in.down[MOUSE_LEFT]) picking = false;
+        lx = in.x;
+        ly = in.y;
+        return;
+    }
     if (a.pressed) {
         snprintf(held_id, sizeof held_id, "%s", tool->id);
         drawing = true;
+        ties.chosen = 0;
         if (tool->down) tool->down(&e, tool->user);
     }
     /* whatever happens to the choice, the stroke ends with the tool that began it */
@@ -136,10 +170,22 @@ static void mouse(Rect box, bool taken)
     ly = in.y;
 }
 
-static void pointer(const Tool *tool)
+/* The colour that would be taken, by the pointer. */
+static void dropper(void)
+{
+    u32 c;
+    ui_set_cursor(CURSOR_CROSS);
+    Rect r = rect(in.x + dp(12), in.y + dp(12), dp(44), dp(22));
+    draw_rect(r, dp(3), theme.popup);
+    draw_icon(cut_left(&r, dp(22)), "eyedropper", 14, theme.text);
+    if (picture_pick(project_canvas(), (int)floorf(view_back_x(in.x, in.y)), (int)floorf(view_back_y(in.x, in.y)), &c)) draw_rect(rect_inset(r, dp(4)), dp(2), c | 0xFF000000);
+}
+
+static void pointer(const Tool *tool, float cx, float cy)
 {
     float size = tool->size ? tool->size(tool->user) * view_now.zoom : 0;
     if (view_has_hand() || panning) ui_set_cursor(CURSOR_HAND);
+    else if (picking || (in.ctrl && !drawing && !sizing.on)) dropper();
     else if (size >= 6) {
         ui_set_cursor(CURSOR_NONE);
         float ax = view_aspect();
@@ -149,20 +195,20 @@ static void pointer(const Tool *tool)
             float at[4];
             for (int q = 0; q < 4; q += 2) {
                 float x = edge[i][q] * size * ax / 2, y = edge[i][q + 1] * size / 2;
-                at[q] = in.x + x * view_now.c - y * view_now.s;
-                at[q + 1] = in.y + x * view_now.s + y * view_now.c;
+                at[q] = cx + x * view_now.c - y * view_now.s;
+                at[q + 1] = cy + x * view_now.s + y * view_now.c;
             }
             draw_line(at[0], at[1], at[2], at[3], pass ? 1 : 2.5f, pass ? 0xD0FFFFFF : 0x60000000);
         }
         if (pieces) return;
         for (int k = 0; ax != 1 && k < 72; k++) {
             float t = (float)k * IRO_PI / 36, dx = cosf(t) * size * ax / 2, dy = sinf(t) * size / 2;
-            float x = floorf(in.x + dx * view_now.c - dy * view_now.s), y = floorf(in.y + dx * view_now.s + dy * view_now.c);
+            float x = floorf(cx + dx * view_now.c - dy * view_now.s), y = floorf(cy + dx * view_now.s + dy * view_now.c);
             draw_rect(rect(x, y, 2, 2), 1, k % 2 ? 0xC0FFFFFF : 0xA0000000);
         }
         if (ax != 1) return;
-        draw_arc(in.x, in.y, size / 2 + 1, 1, 0, 7, 0xB0FFFFFF);
-        draw_arc(in.x, in.y, size / 2 + 2, 1, 0, 7, 0x90000000);
+        draw_arc(cx, cy, size / 2 + 1, 1, 0, 7, 0xB0FFFFFF);
+        draw_arc(cx, cy, size / 2 + 2, 1, 0, 7, 0x90000000);
     } else ui_set_cursor(tool->size ? CURSOR_CROSS : tool->cursor);
 }
 
@@ -171,7 +217,7 @@ static void draw(Rect r, void *user)
     (void)user;
     const Project *p = project_current();
     const Canvas *c = project_canvas();
-    if (!c) { picture_forget(); panning = drawing = false; return; }
+    if (!c) { picture_forget(); panning = drawing = picking = sizing.on = false; return; }
     if (p->canvas.n > 1) strip(cut_top(&r, dp(STRIP)), p);
     Rect top = { 0 }, left = { 0 }, corner = { 0 };
     if (assist.rulers) {
@@ -181,13 +227,16 @@ static void draw(Rect r, void *user)
     }
     view_place(c, r);
     const Tool *tool = tool_current();
-    bool draws = !strncmp(tool->id, "guide", 5), relates = !strcmp(tool->id, "relate"), taking = !draft_on() && (in.ctrl || draws || relates || !strcmp(tool->id, "move"));
-    bool idle = !panning && !drawing && !view_has_hand(), framing = handles_mouse(c, idle);
-    idle &= !framing;
+    bool draws = !strncmp(tool->id, "guide", 5), relates = !strncmp(tool->id, "relate", 6), taking = !draft_on() && (draws || relates || !strcmp(tool->id, "move"));
+    bool idle = !panning && !drawing && !picking && !sizing.on && !view_has_hand(), framing = handles_mouse(c, idle);
+    idle &= !framing && !in.ctrl;
     bool tying = taking && ties_mouse(p, c, idle);
-    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, !taking || (relates && !in.ctrl) ? TAKE_NONE : draws && !in.ctrl ? TAKE_CHOSEN : TAKE_ALL) || tying || framing;
+    bool guiding = guides_mouse(p, c, top, left, corner, idle && !tying, !taking || relates ? TAKE_NONE : draws ? TAKE_CHOSEN : TAKE_ALL) || tying || framing;
     mouse(r, guiding);
-    if (ui_over(r) && in.released[MOUSE_RIGHT] && draft_on()) draft_end(true);
+    bool sized = sizing.on;
+    if (sizing.on && !in.down[MOUSE_RIGHT]) sizing.on = false;
+    if (sized) { }                      /* that was not to open the menu */
+    else if (ui_over(r) && in.released[MOUSE_RIGHT] && draft_on()) draft_end(true);
     else if (ui_over(r) && in.released[MOUSE_RIGHT] && !guiding) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });
 
     clip_push(r);
@@ -200,8 +249,9 @@ static void draw(Rect r, void *user)
     ties_draw(p, c, taking);
     handles_draw(p, c);
     ToolEvent e = event();
-    if (!guiding && (ui_over(r) || drawing)) pointer(tool);
-    if (tool->over) tool->over(&e, !guiding && !panning && !view_has_hand() && ui_over(r), tool->user);
+    if (!guiding && (ui_over(r) || drawing || sized)) pointer(tool, sized ? sizing.x : in.x, sized ? sizing.y : in.y);
+    if (tool->over) tool->over(&e, !guiding && !panning && !view_has_hand() && !in.ctrl && !picking && !sized && ui_over(r), tool->user);
+    if (sized) { char s[32]; snprintf(s, sizeof s, "%.4g px", (double)tool->size(tool->user)); view_note(s); }
     wheel_note();
     clip_pop();
     if (assist.rulers) rulers_draw(p, top, left, corner);
@@ -211,5 +261,5 @@ static void visible(bool on) { if (!on) tool_rest(); }
 
 void panel_canvas_register(void)
 {
-    panel_add(&(Panel){ .id = "canvas", .works = true, .title = "panel.canvas", .icon = "canvas", .home = HOME_CENTER, .size = 800, .draw = draw, .visible = visible });
+    panel_add(&(Panel){ .id = "canvas", .works = true, .title = "panel.canvas", .icon = "canvas", .home = HOME_CENTER, .plain = true, .size = 800, .draw = draw, .visible = visible });
 }

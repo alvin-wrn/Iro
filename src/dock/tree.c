@@ -1,6 +1,6 @@
 #include "dock/tree.h"
 
-#define LEAST 38.f              /* dp: no panel gets narrower by dragging */
+#define LEAST 32.f              /* dp: no panel gets narrower by dragging */
 
 static Node *new_node(bool leaf)
 {

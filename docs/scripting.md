@@ -45,7 +45,7 @@ words.x = (doc.width - words.width) / 2
 title = "Good morning"
 ```
 
-`d1`, `d2`... are the values of the relations of the canvas, by their order in the panel. A formula can be written in a dimension itself: `d1 * 2`.
+`d1`, `d2`... are the values of the relations of the canvas, in the order they were made. A formula can be written in a dimension itself: `d1 * 2`.
 
 ### Templates
 
@@ -187,6 +187,7 @@ On a layer:
 | `mirror(guide)`, `copy(name)` | One that always shows the same; or another one |
 | `white()`, `white(x, y)` | White balance: by itself, or that point is white |
 | `say_as(text)` | Two texts that always say the same; `none` lets go |
+| `outline()`, `outline(tolerance)` | What it has as the `d` of an SVG path, with curves: `paint(points, shape = layer.outline()!)`. The tolerance is in thousandths of its longest side |
 | `silhouette()`, `silhouette(columns, rows)` | How much of it there is in each place, as the matrix of a brush: `paint(points, shape = layer.silhouette())`. Without numbers, as many points as it needs; with one, the rows go with the columns |
 | `letter("O")` | Of a text: a letter to be drawn by hand, that begins as the font has it. The first one for an O is for all of them |
 | `wear(place, letter)` | Only the letter in that place, or in those of a list or a range, looks like that one; `none`, as the font says |
@@ -231,9 +232,9 @@ doc.relate("distance", b, a, 100, along = "y", from = "bottom", to = "center")
 
 ## Brushes
 
-`size` is the whole width of the brush and `radius` half of it: from the centre of its shape to the farthest point of it, which is what the panel calls size. `brush = "name"` takes one of those kept in the panel, and whatever is said besides goes over it.
+`size` is the whole width of the brush and `radius` half of it: from the centre of its shape to the farthest point of it. The panel shows the whole width, and neither has an upper limit. `brush = "name"` takes one of those kept in the panel, and whatever is said besides goes over it.
 
-`shape` is one of `hard medium soft air ring hollow square diamond triangle star flat spray`, or a matrix, by rows. A row is a text, where a blank or a dot paints nothing, a figure that many tenths and any other letter all of it; or a list of numbers from 0 to 1. The matrix says with how much detail the brush is drawn, and not its pixels: what is painted is one smooth blot at any size, or several if they are apart. Its centre is that of the space taken by the points that paint.
+`shape` is one of `hard medium soft air ring hollow square diamond triangle star flat spray`, the `d` of an SVG path or a whole SVG, or a matrix, by rows. Names and paths are curves, exact at any size; `layer.outline()` gives the path of what a layer has. A row is a text, where a blank or a dot paints nothing, a figure that many tenths and any other letter all of it; or a list of numbers from 0 to 1. The matrix says with how much detail the brush is drawn, and not its pixels: what is painted is one smooth blot at any size, or several if they are apart. Its centre is that of the space taken by the points that paint.
 
 `angle skew_x skew_y` (degrees) and `scale width height fade` (% more or less than what it is) change it as the stroke goes: a number, that is always so, or `[[pixels, value], ...]` over the way gone since the first touch. It begins at 0, and where it ends it begins again.
 

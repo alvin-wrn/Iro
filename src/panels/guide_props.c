@@ -5,7 +5,7 @@
 #include "doc/edit.h"
 #include "i18n/lang.h"
 #include "tools/color.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 #define MOST 1e6
 #define NAME 84.f
@@ -73,7 +73,7 @@ static void curve(Rect *c, const Project *p, const Canvas *cv, const Guide *old,
     char s[96];
     if (at < 0 || at >= v->n) {
         snprintf(s, sizeof s, tr("guide.points"), v->n);
-        draw_text(cut_top(c, dp(20)), ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, s);
+        cut_top(c, draw_paragraph(*c, TEXT_SMALL, theme.muted, s, true) + dp(ROW_GAP));
         return;
     }
     snprintf(s, sizeof s, tr("guide.point"), at + 1, v->n);

@@ -22,7 +22,7 @@ const char *make_verbs(int kind)
 {
     switch (kind) {
     case T_CANVAS: return " select relate param forget pixel export turn resize flatten delete copy ";
-    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear skew distort silhouette ";
+    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear skew distort silhouette outline ";
     case T_LETTER: return " delete split circle ";
     case T_GUIDE: case T_EFFECT: case T_RELATION: case T_NODE: return " delete ";
     case T_GROUP: return " delete ungroup ";
@@ -554,6 +554,29 @@ static bool on_silhouette(Script *s, const Spot *o, const Value *arg, int n, Val
     return true;
 }
 
+/* The same as the "d" of an SVG path, with curves: outline() or outline(tolerance), in thousandths of its longest side. */
+static bool on_outline(Script *s, const Spot *o, const Value *arg, int n, Value *out)
+{
+    double v[1] = { 0 };
+    Shade shade;
+    if (n > 1 || !numbers(s, arg, n, "outline", v)) return false;
+    if (n && !(v[0] > 0 && v[0] <= 100)) return script_fail(s, "script.arguments", "outline");
+    const u32 id = o->l->id;
+    Spot now;
+    StrBuf d = { 0 };
+    run_dress();
+    if (!host_find(run_project(), id, &now)) return false;
+    if (shade_take(now.c, now.l, run_project()->aspect, &shade)) {
+        Nib *nib = shade_curved(&shade, n ? v[0] / 1000 * imax(shade.w, shade.h) : SHADE_NEAR);
+        form_write(nib->form, &d);
+        nib_free(nib);
+    }
+    shade_free(&shade);
+    *out = v_text(script_arena(s), d.n ? d.s : "");
+    sb_free(&d);
+    return true;
+}
+
 static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
 {
     const Layer *l = o->l;
@@ -587,6 +610,7 @@ static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, 
     if (!only(s, arg, n, "")) return false;
     if (!strcmp(f, "skew") || !strcmp(f, "distort")) return on_bend(s, o, *f == 's', arg, n);
     if (!strcmp(f, "silhouette")) return on_silhouette(s, o, arg, n, out);
+    if (!strcmp(f, "outline")) return on_outline(s, o, arg, n, out);
     if (!strcmp(f, "mask")) {
         static const char *const ways[] = { "remove", "show", "hide", "invert", "apply" };
         if ((k = n == 1 ? which_of(s, arg, ways, COUNT(ways), f) : -1) < 0) return false;

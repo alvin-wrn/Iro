@@ -1,4 +1,4 @@
-/* Controls. Each one draws itself and says what happened to it. They are small on
+/* Controls; those with a number and its name are in ui/values.h. Each one draws itself and says what happened to it. They are small on
    purpose: panels hold many of them. */
 #ifndef IRO_UI_WIDGETS_H
 #define IRO_UI_WIDGETS_H
@@ -22,18 +22,13 @@ bool segments(u32 id, Rect r, const char *const *labels, int n, int *v, u32 off)
 /* A row that can be chosen, with an optional second line. */
 bool choice_row(u32 id, Rect r, const char *label, const char *detail, bool on);
 
-/* A value in one row: the name and the number are over the bar itself. The left
-   button puts it where the mouse is; the right one moves it from where it was,
-   ten times slower with Shift. A click on the number, or two anywhere, lets it be
-   typed. curve > 1 gives more room to small values. */
-bool slider(u32 id, Rect r, const char *label, double *v, double lo, double hi, double curve, const char *unit);
-
 /* The name at the left and the control at the right. When that is a number, dragging the name
    sideways changes it: ten times more with Shift, ten times less with Alt. */
 Rect labelled(Rect *c, const char *label, float label_width);
 void field_name(Rect r, const char *label);     /* the same for a name that is anywhere before the field, in its row */
 /* For those who draw their own fields: the one in r, right after its name. step: for each dp. */
 bool field_drag(u32 id, Rect r, double *v, double lo, double hi, double step);
+bool field_pull(u32 id, Rect r, double *v, double lo, double hi, double step, double fine, bool grows);      /* fine: what it is rounded to; grows: see ui/values.h */
 double field_step(int decimals);
 u32 field_gesture(void);                /* what is dragged is one thing to undo: its gesture, or 0 */
 

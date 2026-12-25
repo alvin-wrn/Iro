@@ -34,6 +34,7 @@ static Cover *mask;                     /* what is painted on, if it is not the 
 static int grey;                        /* and with what */
 static float last_x, last_y, last_p, rest;      /* rest: how much of the way to the next dab is done, of 1 */
 static VEC(Touched) touched;
+static u8 *looked;                      /* by tiles of the canvas: whether it is there, or was found not to be needed */
 static VEC(Dab) dabs;
 
 /* Those that show it get pixels of their own: the ones there are belong also to the project before. */
@@ -200,7 +201,9 @@ static void work_tile(int i, void *ctx)
 
 static void touch(int tx, int ty)
 {
-    for (int i = 0; i < touched.n; i++) if (touched.v[i].tx == tx && touched.v[i].ty == ty) return;
+    u8 *known = &looked[ty * canvas->tw + tx];
+    if (*known) return;
+    *known = 1;
     if (within && cover_none(within, tx, ty)) return;
     if (mask) {
         Touched t = { .tx = tx, .ty = ty, .cover = calloc(TILE * TILE, sizeof(u16)), .was = malloc(TILE * TILE) };
@@ -308,6 +311,8 @@ void stroke_begin(const Brush *b)
     gone = 0;
     stroking = !(brush.nib && brush.nib->reach <= 0) && can_paint(true);
     if (stroking && brush.nib) stamp_make(&shape, brush.nib, brush.size / 2 * finer * sway_most(brush.sway));
+    mem_free(looked);
+    looked = stroking ? mem_alloc((size_t)canvas->tw * (size_t)canvas->th) : NULL;
 }
 
 /* The project with the stroke becomes the one there is, or it is as if it had not been. */

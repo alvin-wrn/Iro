@@ -7,6 +7,7 @@ static const SnapHold nothing = { .end = { .kind = END_KINDS } };
 
 SnapHold snap_hold(void) { return hold; }
 void snap_release(void) { hold = nothing; }
+void snap_on(int guide) { hold = nothing; hold.free_[0] = guide + 1; }
 
 double snap_pull(double d, double reach, double force)
 {

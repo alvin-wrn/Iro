@@ -33,6 +33,11 @@ bool drag_active(void);
 const char *drag_panel(void);
 void drag_update(Rect area);            /* from the view that holds the mouse */
 Rect dock_area(void);
+/* One panel that needs no name: no tabs, and it is moved by a small grip. */
+bool dock_bare(const Node *n);
+/* Where the tabs are: over the panel, or beside it when it is too low to give them a row of their own. */
+bool dock_beside(const Node *n);
+Rect dock_strip(const Node *n);
 /* The place among the tabs of a group for an x. */
 int dock_tab_slot(const Node *n, float x);
 

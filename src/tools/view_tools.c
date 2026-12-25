@@ -5,12 +5,12 @@
 #include "tools/tool.h"
 #include "ui/widgets.h"
 
-static void pick(const ToolEvent *e, void *user)
+void tool_pick_color(float x, float y)
 {
     u32 c;
-    (void)user;
-    if (project_canvas() && picture_pick(project_canvas(), (int)floorf(e->x), (int)floorf(e->y), &c)) color_set_rgb(c);
+    if (project_canvas() && picture_pick(project_canvas(), (int)floorf(x), (int)floorf(y), &c)) color_set_rgb(c);
 }
+static void pick(const ToolEvent *e, void *user) { (void)user; tool_pick_color(e->x, e->y); }
 
 static float px, py;
 static void hand_down(const ToolEvent *e, void *user) { (void)user; px = e->sx; py = e->sy; }

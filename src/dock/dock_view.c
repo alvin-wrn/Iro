@@ -56,12 +56,45 @@ static void back_view(Rect r, void *user)
 /* What moves the whole group; a narrow one is all tab. */
 static float grip_width(const Node *n) { return rect_w(n->r) >= dp(120) ? dp(20) : 0; }
 
-static float tab_width(const Node *n, int i)
+static float title_width(const Node *n, int i)
 {
     const Panel *p = panel_find(n->tab.v[i]);
-    float w = text_dp(FONT_STRONG, TEXT_SMALL, p ? tr(p->title) : n->tab.v[i]) + dp(34);
+    return text_dp(FONT_STRONG, TEXT_SMALL, p ? tr(p->title) : n->tab.v[i]) + dp(34);
+}
+
+/* Beside its panel a tab is only its icon when, with its name, the panel would not have what it wants. */
+static bool brief(const Node *n)
+{
+    const Panel *p = n->tab.n ? panel_find(n->tab.v[n->active]) : NULL;
+    if (!p || !p->wants || !dock_beside(n)) return false;
+    float w = grip_width(n);
+    for (int i = 0; i < n->tab.n; i++) w += title_width(n, i);
+    return w + p->wants() > rect_w(n->r);
+}
+
+static float tab_width(const Node *n, int i)
+{
+    float w = brief(n) ? dp(30) : title_width(n, i);
     float room = (rect_w(n->r) - grip_width(n)) / (float)n->tab.n;
     return floorf(fmin2(w, room));
+}
+
+bool dock_bare(const Node *n)
+{
+    const Panel *p = n->tab.n == 1 ? panel_find(n->tab.v[0]) : NULL;
+    return p && p->plain && !tree_is_float(&dock_tree, n);
+}
+
+bool dock_beside(const Node *n) { return rect_h(n->r) < dp(84) && rect_w(n->r) > 5 * rect_h(n->r) && !tree_is_float(&dock_tree, n); }
+
+Rect dock_strip(const Node *n)
+{
+    Rect r = n->r;
+    if (dock_bare(n)) return (Rect){ r.x0, r.y0, r.x1, r.y0 };
+    if (!dock_beside(n)) return cut_top(&r, dp(TAB_H));
+    float w = grip_width(n);
+    for (int i = 0; i < n->tab.n; i++) w += tab_width(n, i);
+    return cut_left(&r, w);
 }
 
 int dock_tab_slot(const Node *n, float x)
@@ -114,7 +147,7 @@ static void tabs(Node *n, Rect strip)
         if (on || over) {
             u32 bg = on ? theme.surface : color_mix(theme.window, theme.surface, .75f);
             draw_rect(t, dp(ROUND), bg);
-            draw_rect((Rect){ t.x0, t.y1 - dp(ROUND), t.x1, t.y1 }, 0, bg);
+            if (!dock_beside(n)) draw_rect((Rect){ t.x0, t.y1 - dp(ROUND), t.x1, t.y1 }, 0, bg);
         }
         const char *title = p ? tr(p->title) : id;
         Rect l = { t.x0 + dp(9), t.y0, wide ? close.x0 : t.x1 - dp(4), t.y1 };
@@ -143,16 +176,69 @@ static void grip(Node *n, Rect strip, bool floating)
     draw_icon(g, "grip", 14, a.hot || a.held ? theme.accent : color_alpha(theme.muted, .55f));
 }
 
+/* A panel without a tab. A bar has its grip at the beginning, always there; over any other it shows itself in
+   its corner when the mouse comes near the edge, and what it covers does not answer meanwhile. */
+static void bare_view(Rect box, Node *n)
+{
+    static float px, py;
+    const Panel *p = panel_find(n->tab.v[0]);
+    bool across = rect_w(box) > rect_h(box);
+    draw_rect(box, dp(ROUND), theme.surface);
+    Rect g = p->bar ? across ? cut_left(&box, dp(12)) : cut_top(&box, dp(12)) : rect(box.x1 - dp(26), box.y0, dp(26), dp(18));
+    Rect edge = { box.x0, box.y0, box.x1, box.y0 + dp(28) };
+    Act a = ui_act(ui_id("bare", 0), g);
+    if (a.pressed) { px = in.x; py = in.y; }
+    if (a.held && !drag_active() && hypotf(in.x - px, in.y - py) > dp(6)) drag_begin(p->id, g, false);
+    if (a.menu) open_tab_menu(p->id);
+    if (drag_active() && ui_active()) drag_update(area);
+
+    bool pressed[COUNT(in.pressed)], released[COUNT(in.released)], mine = a.hot || a.held || a.clicked;
+    memcpy(pressed, in.pressed, sizeof pressed);
+    memcpy(released, in.released, sizeof released);
+    if (mine) { memset(in.pressed, 0, sizeof in.pressed); memset(in.released, 0, sizeof in.released); }
+    clip_push(box);
+    p->draw(box, p->user);
+    clip_pop();
+    memcpy(in.pressed, pressed, sizeof pressed);
+    memcpy(in.released, released, sizeof released);
+
+    if (a.hot && !drag_active()) {
+        char tip[160];
+        snprintf(tip, sizeof tip, "%s  \xC2\xB7  %s", tr(p->title), tr("dock.bare.tip"));
+        ui_set_cursor(CURSOR_MOVE);
+        ui_tip(ui_id("bare", 0), g, tip);
+    }
+    u32 ink = mine ? theme.accent : color_alpha(theme.muted, .55f);
+    if (p->bar) {
+        float cx = floorf((g.x0 + g.x1) / 2), cy = floorf((g.y0 + g.y1) / 2), d = dp(1.2f), step = dp(5);
+        for (int i = -1; i <= 1; i++) {
+            float x = across ? cx : cx + (float)i * step, y = across ? cy + (float)i * step : cy;
+            draw_rect((Rect){ x - d, y - d, x + d, y + d }, d, ink);
+        }
+    } else if (a.held || (ui_over(edge) && !ui_active())) {
+        draw_rect(g, dp(ROUND), theme.popup);
+        draw_icon(g, "grip", 14, mine ? theme.accent : theme.muted);
+    }
+}
+
 static void group_view(Rect r, void *user)
 {
     Node *n = user;
+    if (dock_bare(n)) { bare_view(r, n); return; }
     bool floating = tree_is_float(&dock_tree, n);
-    Rect box = floating ? n->r : r, strip, all = box;
+    Rect box = floating ? n->r : r, strip = dock_strip(n), all = box;
+    bool beside = dock_beside(n);
     if (floating) draw_shadow(box, dp(ROUND), dp(14));
-    strip = cut_top(&box, dp(TAB_H));
+    if (beside) box.x0 = strip.x1; else box.y0 = strip.y1;
     if (floating) draw_rect(all, dp(ROUND), color_mix(theme.window, theme.surface, .4f));
-    draw_rect(box, dp(ROUND), theme.surface);
-    draw_rect((Rect){ box.x0, box.y0, box.x1, fmin2(box.y1, box.y0 + dp(ROUND)) }, 0, theme.surface);
+    if (beside) {                       /* all of it is one strip, with its tab at the beginning */
+        draw_rect(all, dp(ROUND), n->tab.n > 1 ? color_mix(theme.window, theme.surface, .5f) : theme.surface);
+        draw_rect((Rect){ box.x0, box.y0, box.x1 - dp(ROUND), box.y1 }, 0, theme.surface);
+        draw_rect(box, dp(ROUND), theme.surface);
+    } else {
+        draw_rect(box, dp(ROUND), theme.surface);
+        draw_rect((Rect){ box.x0, box.y0, box.x1, fmin2(box.y1, box.y0 + dp(ROUND)) }, 0, theme.surface);
+    }
 
     if (floating) {
         Float *f = NULL;

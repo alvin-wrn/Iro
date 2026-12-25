@@ -13,7 +13,7 @@ typedef struct {
     bool guides, locked;                /* seen; cannot be moved with the mouse */
     bool snap;                          /* the magnet, and to what: */
     bool to_guides, to_edges, to_middle;
-    bool strokes;                       /* it also pulls the brush */
+    bool strokes;                       /* and what is painted goes along the guides (follow.h) */
     bool grid, to_grid;
     bool overlay[OVERLAYS];
     int overlay_turn;                   /* 0 to 3: turned over sideways, upside down */

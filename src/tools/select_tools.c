@@ -4,8 +4,9 @@
 #include "canvas/snap.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
+#include "tools/sections.h"
 #include "tools/tool.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static int way = WAY_NEW;
 static double feather, tolerance = 32, by = 4;
@@ -137,28 +138,25 @@ static float options(Rect r, void *user)
         cut_left(&row, dp(2));
     }
     cut_top(&r, dp(ROW_GAP));
-    slider(ui_id("feather", 0), cut_top(&r, dp(ROW_H)), tr("select.feather"), &feather, 0, 250, 2.5, " px");
-    cut_top(&r, dp(ROW_GAP));
+    Values f = values(&r, 2);
+    value_next(&f, ui_id("feather", 0), tr("select.feather"), &feather, 0, 5000, true, " px");
     if (wand) {
-        slider(ui_id("tolerance", 0), cut_top(&r, dp(ROW_H)), tr("select.tolerance"), &tolerance, 0, 100, 1.5, " %");
-        cut_top(&r, dp(ROW_GAP));
+        value_next(&f, ui_id("tolerance", 0), tr("select.tolerance"), &tolerance, 0, 100, false, " %");
         toggle(ui_id("touching", 0), cut_top(&r, dp(20)), tr("select.touching"), &touching);
         toggle(ui_id("all", 0), cut_top(&r, dp(20)), tr("select.all.layers"), &all_layers);
-        cut_top(&r, dp(ROW_GAP));
     }
-    /* what there is already */
-    cut_top(&r, dp(6));
-    slider(ui_id("by", 0), cut_top(&r, dp(ROW_H)), tr("select.edge"), &by, 1, 250, 2.5, " px");
-    cut_top(&r, dp(ROW_GAP));
-    static const char *const names[3] = { "select.grow", "select.shrink", "select.soften" };
-    Rect line = cut_top(&r, dp(BUTTON_H));
-    float w = floorf((rect_w(line) - 2 * dp(ROW_GAP)) / 3);
-    for (int i = 0; i < 3; i++) {
-        if (button(ui_id("edge", i), cut_left(&line, w), tr(names[i]), BUTTON_PLAIN, any)) edit_select((Selection){ .kind = i == 2 ? SELECT_FEATHER : SELECT_GROW, .by = i == 1 ? -by : by }, 0);
-        cut_left(&line, dp(ROW_GAP));
+    if (section(&r, "select.now")) {
+        f = values(&r, 2);
+        value_next(&f, ui_id("by", 0), tr("select.edge"), &by, 1, 5000, true, " px");
+        static const char *const names[3] = { "select.grow", "select.shrink", "select.soften" };
+        Rect line = cut_top(&r, dp(BUTTON_H));
+        float w = floorf((rect_w(line) - 2 * dp(ROW_GAP)) / 3);
+        for (int i = 0; i < 3; i++) {
+            if (button(ui_id("edge", i), cut_left(&line, w), tr(names[i]), BUTTON_PLAIN, any)) edit_select((Selection){ .kind = i == 2 ? SELECT_FEATHER : SELECT_GROW, .by = i == 1 ? -by : by }, 0);
+            cut_left(&line, dp(ROW_GAP));
+        }
     }
-    cut_top(&r, dp(8));
-    cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr("tool.select.hint"), true));
+    section_help(&r, "tool.select.hint");
     return r.y0 - y;
 }
 

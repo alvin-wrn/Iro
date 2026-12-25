@@ -17,6 +17,7 @@ typedef struct {
 
 void stamp_make(Stamp *s, Nib *of, float r);        /* does nothing if it is so already */
 void stamp_free(Stamp *s);
+float stamp_at(const Stamp *s, float x, float y);   /* how much it paints there, of 1, in radii from its centre */
 
 /* One time that it is painted. */
 typedef struct {

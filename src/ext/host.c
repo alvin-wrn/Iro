@@ -13,7 +13,7 @@
 #include "platform/win.h"
 #include "tools/color.h"
 #include "tools/tool.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 /* Callbacks of an extension have other types than ours. Each thing it adds keeps
    its own record, and small functions pass from one to the other. They are never
@@ -205,7 +205,7 @@ static int toggle_(const char *id, IroRect r, const char *label, int *on)
 
 static int slider_(const char *id, IroRect r, const char *label, double *v, double lo, double hi, const char *unit)
 {
-    return slider(ui_id(id, 0), in_px(r), label, v, lo, hi, 1, unit ? unit : "");
+    return value_field(ui_id(id, 0), in_px(r), label, v, lo, hi, false, unit ? unit : "");
 }
 
 static int field(const char *id, IroRect r, char *buf, size_t cap) { return text_field(ui_id(id, 0), in_px(r), buf, cap, ALIGN_LEFT); }

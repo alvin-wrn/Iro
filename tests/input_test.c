@@ -10,7 +10,7 @@
 #include "test.h"
 #include "tools/tool.h"
 #include "ui/menu.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static void nothing(void) { }
 static void changed(bool structure) { (void)structure; }
@@ -26,8 +26,8 @@ static void controls(Rect r, void *user)
 {
     static const char *const names[] = { "one", "two", "three" };
     (void)user;
-    slider(ui_id("s", 0), rect(r.x0, r.y0, 200, 22), "Red", &value, 0, 255, 1, "");
-    slider(ui_id("s", 1), rect(r.x0, r.y0 + 30, 200, 22), "Size", &big, 1, 1000, 3, " px");
+    value_field(ui_id("s", 0), rect(r.x0, r.y0, 200, 22), "Red", &value, 0, 255, false, "");
+    value_field(ui_id("s", 1), rect(r.x0, r.y0 + 30, 200, 22), "Size", &big, 1, 1e6, true, " px");
     dropdown(ui_id("d", 0), rect(r.x0, r.y0 + 60, 200, 22), names, 3, NULL, &choice);
     if (!open_) return;
     Rect p = rect(r.x0 + 400, r.y0, 200, 200), c = scroll_begin(ui_id("p", 0), p, &down_);
@@ -81,7 +81,7 @@ int main(void)
     int seen = 0, last = -1;
     tool_add(&(Tool){ .id = "other", .name = "other", .owner = &seen });
     for (int i = 0; i < tool_count(); i++) if ((int)tool_at(i)->family != last) { last = (int)tool_at(i)->family; CHECK(!(seen >> last & 1)); seen |= 1 << last; }
-    CHECK(seen == (1 << TOOL_FAMILIES) - 1 && tool_at(0)->family == TOOLS_CHOOSE);
+    CHECK(seen == (1 << TOOL_FAMILIES) - 1 && tool_at(0)->family == TOOLS_GUIDES);
     CHECK(!strcmp(tool_at(tool_count() - 1)->id, "zoom"));
     tools_remove_owner(&seen);
 
@@ -98,7 +98,7 @@ int main(void)
     wheel(false, true, 1);
     CHECK(brush() == 2);                            /* also the small ones move */
     for (int i = 0; i < 100; i++) wheel(false, true, 1);
-    CHECK(brush() == 2000 && view_now.zoom == zoom);
+    CHECK(brush() > 2000 && view_now.zoom == zoom);         /* and there is no end to the large ones */
     wheel(false, false, 1);
     CHECK(view_now.zoom == zoom && view_now.oy > oy);
 
@@ -157,25 +157,35 @@ int main(void)
     menu_close();
     ui_frame(true);
 
-    /* the left button puts the value under the mouse; the right one moves it from where it is */
+    /* the name is dragged, the number is not: by steps, and ten times slower with Alt */
     mouse(MOUSE_LEFT, true, 20, 10);
-    mouse(MOUSE_LEFT, false, 20, 10);
-    CHECK(fabs(value - 25.5) < 1);
-    value = 50;
-    mouse(MOUSE_RIGHT, true, 150, 10);
     CHECK(value == 50);
-    ui_mouse_move(190, 10);
+    ui_mouse_move(60, 10);
     ui_frame(false);
-    CHECK(value == 101);                            /* 40 of 200 is a fifth of 255 */
+    CHECK(value == 90);
+    ui_mods(false, false, true);
+    ui_mouse_move(80, 10);
+    ui_frame(false);
+    CHECK(value == 92);
+    ui_mods(false, false, false);
     ui_mouse_move(900, 10);
     ui_frame(false);
     CHECK(value == 255);
     ui_mouse_move(890, 10);                         /* and back at once, not after undoing what was left over */
     ui_frame(false);
-    CHECK(value == 242);
-    mouse(MOUSE_RIGHT, false, 890, 10);
-    CHECK(!ui_active() && !menu_is_open());
-
+    CHECK(value == 245);
+    mouse(MOUSE_LEFT, false, 890, 10);
+    CHECK(!ui_active() && !ui_typing());
+    /* what grows has no end in sight, and comes back to where it was */
+    mouse(MOUSE_LEFT, true, 20, 40);
+    ui_mouse_move(620, 40);
+    ui_frame(false);
+    printf("input    a size of 24 px dragged 600 px: %.0f px\n", big);
+    CHECK(big > 10000);
+    ui_mouse_move(20, 40);
+    ui_frame(false);
+    CHECK(big == 24);
+    mouse(MOUSE_LEFT, false, 20, 40);
     /* typed: what does not fit is the nearest that does */
     static const struct { const char *text; double want; } typed[] = { { "900", 255 }, { "-3", 0 }, { "128", 128 }, { "nada", 128 } };
     for (int i = 0; i < COUNT(typed); i++) {

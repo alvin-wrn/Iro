@@ -1,15 +1,16 @@
-/* The shape of a brush: a matrix of points, each one with how much it paints.
+/* The shape of a brush: closed curves, that are as sharp at any size, and a matrix of points
+   over them with how much each place paints.
 
-   The points say with how much detail it is drawn, and never how large it is: what
-   is painted is one smooth blot that goes through them, at any size. There may be
-   several pieces apart from each other. Its centre is that of the space taken by
-   the points that paint, and its reach goes from there to the farthest place of the blot.
+   One without curves is only its matrix, as programs may write it: the points say with how
+   much detail it is drawn, and never how large it is: what is painted is one smooth blot that
+   goes through them. There may be several pieces apart from each other. The centre is that of
+   the space taken by what paints, and the reach goes from there to the farthest place of it.
 
    Whoever has only one reference may write on it, and calls nib_settle after it. */
 #ifndef IRO_DOC_NIB_H
 #define IRO_DOC_NIB_H
 
-#include "core/base.h"
+#include "doc/form.h"
 #include "platform/win.h"
 
 #define NIB_MOST 256                    /* on each side */
@@ -18,6 +19,8 @@ typedef struct {
     volatile LONG refs;
     int w, h;
     float cx, cy, reach;                /* in points from the corner; 0 when nothing paints */
+    Form *form;                         /* its curves, as in pieces.h, or NULL. Nobody changes them: another nib has others */
+    double x0, y0, cell;                /* where that corner is and how large a point is, for the curves */
     u8 at[];                            /* by rows */
 } Nib;
 
@@ -25,6 +28,12 @@ Nib *nib_new(int w, int h);             /* it paints nothing */
 Nib *nib_ref(Nib *n);
 void nib_free(Nib *n);
 Nib *nib_own(Nib **n);                  /* one that nobody else has, in the same place */
+/* With those curves, that it takes, and what it paints in each place as `tones` does there: all, where
+   that one has nothing or it is NULL. Points that no curve is over paint nothing. */
+Nib *nib_curved(Form *f, const Nib *tones);
+Nib *nib_traced(const Nib *n);          /* the same one with curves: those of the blot it was, or of the shape below that it was */
+Nib *nib_ready(int s);                  /* a shape of those below, with curves: goes from -1 to 1 */
+static inline double nib_wide(const Nib *n) { return n->reach * n->cell; }     /* its reach, for the curves */
 void nib_settle(Nib *n);                /* finds its centre and its reach */
 bool nib_same(const Nib *a, const Nib *b);
 Nib *nib_resize(const Nib *n, int w, int h);        /* the same drawing with more or fewer points */
@@ -38,7 +47,8 @@ Nib *nib_shape(int s, int w, int h);
 typedef enum { NIB_LINE, NIB_BOX, NIB_OVAL, NIB_FILL } NibFigure;
 enum { NIB_SIDES = 1, NIB_ENDS = 2 };   /* what is drawn is also on the other side */
 void nib_draw(Nib *n, NibFigure f, int x0, int y0, int x1, int y1, u8 v, bool full, int mirror);
-void nib_invert(Nib *n);
+void nib_invert(Nib *n);                /* with curves, only how much each place paints */
+Nib *nib_copy(const Nib *n);
 Nib *nib_turn(const Nib *n);            /* a quarter to the right */
 
 /* The blot at a place, in points: how far inside of it (its edge is at NIB_EDGE), which

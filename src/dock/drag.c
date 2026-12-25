@@ -81,9 +81,8 @@ static void find_goal(Rect area)
     int own;
     if (at && (whole || at->tab.n == 1) && tree_find(&dock_tree, panel, &own) == at) at = NULL;
 
-    if (at && in.y < at->r.y0 + dp(TAB_H)) {
-        Rect strip = at->r;
-        strip.y1 = strip.y0 + dp(TAB_H);
+    if (at && rect_has(dock_strip(at), in.x, in.y)) {
+        Rect strip = dock_strip(at);
         goal = (Goal){ true, false, at->id, SIDE_CENTER, dock_tab_slot(at, in.x), strip, { 0 } };
     }
     if (at) {

@@ -6,7 +6,7 @@
 #include "i18n/lang.h"
 #include "panels/halo_editor.h"
 #include "tools/tool.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 const char *const fx_icons[FX_KINDS] = { "fx-blur", "fx-halo", "fx-color", "fx-levels" };
 
@@ -152,7 +152,8 @@ float fx_props(Rect r, const Canvas *c, int i)
         bool dragged = false;
         if (halo_editor(&r, f, i, l->id, &dragged)) { moved = dragged; set = !dragged; }
     }
-    else for (int k = 0; k < info->values; k++) {
+    Values flow = values(&r, 2);
+    if (f->kind != FX_HALO) for (int k = 0; k < info->values; k++) {
         const FxValue *v = &info->value[k];
         int id = i * FX_VALUES + k;
         snprintf(key, sizeof key, "fx.%s.%s", info->id, v->id);
@@ -162,8 +163,7 @@ float fx_props(Rect r, const Canvas *c, int i)
             continue;
         }
         double d = f->v[k];
-        if (slider(ui_id("fxvalue", id), cut_top(&r, dp(ROW_H)), tr(key), &d, v->lo, v->hi, v->curve, v->unit)) { f->v[k] = (float)d; moved = true; }
-        cut_top(&r, dp(ROW_GAP));
+        if (value_next(&flow, ui_id("fxvalue", id), tr(key), &d, v->lo, v->hi, v->curve > 1, v->unit)) { f->v[k] = (float)d; moved = true; }
     }
     if (f->kind == FX_COLOR) {
         Rect row = cut_top(&r, dp(BUTTON_H));

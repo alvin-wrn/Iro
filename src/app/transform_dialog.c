@@ -5,7 +5,7 @@
 #include "i18n/lang.h"
 #include "media/media.h"
 #include "ui/dialog.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 static double angle, wide, high;
 static bool keep, smooth, sent;
@@ -22,25 +22,24 @@ static void view(Rect c, void *user)
     (void)user;
     if (!project_canvas()) { dialog_close(); return; }
     Rect foot = cut_bottom(&c, dp(DIALOG_FOOT));
-    bool new_ = slider(ui_id("angle", 0), cut_top(&c, dp(ROW_H)), tr("transform.angle"), &angle, -180, 180, 1, "\xC2\xB0");
-    cut_top(&c, dp(ROW_GAP));
     Rect row = cut_top(&c, dp(ROW_H)), link = cut_right(&row, dp(ROW_H));
-    cut_right(&row, dp(4));
-    float half = floorf((rect_w(row) - dp(4)) / 2);
+    cut_right(&row, dp(8));
+    float half = floorf((rect_w(row) - dp(16)) / 2);
+    bool new_ = value_field(ui_id("angle", 0), rect(row.x0, row.y1 + dp(ROW_GAP), half, dp(ROW_H)), tr("transform.angle"), &angle, -180, 180, false, "\xC2\xB0");
     double w = wide, h = high;
-    if (slider(ui_id("w", 0), cut_left(&row, half), tr("size.width"), &w, 1, 400, 1.5, " %")) {
+    if (value_field(ui_id("w", 0), cut_left(&row, half), tr("size.width"), &w, 1, 400, true, " %")) {
         if (keep) high = fmin(400, fmax(1, high * w / wide));
         wide = w;
         new_ = true;
     }
-    cut_left(&row, dp(4));
-    if (slider(ui_id("h", 0), row, tr("size.height"), &h, 1, 400, 1.5, " %")) {
+    cut_left(&row, dp(16));
+    if (value_field(ui_id("h", 0), row, tr("size.height"), &h, 1, 400, true, " %")) {
         if (keep) wide = fmin(400, fmax(1, wide * h / high));
         high = h;
         new_ = true;
     }
     if (icon_button(ui_id("keep", 0), link, "link", tr("size.keep"), keep)) keep = !keep;
-    cut_top(&c, dp(ROW_GAP));
+    cut_top(&c, dp(ROW_H + 2 * ROW_GAP));
     new_ |= toggle(ui_id("smooth", 0), cut_top(&c, dp(20)), tr("transform.smooth"), &smooth);
     if (new_) show();
     Answer a = dialog_foot(foot, tr("apply"), true, tr("transform.reset"));

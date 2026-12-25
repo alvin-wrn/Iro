@@ -5,6 +5,8 @@
 #include "doc/nib.h"
 #include "doc/sway.h"
 
+#define BRUSH_MOST 5e5                  /* only so that numbers go on being exact: nobody gets there */
+
 typedef struct {
     char name[64];
     double size;                        /* from the centre of the shape to the farthest of it, in pixels */

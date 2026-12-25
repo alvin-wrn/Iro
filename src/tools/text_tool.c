@@ -14,11 +14,12 @@
 #include "tools/font_picker.h"
 #include "tools/links.h"
 #include "tools/text_tool.h"
+#include "tools/sections.h"
 #include "tools/tool.h"
 #include "ui/dialog.h"
 #include "ui/menu.h"
 #include "ui/typing.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 
 void notice_say(const char *text, bool bad);
 
@@ -606,13 +607,12 @@ static float options(Rect r, void *user)
         cut_left(&side, dp(2));
     }
     if (l && button(ui_id("color", 0), cut_right(&side, fmin2(rect_w(side), button_width(tr("text.color")))), tr("text.color"), BUTTON_PLAIN, (l->origin->color | 0xFF000000u) != color_rgb())) { o.color = color_rgb(); apply(&o, NULL); }
-    cut_top(&r, dp(8));
-    cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr(ed.on ? "tool.text.hint.writing" : "tool.text.hint"), true));
     if (l || (ed.on && ed.layer)) {
         cut_top(&r, dp(6));
         if (button(ui_id("letters", 0), cut_top(&r, dp(BUTTON_H)), tr("letters.open"), BUTTON_PLAIN, true)) command_run("layer.letters");
     }
     link_text(&r);
+    section_help(&r, ed.on ? "tool.text.hint.writing" : "tool.text.hint");
     return r.y0 - y;
 }
 

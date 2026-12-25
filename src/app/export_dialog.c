@@ -9,7 +9,7 @@
 #include "platform/clock.h"
 #include "platform/file_dialog.h"
 #include "ui/dialog.h"
-#include "ui/widgets.h"
+#include "ui/values.h"
 #include "window/window.h"
 
 #define LABEL 84.f
@@ -117,8 +117,8 @@ static void view(Rect c, void *user)
     if (dropdown(ui_id("color", 0), labelled(&c, tr("export.color"), LABEL), names, n, NULL, &at)) now.color = ids[at];
     if (now.format == FORMAT_JPEG) {
         double q = now.quality;
-        if (slider(ui_id("quality", 0), cut_top(&c, dp(ROW_H)), tr("export.quality"), &q, 1, 100, 1, " %")) now.quality = (int)q;
-        cut_top(&c, dp(ROW_GAP));
+        if (value_short(ui_id("quality", 0), rect(c.x0, c.y0, dp(LABEL + 64), dp(ROW_H)), tr("export.quality"), LABEL, &q, 1, 100, " %")) now.quality = (int)q;
+        cut_top(&c, dp(ROW_H + ROW_GAP));
     }
     bool see_through = false;
     for (int i = 0; i < p->canvas.n; i++) see_through |= !p->canvas.v[i]->paper && (all || i == p->active);
