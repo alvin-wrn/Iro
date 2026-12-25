@@ -9,10 +9,12 @@
 #include "canvas/view.h"
 #include "core/str.h"
 #include "doc/edit.h"
+#include "doc/halo.h"
 #include "doc/paint.h"
 #include "doc/transform.h"
 #include "dock/dock.h"
 #include "i18n/lang.h"
+#include "panels/fx_props.h"
 #include "panels/panel.h"
 #include "panels/picks.h"
 #include "platform/win.h"
@@ -62,7 +64,14 @@ ACT(layer_delete, edit(EDIT_LAYER_DELETE, ""))
 ACT(layer_merge, edit(EDIT_LAYER_MERGE, ""))
 ACT(layer_flatten, edit(EDIT_LAYER_FLATTEN, ""))
 ACT(layer_clear, edit(EDIT_LAYER_CLEAR, ""))
-ACT(layer_effects, dock_open("effects"))
+/* The kinds of effects, and then the halos asked for most, ready made. */
+enum { READY = 100 };
+static void add_fx(void *what) { int k = (int)(intptr_t)what; fx_add(k < READY ? fx_usual((FxKind)k) : halo_preset(k - READY)); }
+static bool more_fx(void *u) { (void)u; const Effects *e = project_canvas() ? fx_of(project_canvas(), layer()) : NULL; return project_canvas() && (!e || e->n < FX_MOST); }
+static const Fx *the_fx(void) { int i = fx_picked(project_canvas()); return i < 0 ? NULL : &fx_of(project_canvas(), layer())->v[i]; }
+static bool fx_shown(void *u) { (void)u; return the_fx() && !the_fx()->off; }
+ACT(fx_show, if (the_fx()) fx_turn(project_canvas(), layer()->id, fx_picked(project_canvas())))
+ACT(fx_delete, if (the_fx()) fx_remove(project_canvas(), layer()->id, fx_picked(project_canvas())))
 ACT(layer_bake, edit(EDIT_LAYER_BAKE, ""))
 ACT(layer_untouch, edit(EDIT_LAYER_UNTOUCH, ""))
 ACT(layer_show, turn(EDIT_LAYER_HIDDEN, layer()->hidden))
@@ -96,15 +105,6 @@ ACT(tie_edit, ties_edit())
 ACT(tie_delete, ties_remove())
 ACT(relations, dock_open("relations"))
 
-static int picked_guide(int k) { return project_canvas() && k < ties.n && ties.pick[k].kind == END_GUIDE ? canvas_find_guide(project_canvas(), ties.pick[k].id) : -1; }
-static bool with_layer(void *u) { (void)u; int g = picked_guide(0); return g >= 0 && project_canvas()->guide.v[g].layer; }
-static bool a_guide(void *u) { (void)u; return picked_guide(0) >= 0 || picked_guide(1) >= 0; }
-static void guide_layer(void *u)
-{
-    bool was = with_layer(u);
-    for (int k = 0; k < 2; k++) if (picked_guide(k) >= 0) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = picked_guide(k), .b = was ? 0 : (int)layer()->id });
-}
-
 ACT(group_add, picks_group(); dock_open("layers"))
 ACT(group_break, picks_ungroup())
 static bool is_group(void *u) { (void)u; return picks_group_id(project_canvas()) != 0; }
@@ -121,7 +121,8 @@ ACT(guide_props_, dock_open("tool-options"))
 static void delete_key(void *u)
 {
     (void)u;
-    if (the_guide()) edit_do((Edit){ .kind = EDIT_NODE_DELETE, .node = the_guide()->id });
+    if (the_fx()) fx_delete(NULL);
+    else if (the_guide()) edit_do((Edit){ .kind = EDIT_NODE_DELETE, .node = the_guide()->id });
     else command_run("layer.clear");
 }
 
@@ -211,11 +212,20 @@ void commands_register(void)
         { .id = "layer.show", .label = "layer.show", .icon = "eye", .menu = "layer", .group = 1, .run = layer_show, .enabled = has, .checked = is_shown },
         { .id = "layer.lock", .label = "layer.lock", .icon = "lock", .menu = "layer", .group = 1, .run = layer_lock, .enabled = has, .checked = is_locked },
         { .id = "layer.alpha", .label = "layer.keep.alpha", .icon = "keep-alpha", .menu = "layer", .group = 1, .run = layer_alpha, .enabled = has, .checked = is_alpha },
-        { .id = "layer.effects", .label = "layer.effects", .icon = "effects", .menu = "layer", .group = 1, .run = layer_effects, .enabled = has },
+        { .id = "fx.add", .label = "fx.add", .icon = "effects", .menu = "layer", .group = 1, .sub = "fx.add", .enabled = more_fx },
+        { .id = "fx.halo", .label = "fx.halo", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)FX_HALO },
+        { .id = "fx.shadow", .label = "halo.shadow", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)READY },
+        { .id = "fx.glow", .label = "halo.glow", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)(READY + 1) },
+        { .id = "fx.outline", .label = "halo.outline", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)(READY + 3) },
+        { .id = "fx.blur", .label = "fx.blur", .icon = "fx-blur", .menu = "fx.add", .group = 1, .run = add_fx, .enabled = more_fx, .user = (void *)FX_BLUR },
+        { .id = "fx.color", .label = "fx.color", .icon = "fx-color", .menu = "fx.add", .group = 1, .run = add_fx, .enabled = more_fx, .user = (void *)FX_COLOR },
+        { .id = "fx.levels", .label = "fx.levels", .icon = "fx-levels", .menu = "fx.add", .group = 1, .run = add_fx, .enabled = more_fx, .user = (void *)FX_LEVELS },
+        { .id = "fx.show", .label = "layer.show", .icon = "eye", .menu = "fx", .group = 0, .run = fx_show, .enabled = has, .checked = fx_shown },
+        { .id = "fx.delete", .label = "fx.delete", .icon = "trash", .menu = "fx", .group = 3, .run = fx_delete, .enabled = has },
         { .id = "layer.merge", .label = "layer.merge", .icon = "merge", .menu = "layer", .group = 2, .key = 'E', .ctrl = true, .run = layer_merge, .enabled = above },
         { .id = "layer.flatten", .label = "layer.flatten", .icon = "layers", .menu = "layer", .group = 2, .run = layer_flatten, .enabled = many },
         { .id = "layer.raster", .label = "layer.raster", .icon = "pixel", .menu = "layer", .group = 2, .run = raster, .enabled = has_origin },
-        { .id = "layer.bake", .label = "layer.bake", .icon = "effects", .menu = "layer", .group = 2, .run = layer_bake, .enabled = has_effects },
+        { .id = "layer.bake", .label = "layer.bake", .icon = "effects", .menu = "layer fx", .group = 2, .run = layer_bake, .enabled = has_effects },
         { .id = "layer.untouch", .label = "layer.untouch", .icon = "text", .menu = "layer", .group = 2, .run = layer_untouch, .enabled = has_touches },
         { .id = "layer.clear", .label = "layer.clear", .icon = "clear", .menu = "layer", .group = 3, .run = layer_clear, .enabled = has },
         { .id = "edit.delete", .label = "edit.delete", .icon = "trash", .menu = "edit", .group = 1, .key = VK_DELETE, .run = delete_key, .enabled = has },
@@ -246,7 +256,6 @@ void commands_register(void)
         { .id = "relation.parallel", .label = "relation.parallel", .icon = "parallel", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_PARALLEL },
         { .id = "relation.square", .label = "relation.perpendicular", .icon = "perpendicular", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_SQUARE },
         { .id = "relation.tangent", .label = "relation.tangent", .icon = "tangent", .menu = "relation.new", .group = 0, .run = tie, .enabled = can_tie, .user = (void *)REL_TANGENT },
-        { .id = "guide.layer", .label = "guide.with.layer", .icon = "anchor", .menu = "relation.new guide", .group = 1, .run = guide_layer, .enabled = a_guide, .checked = with_layer },
         { .id = "relation.open", .label = "panel.relations", .icon = "relations", .menu = "relation.new relation", .group = 2, .run = relations, .enabled = has },
         { .id = "relation.edit", .label = "relation.edit", .icon = "edit", .menu = "relation", .group = 0, .run = tie_edit, .enabled = has_number },
         { .id = "relation.delete", .label = "relation.delete", .icon = "trash", .menu = "relation", .group = 0, .run = tie_delete, .enabled = has_number },

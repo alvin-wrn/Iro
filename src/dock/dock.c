@@ -185,7 +185,7 @@ static void apply(const DockOp *o)
         break;
     case OP_ACTIVATE: if (n) n->active = i; break;
     case OP_DEFAULT: {
-        static const struct { const char *id; float size; } all[] = { { "canvas", 0 }, { "tools", 0 }, { "color", 352 }, { "tool-options", 198 }, { "layers", 240 } };
+        static const struct { const char *id; float size; } all[] = { { "canvas", 0 }, { "tools", 0 }, { "color", 262 }, { "tool-options", 290 }, { "layers", 250 } };
         tree_free(&dock_tree);
         for (int k = 0; k < COUNT(all); k++) dock_home(all[k].id);
         for (int k = 2; k < COUNT(all); k++) if ((n = tree_find(&dock_tree, all[k].id, NULL)) != NULL) n->size = all[k].size;
@@ -195,7 +195,6 @@ static void apply(const DockOp *o)
             tree_add_tab(n, "relations", -1);
             n->active = 0;
         }
-        if ((n = tree_find(&dock_tree, "tool-options", NULL)) != NULL) { tree_add_tab(n, "effects", -1); n->active = 0; }
         break;
     }
     case OP_FORGET: forget_unknown(); break;

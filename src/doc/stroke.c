@@ -13,6 +13,7 @@ typedef struct { float x, y, r, alpha; } Dab;
 typedef struct { int tx, ty; u16 *cover; Block *before; u8 *was, *mask; } Touched;     /* was and mask: when it paints on the mask */
 
 static Brush brush;
+static float tip[TIP_TABLE + 2];          /* if it has one; the last one twice */
 static bool stroking, has_last, keep_alpha;
 static Canvas *canvas;                  /* those of `work` at the beginning of the stroke */
 static const Layer *layer;
@@ -123,6 +124,14 @@ static u32 mix_inside(u32 base, u32 color, u32 k)
     return a << 24 | (mix_pixel(base, c, k, false) & 0xFFFFFF);
 }
 
+/* What a tip paints there, and at its edge only on the part of the pixel that is inside. */
+static inline float tip_at(float dist, float r, float outer)
+{
+    float t = fmin2(dist / r, 1) * TIP_TABLE;
+    int i = (int)t;
+    return (tip[i] + (tip[i + 1] - tip[i]) * (t - (float)i)) * fclamp(outer - dist, 0, 1);
+}
+
 static void stamp(Touched *t, const Dab *d, int ox, int oy, int box[4])
 {
     float r = fmax2(d->r, .5f), inner = fmin2(r * brush.hardness, r - .5f), outer = r + .5f, soft = 1 / (outer - inner);
@@ -134,8 +143,9 @@ static void stamp(Touched *t, const Dab *d, int ox, int oy, int box[4])
         u16 *row = t->cover + y * TILE;
         for (int x = x0; x < x1; x++) {
             float dx = (float)(x + ox) + .5f - d->x, dist = sqrtf(dx * dx + dy * dy);
-            float k = fclamp((outer - dist) * soft, 0, 1);
-            k = k * k * (3 - 2 * k) * d->alpha;
+            if (dist >= outer) continue;
+            float k = brush.tip.n ? 0 : fclamp((outer - dist) * soft, 0, 1);
+            k = (brush.tip.n ? tip_at(dist, r, outer) : k * k * (3 - 2 * k)) * d->alpha;
             float c = (float)row[x];
             row[x] = (u16)(c + (65535 - c) * k + .5f);
         }
@@ -263,6 +273,7 @@ void stroke_begin(const Brush *b)
 {
     stroke_end();
     brush = *b;
+    if (brush.tip.n) { tip_table(&brush.tip, tip); tip[TIP_TABLE + 1] = tip[TIP_TABLE]; }
     has_last = false;
     stroking = can_paint(true);
 }

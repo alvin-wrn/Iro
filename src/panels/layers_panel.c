@@ -5,6 +5,7 @@
 #include "core/str.h"
 #include "doc/edit.h"
 #include "i18n/lang.h"
+#include "panels/fx_props.h"
 #include "panels/panel.h"
 #include "panels/picks.h"
 #include "panels/thumbs.h"
@@ -19,6 +20,16 @@
 
 static Scroll scroll;
 static List list;
+static VEC(u32) closed;         /* the layers whose effects are not in the list */
+
+static int is_closed(u32 layer)
+{
+    for (int i = 0; i < closed.n; i++) if (closed.v[i] == layer) return i;
+    return -1;
+}
+
+/* An effect as one more thing of the list: never the number of a layer. */
+static u32 fx_item(u32 layer, int i) { return 1u << 31 | layer * FX_MOST | (u32)i; }
 
 /* How the active one joins with those under it. */
 static void mixing(Rect *c, const Layer *l)
@@ -67,6 +78,7 @@ static Rect begin(const Nested *n, Rect r, bool hidden, bool veiled, Act *a)
 /* What a click does to what is chosen. With several, a drag takes them all, and only a click leaves one. */
 static void choose(const Canvas *c, u32 id, Act a)
 {
+    if (a.pressed || a.menu) fx_pick(c, 0, -1);
     PickHow how = in.shift ? PICK_RANGE : in.ctrl ? PICK_MORE : PICK_ONE;
     bool several = picks_count() > 1 && picks_has(id);
     if (a.menu && !picks_has(id)) picks_choose(c, id, PICK_ONE);
@@ -123,9 +135,26 @@ static void group_row(const Canvas *c, const Nested *n, Rect r)
     if (a.menu) command_menu("group", (Rect){ in.x, in.y, in.x, in.y });
 }
 
-static void layer_row(const Canvas *c, const Nested *n, Rect r)
+static void fx_row(const Canvas *c, const Layer *l, int i, int depth, Rect r)
 {
-    const Layer *l = &c->layer.v[canvas_find_layer(c, n->id)];
+    const Fx *f = &fx_of(c, l)->v[i];
+    u32 item = fx_item(l->id, i);
+    bool on = l == canvas_layer(c) && fx_picked(c) == i, dim = f->off || layer_unseen(l);
+    char key[32];
+    Rect hit = r, eye = cut_left(&hit, dp(24));
+    Act a = list_row(&list, item, r, hit, on);
+    if (small_button(ui_id("fxeye", (int)item), eye, f->off ? "eye-off" : "eye", tr("layer.show"), !layer_unseen(l))) fx_turn(c, l->id, i);
+    cut_left(&hit, dp(STEP) * (float)imin(depth + 1, 9) + dp(3));
+    draw_icon(cut_left(&hit, dp(18)), fx_icons[f->kind], 14, dim ? theme.muted : theme.accent);
+    cut_left(&hit, dp(6));
+    snprintf(key, sizeof key, "fx.%s", fx_info[f->kind].id);
+    draw_text(hit, ALIGN_LEFT, on ? FONT_STRONG : FONT_REGULAR, TEXT_SMALL, dim ? theme.muted : theme.text, tr(key));
+    if (a.pressed || a.menu) { ties.n = 0; picks_choose(c, l->id, PICK_ONE); fx_pick(c, l->id, i); }
+    if (a.menu) command_menu("fx", (Rect){ in.x, in.y, in.x, in.y });
+}
+
+static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
+{
     bool on = l == canvas_layer(c);
     Act a;
     Rect t = begin(n, r, l->hidden, l->veiled, &a), pic = rect_inset(cut_left(&t, dp(ROW + 10)), dp(3));
@@ -143,7 +172,12 @@ static void layer_row(const Canvas *c, const Nested *n, Rect r)
     cut_left(&t, dp(8));
     cut_right(&t, dp(4));
     if (layer_still(l)) draw_icon(cut_right(&t, dp(16)), "lock", 12, theme.muted);
-    if (l->fx) draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
+    Rect fold = { 0 };
+    if (fx_of(c, l)) {
+        fold = cut_right(&t, dp(18));
+        draw_icon(fold, is_closed(l->id) >= 0 ? "chevron-right" : "chevron", 11, ui_over(fold) ? theme.text : theme.muted);
+        draw_icon(cut_right(&t, dp(16)), "effects", 12, theme.muted);
+    }
     if (l->follow || l->twins) draw_icon(cut_right(&t, dp(16)), "link", 12, theme.muted);
     if (l->live.of) draw_icon(cut_right(&t, dp(16)), "live", 12, theme.muted);
     if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : "picture", 12, theme.muted);
@@ -161,7 +195,13 @@ static void layer_row(const Canvas *c, const Nested *n, Rect r)
     }
     name_of(l->id, top, l->name, l->name, color, on);
     bool on_mask = l->mask && ui_over(mask);
-    if (l->mask && a.pressed && (on_mask || ui_over(pic))) {
+    if (a.pressed && ui_over(fold)) {
+        int k = is_closed(l->id);
+        if (k >= 0) vec_remove(&closed, k); else vec_push(&closed, l->id);
+        list.held = 0;
+        ui_dirty_all();
+    }
+    else if (l->mask && a.pressed && (on_mask || ui_over(pic))) {
         if (!on) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
         if (on_mask && in.shift) edit_do((Edit){ .kind = EDIT_LAYER_MASK_OFF, .layer = l->id, .a = !l->mask_off });
         else edit_do((Edit){ .kind = EDIT_LAYER_ON_MASK, .layer = l->id, .a = on_mask });
@@ -202,30 +242,38 @@ static void paper_row(const Canvas *c, Rect r)
 static void foot(Rect r, const Canvas *c)
 {
     static const struct { const char *icon, *command; } b[] = {
-        { "plus", "layer.add" }, { "copy", "layer.copy" }, { "mask", "mask.show" }, { "merge", "layer.merge" }, { "clear", "layer.clear" }, { "group-new", "group.add" },
+        { "plus", "layer.add" }, { "copy", "layer.copy" }, { "mask", "mask.show" }, { "merge", "layer.merge" }, { "clear", "layer.clear" }, { "group-new", "group.add" }, { "effects", "fx.add" },
     };
     for (int i = 0; i < COUNT(b); i++) {
-        if (small_button(ui_id("do", i), cut_left(&r, dp(26)), b[i].icon, tr(i == 2 ? "layer.mask" : b[i].command), i == 2 ? !canvas_layer(c)->mask : i != 3 || c->active > 0)) command_run(b[i].command);
+        Rect at = cut_left(&r, dp(26));
+        if (small_button(ui_id("do", i), at, b[i].icon, tr(i == 2 ? "layer.mask" : b[i].command), i == 2 ? !canvas_layer(c)->mask : i != 3 || c->active > 0)) { if (i == COUNT(b) - 1) command_menu(b[i].command, at); else command_run(b[i].command); }
     }
-    if (small_button(ui_id("delete", 0), cut_right(&r, dp(26)), "trash", tr("nest.delete"), c->layer.n > 1 || picks_count() > 1 || !picks_has(canvas_layer(c)->id))) picks_delete();
+    int fx = fx_picked(c);
+    if (small_button(ui_id("delete", 0), cut_right(&r, dp(26)), "trash", tr(fx >= 0 ? "fx.delete" : "nest.delete"), fx >= 0 || c->layer.n > 1 || picks_count() > 1 || !picks_has(canvas_layer(c)->id))) { if (fx >= 0) fx_remove(c, canvas_layer(c)->id, fx); else picks_delete(); }
 }
 
 /* ---- the list ---- */
 
-typedef struct { int at; float y, h; } Row;            /* which one of the tree, and where it is from the top of the list */
+/* which one of the tree, which of its effects or -1, and where it is from the top of the list; layer: its place, if it is one */
+typedef struct { int at, fx, layer; float y, h; } Row;
 static VEC(Row) rows;
 
 /* Those that are not in a closed group. */
 static float lay_out(const Canvas *c)
 {
     float y = 0;
+    int layer = c->layer.n;             /* they go in the same order in both */
     rows.n = 0;
     for (int i = 0; i < c->tree.n; i++) {
         const Nested *n = &c->tree.v[i];
         float h = dp(n->kind == NEST_LAYER ? ROW : LOW);
         int g = n->kind == NEST_GROUP ? canvas_find_group(c, n->id) : -1;
-        vec_push(&rows, ((Row){ i, y, h }));
+        if (n->kind == NEST_LAYER) layer--;
+        vec_push(&rows, ((Row){ i, -1, layer, y, h }));
         y += h + dp(1);
+        const Effects *e = n->kind == NEST_LAYER ? fx_of(c, &c->layer.v[layer]) : NULL;
+        /* the last one done is over the others */
+        for (int k = e && is_closed(n->id) < 0 ? e->n - 1 : -1; k >= 0; k--) { vec_push(&rows, ((Row){ i, k, layer, y, dp(LOW) })); y += dp(LOW) + dp(1); }
         if (g >= 0 && c->group.v[g].folded) i = nest_end(c, i) - 1;
     }
     return y;
@@ -244,6 +292,19 @@ static bool only_guides(const Canvas *c)
     return false;
 }
 
+/* The list goes on by itself while something is held near an end of it. True once it is dropped on it. */
+static bool let_go(Rect view)
+{
+    ui_set_cursor(CURSOR_MOVE);
+    /* near an end of what is seen, the list goes on */
+    float past = in.y < view.y0 + dp(20) ? in.y - view.y0 - dp(20) : in.y > view.y1 - dp(20) ? in.y - view.y1 + dp(20) : 0;
+    if (past != 0 && in.down[MOUSE_LEFT]) { scroll.y += past * .4f; ui_wake_after(.015); }
+    if (in.down[MOUSE_LEFT]) return false;
+    list.dragging = false;
+    ui_dirty_all();
+    return rect_has((Rect){ view.x0, view.y0 - dp(40), view.x1, view.y1 + dp(40) }, in.x, in.y);
+}
+
 /* Where what is dragged would go: into the group or the layer that is under the pointer, or between two
    rows; between the end of a group and what follows, as far in as the pointer is. */
 static void drop(const Canvas *c, Rect all, Rect view)
@@ -253,10 +314,12 @@ static void drop(const Canvas *c, Rect all, Rect view)
     int gap = 0, up = -1;
     u32 before = 0;
     while (gap < rows.n && y > rows.v[gap].y + rows.v[gap].h / 2) gap++;
+    while (gap < rows.n && rows.v[gap].fx >= 0) gap++;          /* not among the effects of a layer: after them */
     for (int i = 0; i < rows.n && !into; i++) {
         const Row *w = &rows.v[i];
         const Nested *n = &c->tree.v[w->at];
-        if (n->kind == NEST_GUIDE || (n->kind == NEST_LAYER && !guides) || y < w->y + w->h * .28f || y > w->y + w->h * .72f) continue;
+        float edge = guides ? .12f : .28f;
+        if (w->fx >= 0 || n->kind == NEST_GUIDE || (n->kind == NEST_LAYER && !guides) || y < w->y + w->h * edge || y > w->y + w->h * (1 - edge)) continue;
         into = true;
         up = w->at;
         draw_rect((Rect){ all.x0, all.y0 + w->y, all.x1, all.y0 + w->y + w->h }, dp(3), color_alpha(theme.accent, .25f));
@@ -282,15 +345,27 @@ static void drop(const Canvas *c, Rect all, Rect view)
         float at = floorf(all.y0 + (gap < rows.n ? rows.v[gap].y : rows.n ? rows.v[rows.n - 1].y + rows.v[rows.n - 1].h + dp(1) : 0) - dp(1.5f));
         draw_rect((Rect){ all.x0 + dp(24) + dp(STEP) * (float)imax(0, depth), at, all.x1, at + dp(2) }, 0, theme.accent);
     }
-    ui_set_cursor(CURSOR_MOVE);
-    /* near an end of what is seen, the list goes on */
-    float past = in.y < view.y0 + dp(20) ? in.y - view.y0 - dp(20) : in.y > view.y1 - dp(20) ? in.y - view.y1 + dp(20) : 0;
-    if (past != 0 && in.down[MOUSE_LEFT]) { scroll.y += past * .4f; ui_wake_after(.015); }
-    if (in.down[MOUSE_LEFT]) return;
-    list.dragging = false;
-    if (!picks_has(list.held)) picks_choose(c, list.held, PICK_ONE);
-    if (rect_has((Rect){ view.x0, view.y0 - dp(40), view.x1, view.y1 + dp(40) }, in.x, in.y)) picks_move(up >= 0 ? c->tree.v[up].id : 0, before);
-    ui_dirty_all();
+    if (let_go(view)) { if (!picks_has(list.held)) picks_choose(c, list.held, PICK_ONE); picks_move(up >= 0 ? c->tree.v[up].id : 0, before); }
+}
+
+/* An effect goes over another one of any layer, or over all of them when it is dropped on the layer. */
+static void drop_fx(const Canvas *c, Rect all, Rect view)
+{
+    int from = -1, i = 0, to = -1, at = 0;
+    float y = in.y - all.y0;
+    for (int k = 0; k < rows.n; k++) if (rows.v[k].fx >= 0 && fx_item(c->layer.v[rows.v[k].layer].id, rows.v[k].fx) == list.held) { from = rows.v[k].layer; i = rows.v[k].fx; }
+    for (int k = 0; k < rows.n && from >= 0; k++) {
+        const Row *w = &rows.v[k];
+        if (c->tree.v[w->at].kind != NEST_LAYER || y < w->y || y > w->y + w->h + dp(1)) continue;
+        Rect r = { all.x0, all.y0 + w->y, all.x1, all.y0 + w->y + w->h };
+        const Effects *e = fx_of(c, &c->layer.v[w->layer]);
+        bool over = y < w->y + w->h / 2;
+        to = w->layer;
+        at = w->fx < 0 ? e ? e->n : 0 : w->fx + over;
+        if (w->fx < 0) draw_rect(r, dp(3), color_alpha(theme.accent, .25f));
+        else { float line = floorf((over ? r.y0 : r.y1 + dp(1)) - dp(1.5f)); draw_rect((Rect){ r.x0 + dp(24) + dp(STEP) * (float)(c->tree.v[w->at].depth + 1), line, r.x1, line + dp(2) }, 0, theme.accent); }
+    }
+    if (let_go(view) && to >= 0) fx_move(c, c->layer.v[from].id, i, c->layer.v[to].id, at, in.alt);
 }
 
 static void draw(Rect r, void *user)
@@ -310,11 +385,13 @@ static void draw(Rect r, void *user)
         const Nested *n = &c->tree.v[rows.v[i].at];
         if (s.y0 > view.y1) break;
         if (s.y1 < view.y0) continue;           /* those out of view are not even laid out */
-        if (n->kind == NEST_LAYER) layer_row(c, n, s);
+        const Layer *l = n->kind == NEST_LAYER ? &c->layer.v[rows.v[i].layer] : NULL;
+        if (rows.v[i].fx >= 0) { if (fx_of(c, l) && rows.v[i].fx < fx_of(c, l)->n) fx_row(c, l, rows.v[i].fx, n->depth, s); }
+        else if (l) layer_row(c, n, l, s);
         else if (n->kind == NEST_GUIDE) guide_row(c, n, s);
         else group_row(c, n, s);
     }
-    if (list.dragging) drop(c, (Rect){ b.x0, top, b.x1, top + high }, view);
+    if (list.dragging) (list.held >> 31 ? drop_fx : drop)(c, (Rect){ b.x0, top, b.x1, top + high }, view);
     b.y0 += high;
     paper_row(c, cut_top(&b, dp(ROW)));
     scroll_end(ui_id("scroll", 0), view, &scroll, b.y0 - top);

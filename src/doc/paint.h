@@ -4,6 +4,7 @@
 #define IRO_DOC_PAINT_H
 
 #include "doc/document.h"
+#include "doc/tip.h"
 
 /* Both are called on the interface thread. */
 typedef struct {
@@ -35,12 +36,13 @@ u64 paint_history_bytes(void);
 typedef struct {
     u32 color;              /* 0xFFRRGGBB */
     float size;             /* diameter in pixels */
-    float hardness;         /* 0 to 1 */
+    float hardness;         /* 0 to 1, for one without a tip */
     float opacity;          /* the most a whole stroke can cover */
     float flow;             /* what each dab adds */
     float spacing;          /* between dabs, in diameters */
     bool erase;
     bool by_size, by_flow;  /* the pressure makes it smaller, or lighter */
+    BrushTip tip;
 } Brush;
 
 void paint_begin(const Brush *b);

@@ -20,6 +20,11 @@ void view_mark_changes(const Project *old, const Project *now);
 /* That box of a tile changed; made at once if it is being shown. */
 void view_box(const Canvas *c, int layer, int tx, int ty, const int box[4]);
 void view_refresh(bool thumbs);                                 /* makes what is wanted and old */
+/* While something is dragged, tiles are made in a way that is quicker and a little less exact; settling makes those again. */
+void view_hurry(bool on);
+bool view_is_rough(void);
+void view_settle(void);
+bool work_waiting(void);            /* is there more to do already? */
 
 /* stroke.c */
 void stroke_begin(const Brush *b);

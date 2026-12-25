@@ -5,6 +5,7 @@
 #include "doc/edit.h"
 #include "doc/paint.h"
 #include "i18n/lang.h"
+#include "tools/links.h"
 #include "tools/tool.h"
 #include "ui/widgets.h"
 
@@ -52,6 +53,7 @@ static float options(Rect r, void *user)
     slider(ui_id("force", 0), cut_top(&r, dp(ROW_H)), tr("magnet.force"), &assist.force, 0, 100, 1, " %");
     cut_top(&r, dp(8));
     cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr("tool.move.hint"), true));
+    link_follow(&r);
     return r.y0 - y;
 }
 

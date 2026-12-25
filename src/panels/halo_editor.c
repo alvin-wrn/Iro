@@ -1,4 +1,5 @@
 #include "panels/halo_editor.h"
+#include "panels/fx_props.h"
 #include "app/halos.h"
 #include "core/str.h"
 #include "doc/blend.h"
@@ -119,7 +120,7 @@ static bool recolor;
 static void follow_color(void)
 {
     const Canvas *c = project_canvas();
-    if (c && chosen.point >= 0 && canvas_layer(c)->id == chosen.layer && dock_is_visible("effects")) recolor = true;
+    if (c && chosen.point >= 0 && canvas_layer(c)->id == chosen.layer && fx_picked(c) == chosen.fx && dock_is_visible("tool-options")) recolor = true;
 }
 
 static void pick_point(const Fx *f, int i)

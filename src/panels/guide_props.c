@@ -132,10 +132,13 @@ float guide_props(Rect r, const Project *p, const Canvas *c, int i)
     color(&r, g, i);
     shape(&r, p, c, g, i);
     length_switch(ui_id("unit", 0), labelled(&r, tr("guide.unit"), NAME), p);
+    /* it is tied to a layer by dropping it on it, in the list */
     int with = g->layer ? canvas_find_layer(c, g->layer) : -1;
-    bool on = with >= 0;
-    char s[160];
-    snprintf(s, sizeof s, "%s: %s", tr(on ? "guide.layer.now" : "guide.layer"), c->layer.v[on ? with : c->active].name);
-    if (toggle(ui_id("layer", 0), cut_top(&r, dp(20)), s, &on)) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = i, .b = on ? (int)canvas_layer(c)->id : 0 });
+    if (with < 0) cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr("guide.layer.hint"), true));
+    else {
+        Rect row = labelled(&r, tr("guide.layer.now"), NAME);
+        if (small_button(ui_id("layer", 0), cut_right(&row, dp(ROW_H)), "clear", tr("guide.layer.leave"), true)) edit_do((Edit){ .kind = EDIT_GUIDE_LAYER, .a = i });
+        draw_text(row, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.text, c->layer.v[with].name);
+    }
     return r.y0 - top;
 }

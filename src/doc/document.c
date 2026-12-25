@@ -173,7 +173,7 @@ Surface *surface_ref(Surface *s) { InterlockedIncrement(&s->refs); return s; }
 void surface_free(Surface *s)
 {
     if (!s || InterlockedDecrement(&s->refs)) return;
-    for (int i = 0; i < s->n; i++) { free(s->tiles[i].px); free(s->tiles[i].under); }
+    for (int i = 0; i < s->n; i++) { free(s->tiles[i].px); free(s->tiles[i].under); free(s->tiles[i].over); }
     mem_free(s->tiles);
     mem_free(s);
 }

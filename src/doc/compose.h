@@ -13,6 +13,12 @@ void compose_box(const Canvas *c, int tx, int ty, const int box[4], u32 *out, bo
 
 /* Only the layers from one to before another, over what there is; the mode is not in it. */
 void compose_some(const Canvas *c, int from, int to, int tx, int ty, const int box[4], u32 *out);
+/* Normal, multiply and screen only multiply what is under them and add to it, so any number of
+   layers like that can be put together before knowing what goes under. opaque: is that so all over it?
+   Only then can it be done with other than normal ones. */
+bool compose_can_gather(const Layer *l, bool opaque);
+void compose_gather(const Canvas *c, int from, int to, int tx, int ty, u32 *times, u32 *plus);      /* a whole tile of each */
+void compose_apply(u32 *px, const u32 *times, const u32 *plus, int n);
 
 /* Miniatures; out holds THUMB * THUMB, in rows as wide as thumb_size says. */
 void compose_thumb(const Canvas *c, u32 *out, ColorMode mode, Print print);

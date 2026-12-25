@@ -82,6 +82,11 @@ typedef struct {
        hundreds that are under it. Only the paint thread has to do with it. */
     u32 *under;
     int under_n;                        /* how many; 0: none, and `under` says nothing */
+    /* And the last ones, as what they multiply and then what they add, for while something under
+       them is being dragged. Together they are rounded otherwise, so a tile made with them is rough until it is made whole. */
+    u32 *over;
+    int over_n;
+    bool rough;
 } Tile;
 typedef struct { volatile LONG refs; int n; Tile *tiles; Thumb thumb; } Surface;
 Surface *surface_new(int n);

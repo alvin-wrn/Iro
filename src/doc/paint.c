@@ -217,6 +217,9 @@ static void run(const Op *op)
     }
 }
 
+#define SETTLE 200              /* ms without anything to do after which a drag is over, or resting */
+bool work_waiting(void) { return *(volatile int *)&queue.n != 0; }
+
 /* Of several positions in one drag, only the last matters. */
 static bool overtaken(const Op *a, const Op *b)
 {
@@ -233,7 +236,14 @@ static void loop(void *arg)
         AcquireSRWLockExclusive(&lock);
         busy = false;
         if (!queue.n) WakeAllConditionVariable(&idle);
-        while (!queue.n && !stopping) SleepConditionVariableSRW(&wake, &lock, INFINITE, 0);
+        while (!queue.n && !stopping) {
+            if (!view_is_rough()) { SleepConditionVariableSRW(&wake, &lock, INFINITE, 0); continue; }
+            if (SleepConditionVariableSRW(&wake, &lock, SETTLE, 0) || queue.n || stopping) continue;
+            /* what was dragged is still: with all the care now */
+            ReleaseSRWLockExclusive(&lock);
+            view_settle();
+            AcquireSRWLockExclusive(&lock);
+        }
         if (stopping && !queue.n) { ReleaseSRWLockExclusive(&lock); break; }
         busy = true;
         mine.n = 0;
@@ -241,8 +251,9 @@ static void loop(void *arg)
         queue.n = 0;
         ReleaseSRWLockExclusive(&lock);
         u32 edited = 0;
+        view_hurry(false);
         for (int i = 0; i < mine.n; i++) {
-            if (mine.v[i].kind == OP_EDIT) edited = mine.v[i].ticket;
+            if (mine.v[i].kind == OP_EDIT) { edited = mine.v[i].ticket; if (mine.v[i].edit->gesture) view_hurry(true); }
             if (i + 1 < mine.n && overtaken(&mine.v[i], &mine.v[i + 1])) { edit_free(mine.v[i].edit); continue; }
             run(&mine.v[i]);
         }

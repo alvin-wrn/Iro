@@ -60,6 +60,8 @@ Saving works on a frozen copy that shares its tiles with the project, so paintin
 
 A layer may have an origin: a picture or some text. Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. A picture cannot be painted on until it is turned into a layer of pixels. A text can: when a stroke ends, `src/media/retouch.c` gives each pixel of it to the letter it is on, and those retouches are part of the origin.
 
+While something is dragged, the layers over the active one are kept in each tile as what they multiply and what they add (`compose_gather`), so that a step does not go through all of them. That rounds a little differently, so once nothing has happened for a moment those tiles are made again exactly (`view_settle`).
+
 A layer may also have effects (`src/doc/effects.h`). `store` always has its own pixels, and `shown` what the effects make of them, which is what is composed; `layer_seen` chooses. `src/doc/dress.c` keeps the second one up to date, and only where something changed when that is enough. `follow` is the layer it moves with, and texts with the same `twins` say the same.
 
 A stroke gathers its coverage apart and is mixed with the tile as it was, so opacity belongs to the whole stroke and flow to each dab.

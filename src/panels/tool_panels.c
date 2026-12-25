@@ -1,6 +1,7 @@
 /* The list of tools, and the properties of the one in use. */
 #include "canvas/guides.h"
 #include "i18n/lang.h"
+#include "panels/fx_props.h"
 #include "panels/guide_props.h"
 #include "panels/panel.h"
 #include "tools/tool.h"
@@ -15,7 +16,15 @@ static void draw_options(Rect r, void *user)
     r = rect_inset(r, dp(8));
     Rect view = r, c = scroll_begin(ui_id("scroll", 0), view, &options_scroll);
     float top = c.y0;
-    int guide = guides_chosen(project_canvas());
+    static const Tool *was;
+    static u32 seen;
+    const Canvas *cv = project_canvas();
+    /* to take another tool is to be done with the effect, but for the one that sets its white */
+    if (t != was) { if (was && cv && strcmp(t->id, "white")) fx_pick(cv, 0, -1); was = t; }
+    int fx = fx_picked(cv), guide = guides_chosen(cv);
+    u32 now = fx >= 0 ? canvas_layer(cv)->id * FX_MOST + (u32)fx + 1 : 0;
+    if (now != seen) { if (now) { c.y0 += options_scroll.y; top = c.y0; options_scroll.y = 0; } seen = now; }
+    if (fx >= 0) { cut_top(&c, fx_props(c, cv, fx)); cut_top(&c, dp(14)); }
     if (guide >= 0) { cut_top(&c, guide_props(c, project_current(), project_canvas(), guide)); cut_top(&c, dp(14)); }
     Rect head = cut_top(&c, dp(20));
     draw_icon(cut_left(&head, dp(20)), t->icon, 14, theme.accent);

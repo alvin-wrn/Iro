@@ -33,7 +33,7 @@ static Project *make(bool full)
     for (int i = 1; i < LAYERS; i++) {
         Layer l = { .id = doc_new_id(), .store = store_new(0, 0, c->tw, c->th), .opacity = 60 + i % 41 };
         snprintf(l.name, sizeof l.name, "Layer %d", i + 1);
-        if (i % 25 == 7) l.blend = BLEND_MULTIPLY;
+        if (i % 25 == 7) l.blend = i % 2 ? BLEND_MULTIPLY : BLEND_SCREEN;
         vec_push(&c->layer, l);
     }
     for (int i = 0; i < LAYERS; i++) for (int t = 0; t < c->tw * c->th; t++) if (full || (t * 7 + i * 13) % 20 == 0) c->layer.v[i].store->at[t] = block_ref(b[(i + t) % 6]);
@@ -69,6 +69,26 @@ static bool as_new(void)
         same &= !memcmp(px, t->px, sizeof px);
     }
     return same;
+}
+
+/* While something is dragged it may be off by a little; how much, at most, in any channel. */
+static int off_by(void)
+{
+    static u32 px[TILE * TILE];
+    static const int whole[4] = { 0, 0, TILE, TILE };
+    const Canvas *c = now();
+    int worst = 0, n = c->surface->n;
+    /* all of them at once: soon they will be made again */
+    u32 *all = mem_alloc((size_t)n * sizeof px);
+    for (int i = 0; i < n; i++) if (c->surface->tiles[i].px) memcpy(all + (size_t)i * TILE * TILE, c->surface->tiles[i].px, sizeof px);
+    for (int i = 0; i < n; i++) {
+        const u32 *was = all + (size_t)i * TILE * TILE;
+        if (!c->surface->tiles[i].px) continue;
+        compose_box(c, i % c->tw, i / c->tw, whole, px, true, CM_RGB, PRINT_COATED);
+        for (int k = 0; k < TILE * TILE; k++) for (int sh = 0; sh < 32; sh += 8) worst = imax(worst, abs((int)(px[k] >> sh & 255) - (int)(was[k] >> sh & 255)));
+    }
+    mem_free(all);
+    return worst;
 }
 
 /* The fast way of joining two rows gives what the slow one does. */
@@ -133,10 +153,18 @@ static void all_of_it(bool full)
     c = now();
     u32 id = canvas_layer(c)->id;
     for (int i = 1; i <= 5; i++) move += timed((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = id, .a = i * 7, .b = i * 3, .gesture = 77 }) / 5;
+    double again = timed((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = id, .a = 50, .b = 30, .gesture = 77 });
+    int off = off_by();
+    CHECK(off <= 8);
+    bool right = false;
+    for (int i = 0; i < 100 && !right; i++) { Sleep(20); right = as_new(); }
+    CHECK(right);               /* once it is still, to the last bit */
     double opacity = 0;
     for (int i = 1; i <= 5; i++) opacity += timed((Edit){ .kind = EDIT_LAYER_OPACITY, .layer = id, .a = 90 - i, .gesture = 78 }) / 5;
     double order = timed((Edit){ .kind = EDIT_NODE_MOVE, .node = id, .up = 0, .before = c->tree.v[0].id });
-    CHECK(as_new());
+    right = false;
+    for (int i = 0; i < 100 && !right; i++) { Sleep(20); right = as_new(); }
+    CHECK(right);
     double choose = timed((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = now()->layer.v[10].id });
     double name = timed((Edit){ .kind = EDIT_NODE_NAME, .node = now()->layer.v[10].id, .text = "Another" });
     double hide = timed((Edit){ .kind = EDIT_NODE_HIDDEN, .node = now()->group.v[30].id, .a = 1 });
@@ -146,8 +174,8 @@ static void all_of_it(bool full)
     for (int i = 0; i < 10; i++) { paint_undo(); paint_wait(); }
     double undo = (clock_now() - t) * 100;
     CHECK(as_new());
-    printf("%s: first %.1f, stroke %.2f (worst %.2f, end %.1f), move %.1f, opacity %.1f, reorder %.1f, choose %.2f, rename %.2f, hide group %.1f, add %.2f, undo %.1f ms\n",
-           full ? "full  " : "sparse", first, sum / 39, worst, end, move, opacity, order, choose, name, hide, add, undo);
+    printf("%s: first %.1f, stroke %.2f (worst %.2f, end %.1f), move %.1f (then %.1f, off by %d), opacity %.1f, reorder %.1f, choose %.2f, rename %.2f, hide group %.1f, add %.2f, undo %.1f ms\n",
+           full ? "full  " : "sparse", first, sum / 39, worst, end, move, again, off, opacity, order, choose, name, hide, add, undo);
     /* far from what it takes, for machines much slower than any that would open this */
     CHECK(sum / 39 < (full ? 100 : 16) && move < (full ? 1500 : 100) && choose < 16 && name < 16);
 }

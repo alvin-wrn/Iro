@@ -1,5 +1,6 @@
 #include "doc/compose.h"
 #include "jobs/jobs.h"
+#include <immintrin.h>
 
 static bool seen(const Layer *l) { return !layer_unseen(l) && l->opacity > 0; }
 static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100; }
@@ -47,6 +48,109 @@ bool compose_empty(const Canvas *c, int tx, int ty)
 void compose_some(const Canvas *c, int from, int to, int tx, int ty, const int b[4], u32 *out)
 {
     for (int i = from; i < to; i++) compose_layer(&c->layer.v[i], tx, ty, b, out);
+}
+
+/* ---- several together, without what is under them ---- */
+
+static bool gathers(Blend b, bool opaque) { return b == BLEND_NORMAL || (opaque && (b == BLEND_MULTIPLY || b == BLEND_SCREEN)); }
+
+bool compose_can_gather(const Layer *l, bool opaque)
+{
+    if (!gathers(l->blend, opaque)) return false;
+    for (const Store *s = layer_seen(l); s; s = s->under) if (s->under && !gathers(s->under->how, opaque)) return false;
+    return true;
+}
+
+/* x * k / 255 for each channel, rounded. */
+static inline __m128i times4(__m128i x, __m128i k)
+{
+    const __m128i zero = _mm_setzero_si128(), half = _mm_set1_epi16(128);
+    __m128i lo = _mm_add_epi16(_mm_mullo_epi16(_mm_unpacklo_epi8(x, zero), _mm_unpacklo_epi8(k, zero)), half);
+    __m128i hi = _mm_add_epi16(_mm_mullo_epi16(_mm_unpackhi_epi8(x, zero), _mm_unpackhi_epi8(k, zero)), half);
+    lo = _mm_srli_epi16(_mm_add_epi16(lo, _mm_srli_epi16(lo, 8)), 8);
+    hi = _mm_srli_epi16(_mm_add_epi16(hi, _mm_srli_epi16(hi, 8)), 8);
+    return _mm_packus_epi16(lo, hi);
+}
+
+static void gather_row(u32 *times, u32 *plus, const u32 *px, Blend how, u32 opacity)
+{
+    const __m128i ones = _mm_set1_epi8(-1), alpha = _mm_set1_epi32((int)0xFF000000), k = _mm_set1_epi8((char)opacity);
+    for (int i = 0; i < TILE; i += 4) {
+        __m128i s = _mm_loadu_si128((const __m128i *)(px + i)), a, f, *t = (__m128i *)(times + i), *p = (__m128i *)(plus + i);
+        if (_mm_movemask_epi8(_mm_cmpeq_epi32(s, _mm_setzero_si128())) == 0xFFFF) continue;
+        if (opacity < 255) s = times4(s, k);
+        a = _mm_srli_epi32(s, 24);
+        a = _mm_or_si128(a, _mm_slli_epi32(a, 8));
+        a = _mm_or_si128(a, _mm_slli_epi32(a, 16));
+        f = _mm_sub_epi8(ones, how == BLEND_SCREEN ? s : a);
+        if (how == BLEND_MULTIPLY) {
+            f = _mm_adds_epu8(f, _mm_andnot_si128(alpha, s));
+            s = _mm_and_si128(alpha, s);
+        }
+        _mm_storeu_si128(t, times4(_mm_loadu_si128(t), f));
+        _mm_storeu_si128(p, _mm_adds_epu8(times4(_mm_loadu_si128(p), f), s));
+    }
+}
+
+/* The same with twice as many at a time. */
+#define WIDE __attribute__((target("avx2")))
+WIDE static inline __m256i times8(__m256i x, __m256i k)
+{
+    const __m256i zero = _mm256_setzero_si256(), half = _mm256_set1_epi16(128);
+    __m256i lo = _mm256_add_epi16(_mm256_mullo_epi16(_mm256_unpacklo_epi8(x, zero), _mm256_unpacklo_epi8(k, zero)), half);
+    __m256i hi = _mm256_add_epi16(_mm256_mullo_epi16(_mm256_unpackhi_epi8(x, zero), _mm256_unpackhi_epi8(k, zero)), half);
+    lo = _mm256_srli_epi16(_mm256_add_epi16(lo, _mm256_srli_epi16(lo, 8)), 8);
+    hi = _mm256_srli_epi16(_mm256_add_epi16(hi, _mm256_srli_epi16(hi, 8)), 8);
+    return _mm256_packus_epi16(lo, hi);
+}
+
+WIDE static void gather_wide(u32 *times, u32 *plus, const u32 *px, Blend how, u32 opacity)
+{
+    const __m256i ones = _mm256_set1_epi8(-1), alpha = _mm256_set1_epi32((int)0xFF000000), k = _mm256_set1_epi8((char)opacity);
+    const __m256i zero = _mm256_setzero_si256(), each = _mm256_setr_epi8(3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15, 3, 3, 3, 3, 7, 7, 7, 7, 11, 11, 11, 11, 15, 15, 15, 15);
+    for (int i = 0; i < TILE; i += 8) {
+        __m256i s = _mm256_loadu_si256((const __m256i *)(px + i)), f, *t = (__m256i *)(times + i), *p = (__m256i *)(plus + i);
+        if (_mm256_movemask_epi8(_mm256_cmpeq_epi32(s, zero)) == -1) continue;
+        if (opacity < 255) s = times8(s, k);
+        f = _mm256_sub_epi8(ones, how == BLEND_SCREEN ? s : _mm256_shuffle_epi8(s, each));
+        if (how == BLEND_MULTIPLY) {
+            f = _mm256_adds_epu8(f, _mm256_andnot_si256(alpha, s));
+            s = _mm256_and_si256(alpha, s);
+        }
+        _mm256_storeu_si256(t, times8(_mm256_loadu_si256(t), f));
+        _mm256_storeu_si256(p, _mm256_adds_epu8(times8(_mm256_loadu_si256(p), f), s));
+    }
+}
+
+static void gather(const Layer *l, const Store *s, Blend how, int tx, int ty, u32 *times, u32 *plus)
+{
+    u32 room[TILE];
+    const Block *k = store_get(s, tx, ty);
+    bool wide = __builtin_cpu_supports("avx2");
+    if (s->under) gather(l, s->under, s->under->how, tx, ty, times, plus);
+    for (int at = 0; k && at < TILE * TILE; at += TILE) (wide ? gather_wide : gather_row)(times + at, plus + at, masked(layer_mask(l), tx, ty, at, k->px + at, TILE, room), how, strength(l));
+}
+
+void compose_gather(const Canvas *c, int from, int to, int tx, int ty, u32 *times, u32 *plus)
+{
+    memset(times, 255, TILE * TILE * sizeof *times);
+    memset(plus, 0, TILE * TILE * sizeof *plus);
+    for (int i = from; i < to; i++) {
+        const Layer *l = &c->layer.v[i];
+        const Cover *m = layer_mask(l);
+        if (seen(l) && !(m && cover_none(m, tx, ty))) gather(l, layer_seen(l), l->blend, tx, ty, times, plus);
+    }
+}
+
+void compose_apply(u32 *px, const u32 *times, const u32 *plus, int n)
+{
+    u32 last[4] = { 0 }, t[4] = { 0 }, p[4] = { 0 };
+    int i = 0;
+    for (; i + 4 <= n; i += 4) _mm_storeu_si128((__m128i *)(px + i), _mm_adds_epu8(times4(_mm_loadu_si128((const __m128i *)(px + i)), _mm_loadu_si128((const __m128i *)(times + i))), _mm_loadu_si128((const __m128i *)(plus + i))));
+    if (i == n) return;
+    for (int k = i; k < n; k++) { last[k - i] = px[k]; t[k - i] = times[k]; p[k - i] = plus[k]; }
+    _mm_storeu_si128((__m128i *)last, _mm_adds_epu8(times4(_mm_loadu_si128((const __m128i *)last), _mm_loadu_si128((const __m128i *)t)), _mm_loadu_si128((const __m128i *)p)));
+    for (int k = i; k < n; k++) px[k] = last[k - i];
 }
 
 void compose_box(const Canvas *c, int tx, int ty, const int b[4], u32 *out, bool paper, ColorMode mode, Print print)

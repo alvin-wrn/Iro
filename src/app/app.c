@@ -208,7 +208,6 @@ int app_run(const char *data, const char *project)
     panel_canvas_register();
     panel_layers_register();
     panel_canvases_register();
-    panel_effects_register();
     panel_guides_register();
     panel_relations_register();
     panel_resources_register();

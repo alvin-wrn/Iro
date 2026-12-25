@@ -13,6 +13,7 @@
 #include "platform/clipboard.h"
 #include "tools/color.h"
 #include "tools/font_picker.h"
+#include "tools/links.h"
 #include "tools/tool.h"
 #include "ui/dialog.h"
 #include "ui/menu.h"
@@ -590,6 +591,7 @@ static float options(Rect r, void *user)
     if (l && button(ui_id("color", 0), cut_right(&side, fmin2(rect_w(side), button_width(tr("text.color")))), tr("text.color"), BUTTON_PLAIN, (l->origin->color | 0xFF000000u) != color_rgb())) { o.color = color_rgb(); apply(&o, NULL); }
     cut_top(&r, dp(8));
     cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr(ed.on ? "tool.text.hint.writing" : "tool.text.hint"), true));
+    link_text(&r);
     return r.y0 - y;
 }
 
