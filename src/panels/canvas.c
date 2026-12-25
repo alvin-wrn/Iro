@@ -4,6 +4,7 @@
 #include "canvas/assist.h"
 #include "canvas/draft.h"
 #include "canvas/grid.h"
+#include "canvas/insight.h"
 #include "canvas/guides.h"
 #include "canvas/handles.h"
 #include "canvas/picture.h"
@@ -182,6 +183,7 @@ static void draw(Rect r, void *user)
     clip_push(r);
     draw_rect(r, 0, theme.pasteboard);
     picture_draw(c);
+    insight_draw(c);
     grid_draw(c);
     ants_draw(c);
     guides_draw(p, c, taking);

@@ -5,6 +5,7 @@
 #include "app/files.h"
 #include "canvas/assist.h"
 #include "canvas/guides.h"
+#include "canvas/insight.h"
 #include "canvas/ties.h"
 #include "canvas/view.h"
 #include "core/str.h"
@@ -142,6 +143,8 @@ ACT(grid, flip(&assist.grid))
 ACT(aspect, flip(&assist.aspect))
 ACT(pixels, flip(&assist.pixels))
 ACT(grid_settings, dock_open("guides"))
+static void look(void *k) { insight_toggle((InsightKind)(intptr_t)k); if (insight.over) dock_open("analysis"); }
+static bool is_looked(void *k) { return insight.over && insight.kind == (int)(intptr_t)k; }
 ACT(overlay_turn, assist.overlay_turn = (assist.overlay_turn + 1) % 4; ui_dirty_all())
 static void overlay(void *i) { flip(&assist.overlay[(intptr_t)i]); }
 static bool has_overlay(void *i) { return assist.overlay[(intptr_t)i]; }
@@ -285,6 +288,7 @@ void commands_register(void)
         { .id = "view.snap", .label = "view.snap", .icon = "magnet", .menu = "view canvas", .group = 2, .key = 'M', .ctrl = true, .run = snap, .checked = has_snap },
         { .id = "view.grid", .label = "view.grid", .icon = "grid", .menu = "view canvas", .group = 3, .key = 'R', .ctrl = true, .shift = true, .run = grid, .checked = has_grid },
         { .id = "view.compose", .label = "view.compose", .icon = "compose", .menu = "view canvas", .group = 3, .sub = "compose" },
+        { .id = "view.analysis", .label = "view.analysis", .icon = "analysis", .menu = "view canvas", .group = 3, .sub = "analysis" },
         { .id = "view.aspect", .label = "view.aspect", .icon = "pixel", .menu = "view", .group = 3, .run = aspect, .enabled = not_square, .checked = has_aspect },
         { .id = "view.grid.settings", .label = "view.grid.settings", .icon = "sliders", .menu = "view compose", .group = 5, .run = grid_settings, .enabled = has },
         { .id = "compose.turn", .label = "compose.turn", .icon = "rotate-right", .menu = "compose", .group = 1, .run = overlay_turn, .enabled = can_turn },
@@ -310,6 +314,12 @@ void commands_register(void)
     for (int i = 0; i < OVERLAYS; i++) {
         Command c = { .menu = "compose", .run = overlay, .checked = has_overlay, .enabled = has, .user = (void *)(intptr_t)i };
         snprintf(c.id, sizeof c.id, "compose.%s", overlay_ids[i]);
+        str_copy(c.label, sizeof c.label, c.id);
+        command_add(&c);
+    }
+    for (int i = 0; i < INSIGHTS; i++) {
+        Command c = { .menu = "analysis", .run = look, .checked = is_looked, .enabled = has, .user = (void *)(intptr_t)i };
+        snprintf(c.id, sizeof c.id, "view.%s", insight_ids[i]);
         str_copy(c.label, sizeof c.label, c.id);
         command_add(&c);
     }

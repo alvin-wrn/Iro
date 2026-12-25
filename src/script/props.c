@@ -98,6 +98,9 @@ static bool get_canvas(Script *s, Thing t, const Spot *o, const char *name, Valu
     if (IS("guides")) LIST(T_GUIDES);
     if (IS("groups")) LIST(T_GROUPS);
     if (IS("relations")) LIST(T_RELATIONS);
+    if (IS("weight")) LIST(T_WEIGHT);
+    if (IS("lines")) LIST(T_LINES);
+    if (IS("colors")) LIST(T_COLORS);
     if (IS("selection")) {
         if (!c->selected || !cover_bounds(c->selected, box)) { *out = v_none(); return true; }
         *out = v_list(script_arena(s));
@@ -646,6 +649,7 @@ static bool get_relation(Script *s, const Spot *o, const char *name, Value *out)
 bool prop_get(Script *s, Thing t, const char *name, Value *out)
 {
     Spot o;
+    if (t.kind >= T_WEIGHT) return look_get(s, t, name, out);
     if (t.kind >= T_CANVASES) {
         if (!IS("length")) return false;
         const ScriptHost *h = script_host(s);

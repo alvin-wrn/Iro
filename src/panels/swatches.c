@@ -157,6 +157,8 @@ static void save(const Project *p, const char *palette, const u32 *rgb, int n)
     sb_free(&s);
 }
 
+void swatches_keep(const Project *p, const char *palette, const u32 *rgb, int n) { save(p, palette, rgb, n); }
+
 static struct { u32 rgb; char name[64]; } on;      /* the one the menu is about */
 
 static void menu_take(void *u) { (void)u; take(on.rgb); }

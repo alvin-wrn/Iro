@@ -255,7 +255,7 @@ static ThingKind inside(ThingKind list) { return (ThingKind)(list - T_CANVASES +
 static double count(Script *s, Thing t)
 {
     Spot o;
-    return t.kind < T_CANVASES || !host_spot(s, t, &o) ? -1 : nth(&o, (ThingKind)t.kind, -1, NULL);
+    return t.kind < T_CANVASES || t.kind >= T_WEIGHT || !host_spot(s, t, &o) ? -1 : nth(&o, (ThingKind)t.kind, -1, NULL);
 }
 
 static const char *name_of(const Spot *o)
@@ -298,7 +298,7 @@ static bool at(Script *s, Thing t, const Value *index, Value *out)
     Spot o;
     int k;
     u32 id = 0;
-    if (t.kind < T_CANVASES) return script_fail(s, "script.not.list", "");
+    if (t.kind < T_CANVASES || t.kind >= T_WEIGHT) return script_fail(s, "script.not.list", "");
     if (!host_spot(s, t, &o) || !place_in(s, &o, (ThingKind)t.kind, index, &k, &id)) return false;
     if (!id) { char what[32]; snprintf(what, sizeof what, "%d", k); return script_fail(s, "script.index", what); }
     *out = v_thing((int)inside((ThingKind)t.kind), id, 0);
@@ -311,7 +311,7 @@ static bool put(Script *s, Thing t, const Value *index, const Value *v)
     Spot o, w;
     int k;
     u32 before = 0;
-    if (t.kind < T_CANVASES) return script_fail(s, "script.not.list", "");
+    if (t.kind < T_CANVASES || t.kind >= T_WEIGHT) return script_fail(s, "script.not.list", "");
     if (v->kind != V_THING || v->as.thing.kind != (int)inside((ThingKind)t.kind)) return script_fail(s, "script.need.thing", "[]");
     if (!host_spot(s, t, &o) || !host_spot(s, v->as.thing, &w) || !place_in(s, &o, (ThingKind)t.kind, index, &k, &before)) return false;
     if (t.kind == T_LAYERS || t.kind == T_CANVASES) {
@@ -467,13 +467,16 @@ bool host_run(ScriptEnv *env, Host *h, const char *text, StrBuf *out, ScriptErro
     own.end = host_settle;
     own.stands = stands;
     h->dirty = true;
-    return script_run(env, &own, text, out, e, stop);
+    bool ok = script_run(env, &own, text, out, e, stop);
+    looks_forget(h);
+    return ok;
 }
 
 void host_free(Host *h)
 {
     for (int i = 0; i < h->after.n; i++) mem_free(h->after.v[i]);
     vec_free(&h->after);
+    looks_forget(h);
     mem_free(h->state);
     mem_free(h->tries);
     h->state = h->tries = NULL;

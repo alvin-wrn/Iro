@@ -4,6 +4,7 @@
      host.c    what each name is, and the formulas of the project
      follow.c  which of them have to be worked out again
      props.c   the properties of each thing
+     looks.c   what the composition measures
      make.c    what can be done: making things, and the tools */
 #ifndef IRO_SCRIPT_HOST_H
 #define IRO_SCRIPT_HOST_H
@@ -18,6 +19,9 @@ typedef struct {
     Project *seen;                      /* as it was when they were looked at */
     u8 *state, *tries;                  /* of each one */
     int states;
+    Project *looked;                    /* looks.c: the last one that was measured, and what came out */
+    int looked_at;
+    struct Study *study;
     VEC(char *) after;                  /* commands of the interface for when it ends */
 } Host;
 
@@ -38,7 +42,8 @@ const char *host_properties(const Project *p, u32 id);
 /* ---- among its files ---- */
 
 typedef enum { T_NOTHING, T_PROJECT, T_CANVAS, T_LAYER, T_GUIDE, T_GROUP, T_RELATION, T_EFFECT, T_LETTER, T_NODE,
-               T_CANVASES, T_LAYERS, T_GUIDES, T_GROUPS, T_RELATIONS, T_EFFECTS, T_LETTERS, T_NODES } ThingKind;
+               T_CANVASES, T_LAYERS, T_GUIDES, T_GROUPS, T_RELATIONS, T_EFFECTS, T_LETTERS, T_NODES,
+               T_WEIGHT, T_LINES, T_COLORS } ThingKind;            /* what is measured of a canvas */
 
 /* Where it is in the project as it is now. */
 typedef struct { ThingKind kind; const Project *p; const Canvas *c; const Layer *l; const Guide *g; const Relation *r; const Group *group; const Fx *fx; const Form *form; const FormNode *node; int canvas, at, of; } Spot;
@@ -55,6 +60,8 @@ bool host_first(Script *s, u32 id, const char *prop);   /* what that depends on,
 
 bool prop_get(Script *s, Thing t, const char *name, Value *out);        /* false, and nothing said: there is none */
 bool prop_set(Script *s, Thing t, const char *name, const Value *v);
+bool look_get(Script *s, Thing t, const char *name, Value *out);        /* of T_WEIGHT, T_LINES and T_COLORS */
+void looks_forget(Host *h);
 bool is_color(Script *s, const Value *v, const char *what, u32 *out);
 int which_of(Script *s, const Value *v, const char *const *ids, int n, const char *what);       /* -1, and it has said it */
 bool points_of(Script *s, const Value *v, int least, double (**pt)[3], int *n);         /* [[x, y], ...], in the arena; the third is 1 when there is none */

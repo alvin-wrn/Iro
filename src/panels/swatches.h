@@ -5,11 +5,13 @@
 #define IRO_PANELS_SWATCHES_H
 
 #include "color/harmony.h"
+#include "doc/document.h"
 #include "ui/ui.h"
 
 typedef struct { bool on; int harmony; } Swatches;
 extern Swatches swatches;               /* kept in the configuration */
 
+void swatches_keep(const Project *p, const char *palette, const u32 *rgb, int n);        /* as colours of the project */
 void swatches_draw(Rect *c);            /* takes what it uses from the top */
 /* The colour they are made from: that in use, but for when it was taken from them. hue: from 0 to 1. */
 u32 swatches_base(float *hue);

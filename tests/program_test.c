@@ -238,6 +238,17 @@ static void pictures(void)
     for (int i = 0; i < COUNT(all); i++) { wchar_t *u = utf8_to_wide(all[i]); DeleteFileW(u); mem_free(u); }
 }
 
+/* What a composition measures is asked for as anything else, and is of now after each change. */
+static void looks(void)
+{
+    CHECK(gives("before = doc.index\npage = Canvas('look', 600, 400, paper = #ffffff)\npage.active = page.layers[-1]\nabs(doc.weight.lean_x) < .001", "true"));
+    CHECK(gives("ink = Layer('ink')\nink.paint([[100, 100], [100, 300]], color = #c02020, size = 40)\n[doc.weight.left > 95, doc.weight.x < 130, doc.lines.firm > 80, doc.lines.meet]", "[true, true, true, none]"));
+    CHECK(gives("[doc.colors.harmony, doc.colors.roles[0], doc.colors.palette.length, doc.colors.areas[0] > 90, doc.colors.warm]", "[one, neutral, 2, true, 100]"));
+    CHECK(gives("ink.paint([[500, 100], [500, 300]], color = #c02020, size = 40)\nabs(doc.weight.lean_x) < 2", "true"));
+    CHECK(gives("ink.visible = false\ndoc.colors.palette.length", "1"));
+    CHECK(gives("page.delete()\ndoc.project.canvas = doc.canvases[before]", ""));
+}
+
 static void letters(void)
 {
     CHECK(gives("word = Text('OLO', size = 100)\no = word.letter('O')\n[o.name, o.letter, o.all, word.letters.length, o.nodes.length > 7]", "[O, O, true, 1, true]"));
@@ -350,6 +361,7 @@ int main(void)
     tools();
     texts();
     letters();
+    looks();
     files();
     jobs_stop();
     return REPORT("program");

@@ -101,7 +101,10 @@ print(doc.pixel(10, 10), t.color.hue)
 
 | | |
 |---|---|
-| Canvas | `name width height paper index active dpi unit mode`, *`layers guides groups relations canvases project selection`* |
+| Canvas | `name width height paper index active dpi unit mode`, *`layers guides groups relations canvases project selection weight lines colors`* |
+| `doc.weight` | *`x y lean_x lean_y left right top bottom spread`* |
+| `doc.lines` | *`main meet calm firm dynamic order count`* |
+| `doc.colors` | *`palette areas pulls roles better harmony fit inside dark light warm`* |
 | Project (`doc.project`) | `name dpi aspect mode unit canvas`, *`canvases`* |
 | Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask`, *`kind masked guides effects canvas palette`* |
 | Picture, besides | `path`: another one goes in the same place, as high as it was |
@@ -117,6 +120,8 @@ print(doc.pixel(10, 10), t.color.hue)
 `index` counts layers from the bottom, and `doc.layers` goes in that order. `paper` is a colour or `none`.
 
 The effects and their values: `blur`: `radius`. `halo`: `right up left down x y blend symmetry inside islands points`, where each point is `[x, y, colour, opacity]`. `color`: `warmth tint exposure contrast saturation`. `levels`: `black middle white darkest lightest`.
+
+`weight`, `lines` and `colors` are what the composition measures as it is seen, without guides. All goes from 0 to 100 but for `x` and `y`, that are the centre of gravity, and `lean_x` and `lean_y`, that go from -100 to 100: how far it is from the middle. `main` has the directions there are most of, each as `[degrees, part]`, clockwise from the horizontal; `meet` is the place where many lines aim, `[x, y]`, or `none`. `calm`, `firm` and `dynamic` are what lies, what stands and the rest. The lists of `colors` are in the same order, from what there is most of: `areas` is what each one takes, `pulls` how much of the weight is its own, `roles` one of `neutral fits accent contrast faint stray rival`, and `better` the nearest one that goes with the others. `harmony` is one of `complement split triad square tetrad analogous one`, or `none` when all are greys. They are measures, and not marks: a composition may lean on purpose.
 
 `letters` are those of a text that are drawn by hand, and not as the font has them. `all`: every letter that is the same looks so. A node is a point of its outline, with what pulls from before (`in_x`, `in_y`) and to the next one (`out_x`, `out_y`): six numbers that can follow anything, as all the others. They are in the plane of the letter, in sizes of the text from where the letter stands, with y going down: they do not change when the text is moved, turned or made bigger. Moving a node takes along what pulls from it. `path` is all of it as the `d` of an SVG path; a whole SVG can be given.
 
