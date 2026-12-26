@@ -157,7 +157,7 @@ static void lines(const Font *f)
     Typeset t;
     char text[] = "Una l\xC3\xADnea\n\ncon tres palabras largas";
     Origin o = { .kind = ORIGIN_TEXT, .size = 100, .text = text };
-    typeset(f, &o, &t);
+    typeset(&f, 1, &o, &t);
     CHECK(t.line.n == 3 && t.line.v[1].from == t.line.v[1].to && t.n == (int)strlen(text) && t.line.v[2].to == t.n);
     CHECK(t.caret[0] == 0 && t.caret[t.n] > t.caret[t.n - 1] && t.line.v[1].y > t.up && fabs(t.line.v[2].y - 2 * t.line.v[1].y) < 1e-6);
     double wide = t.line.v[2].width;
@@ -169,13 +169,13 @@ static void lines(const Font *f)
     /* at the right and in the middle it ends where it has to */
     for (int a = TEXT_CENTER; a <= TEXT_RIGHT; a++) {
         o.align = (TextAlign)a;
-        typeset(f, &o, &t);
+        typeset(&f, 1, &o, &t);
         CHECK(fabs(t.line.v[2].x + wide * (a == TEXT_CENTER ? .5 : 1)) < 1e-6 && fabs(t.line.v[2].width - wide) < 1e-6);
         typeset_free(&t);
     }
     /* in a box nothing goes out, and nothing is lost */
     o.wide = wide * .6;
-    typeset(f, &o, &t);
+    typeset(&f, 1, &o, &t);
     CHECK(t.line.n > 3);
     for (int i = 0; i < t.line.n; i++) {
         const Line *l = &t.line.v[i];
@@ -184,13 +184,13 @@ static void lines(const Font *f)
     }
     typeset_free(&t);
     o.wide = 1;                                         /* not even one letter fits */
-    typeset(f, &o, &t);
+    typeset(&f, 1, &o, &t);
     CHECK(t.line.n >= 20 && t.line.v[t.line.n - 1].to == t.n);
     typeset_free(&t);
     o.wide = 0;
     o.align = TEXT_LEFT;
     o.tracking = 100;
-    typeset(f, &o, &t);
+    typeset(&f, 1, &o, &t);
     CHECK(fabs(t.line.v[2].width - wide - 10 * (t.line.v[2].to - t.line.v[2].from - 1)) < 1e-6);
     typeset_free(&t);
 }

@@ -19,6 +19,9 @@ struct Font {
     /* the pairs of GPOS */
     u32 pairs[16];
     int npairs;
+    /* those of GSUB that change a letter in a column */
+    u32 stand[8];
+    int nstand;
 };
 
 /* Reading outside the file gives zeros, so a broken font draws wrong, not worse. */
@@ -30,6 +33,8 @@ static inline u32 r32(const Font *f, size_t o) { return r16(f, o) << 16 | r16(f,
 bool cff_open(Font *f);
 void cff_outline(const Font *f, int glyph, Path *out);
 void kern_open(Font *f, u32 gpos);
+int font_cover(const Font *f, u32 at, int glyph);          /* its place in that coverage, or -1 */
+void stand_open(Font *f, u32 gsub);
 int kern_pair(const Font *f, int left, int right);
 
 #endif

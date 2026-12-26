@@ -25,6 +25,8 @@ static int find(const Font *f, u32 at, int g, bool classes)     /* a coverage: i
     return none;
 }
 
+int font_cover(const Font *f, u32 at, int g) { return find(f, at, g, false); }
+
 static u32 bytes_of(u32 format) { u32 n = 0; for (; format; format &= format - 1) n += 2; return n; }
 
 /* False: that pair is not here, and the next subtable is asked. */

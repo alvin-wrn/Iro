@@ -572,7 +572,7 @@ static bool constant(const Expr *n)
 
 bool script_set(Script *s, Thing t, const char *name, Value v)
 {
-    const Expr *live = lives(&v) ? from(s, &v) : NULL;
+    const Expr *live = lives(&v) || (v.kind == V_THING && s->host->follows && s->host->follows(name)) ? from(s, &v) : NULL;
     StrBuf f = { 0 };
     s->when++;
     if (live && !constant(live)) { mark(s, live); script_write(live, &f); }

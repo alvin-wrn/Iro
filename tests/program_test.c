@@ -92,6 +92,63 @@ static void drawings(void)
     CHECK(fails("s.cap = \"sharp\"", "script.one.of", 1));
 }
 
+/* Where a text goes, and with which fonts. */
+static void ways(void)
+{
+    open_new();
+    CHECK(gives("t = Text(\"One two three\", size = 40, color = #000000)\nprint(t.flow, t.columns, t.valign, t.fit, t.curve, t.frame, t.fallbacks.length, t.wrap_height)", "across left top false none none 0 0"));
+    CHECK(gives("t.curve = \"M100 300C200 100 400 100 500 300\"\nprint(t.curve, t.frame, t.nodes.length, t.nodes[0].layer == t)", "M100 300C200 100 400 100 500 300 none 2 true"));
+    CHECK(gives("far = 450\nt.nodes[1].x = far", "") && gives("far = 480\nt.nodes[1].x", "480"));
+    CHECK(gives("t.fit = true\nt.slide = 12\nt.rise = 5\nprint(t.fit, t.slide, t.rise)", "true 12 5"));
+    undo();
+    CHECK(gives("print(t.fit, t.slide)", "false 0"));
+    /* a drawing says where, and goes on saying it */
+    CHECK(gives("e = Shape(\"ellipse\", 50, 50, 300, 300, color = none, stroke = #ff0000)\nt.frame = e\nt.align = \"center\"\nt.valign = \"middle\"\nt.fit = true\nprint(t.curve, t.nodes.length, t.width > 200, t.width < 301, t.x > 49)", "none 4 true true true"));
+    CHECK(gives("was = t.nodes[1].x!\nwide = 300\ne.width = wide", "") && gives("wide = 420", "") && gives("print(t.nodes[1].x != was, t.width > 280)", "true true"));
+    CHECK(gives("t.frame = none\nt.fit = false\nt.wrap = 300\nt.wrap_height = 200\nt.valign = \"bottom\"\nprint(t.frame, t.wrap_height, t.valign)", "none 200 bottom"));
+    CHECK(gives("low = t.y!\nt.valign = \"top\"\nlow - t.y > 50", "true"));
+    CHECK(gives("t.flow = \"upright\"\nt.columns = \"right\"\nprint(t.flow, t.columns, t.height > t.width / 2)", "upright right true"));
+    CHECK(gives("t.fallbacks = [\"MS Gothic\", \"Segoe UI Symbol/Regular\"]\nt.fallbacks", "[MS Gothic/Regular, Segoe UI Symbol/Regular]"));
+    CHECK(fails("t.fallbacks = [\"No such font\"]", "script.no.font", 1) && fails("t.flow = \"up\"", "script.one.of", 1) && fails("t.curve = \"nothing\"", "script.need.path", 1));
+    /* it comes back from its file, and looks the same */
+    char path[MAX_PATH + 32];
+    const char *why = NULL;
+    int missing = 0;
+    GetTempPathA(MAX_PATH, path);
+    strcat(path, "iro_ways.iro");
+    CHECK(gives("t.text = \"A\xE6\x9B\xB8\xE3\x80\x8C\xE3\x81\x82\xE3\x80\x8D\"\nt.fit = true\nt.frame = \"M20 20H500V350H20Z\"\nt.slide = 3\nedge = 350\nt.nodes[2].y = edge", ""));
+    CHECK(project_save(project_current(), path, &missing));
+    Project *r = project_load(path, &why);
+    CHECK(r != NULL);
+    if (r) {
+        const Origin *a = canvas_layer(project_canvas())->origin, *b = NULL;
+        for (int i = 0; i < r->canvas.v[0]->layer.n; i++) if (r->canvas.v[0]->layer.v[i].origin && r->canvas.v[0]->layer.v[i].origin->kind == ORIGIN_TEXT) b = r->canvas.v[0]->layer.v[i].origin;
+        for (int i = 0; i < project_canvas()->layer.n; i++) if (project_canvas()->layer.v[i].origin && project_canvas()->layer.v[i].origin->kind == ORIGIN_TEXT) a = project_canvas()->layer.v[i].origin;
+        CHECK(b && a && b->flow == a->flow && b->rightward && b->fill && b->place == TEXT_INSIDE && form_same(a->rail, b->rail) && b->slide == 3 && b->wide == 300 && b->high == 200 && b->spares == 2 && r->rules && r->rules->bind.n && r->rules->bind.v[r->rules->bind.n - 1].id == b->rail->node[2].id && !strcmp(b->spare[1].family, "Segoe UI Symbol") && !strcmp(a->spare[0].res, b->spare[0].res));
+        Store *s = a ? media_draw(r, b, 4, 4) : NULL, *q = a ? media_draw(project_current(), a, 4, 4) : NULL;
+        CHECK(s && q && s->w == q->w && s->h == q->h);
+        for (int i = 0, off = 0; s && q && i < s->w * s->h; i++) { off += !s->at[i] != !q->at[i] || (s->at[i] && memcmp(s->at[i]->px, q->at[i]->px, sizeof s->at[i]->px)); if (i == s->w * s->h - 1) CHECK(!off); }
+        store_free(s);
+        store_free(q);
+    }
+    project_free(r);
+    DeleteFileA(path);
+    const char *look = getenv("IRO_LOOK");      /* to be looked at by somebody */
+    if (look) {
+        char all[4000];
+        open_new();
+        snprintf(all, sizeof all, "c = Canvas(\"look\", 1500, 900)\n"
+            "a = Text(\"\xE7\xB8\xA6\xE6\x9B\xB8\xE3\x81\x8D\xE3\x80\x8C\xE3\x81\x82\xE3\x83\xBC\xE3\x80\x8D\xE3\x80\x81\xE6\x9C\x80\xE5\xBE\x8C\xE3\x80\x82\\nIro 2026 \xE8\x89\xB2\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 60, y = 40)\na.flow = \"down\"\n"
+            "b = Text(\"Every line grows until it fills the circle that somebody drew\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 0, y = 0)\nb.align = \"center\"\nb.fit = true\nb_ = Shape(\"ellipse\", 250, 30, 380, 380, color = #e8dccb)\nb.frame = b_\nb_.opacity = 30\n"
+            "d = Text(\"FILL\\nany shape with as many words as there are\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 0, y = 0)\nd.fit = true\nd.align = \"center\"\nd_ = Shape(\"M700 50C800 0 900 80 1000 40L1080 380C950 420 800 340 660 400Z\", color = #dfe6ea)\nd.frame = d_\nd_.opacity = 30\n"
+            "k = Text(\"Along a curve that is drawn \xE2\x99\x9E \xE6\x9B\xB8\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 0, y = 0)\nk.curve = \"M60 760C300 480 500 860 800 560\"\n"
+            "u = Text(\"UPRIGHT\\nTEXT\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 1150, y = 40)\nu.flow = \"upright\"\nu.columns = \"right\"\n"
+            "v = Text(\"Words in the middle of their box, whatever they say\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 0, y = 0)\nv.wrap = 340\nv.wrap_height = 360\nv.align = \"center\"\nv.valign = \"middle\"\nv.x = 1000\n"
+            "w = Text(\"\xE8\x89\xB2\xE5\xBD\xA9\xE3\x81\xAE\xE8\xAA\xBF\xE5\x92\x8C\xE3\x82\x92\xE6\xA5\xBD\xE3\x81\x97\xE3\x82\x80\", size = 44, color = #202020, fallbacks = [\"MS Gothic\", \"Segoe UI Symbol\"], x = 0, y = 0)\nw.flow = \"down\"\nw.fit = true\nw.wrap = 260\nw.wrap_height = 330\nw.x = 700\nw.y = 520\nc.export(\"%s.png\")\nc.export(\"%s.svg\")", look, look);
+        CHECK(gives(all, ""));
+    }
+}
+
 /* Only a part of it goes to the file, on nothing. */
 static Picture part_of(const char *how, const char *name)
 {
@@ -519,6 +576,7 @@ int main(void)
     pictures();
     references();
     shapes();
+    ways();
     open_new();
     tools();
     texts();

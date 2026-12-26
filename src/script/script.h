@@ -43,6 +43,7 @@ typedef struct {
     void (*replace)(Script *s, u32 id, const char *formula);            /* in all of them, by what it was */
     bool (*end)(Script *s);             /* all is done; it can still fail. Or NULL */
     /* A name for the property of a thing, as d1 is for the value of the first relation: that thing, or 0. Or NULL */
+    bool (*follows)(const char *prop);  /* given a thing, that property goes on looking at it; or NULL */
     u32 (*stands)(Script *s, const char *name, const char **property);
 } ScriptHost;
 

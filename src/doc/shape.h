@@ -15,6 +15,10 @@ Form *shape_ellipse(double x0, double y0, double x1, double y1);
 Form *shape_star(double x, double y, double r, int tips, double inner, double angle);
 Form *shape_line(double x0, double y0, double x1, double y1);
 
+/* The same one in another plane, with ids of its own. */
+Form *shape_through(const Form *f, const double m[9]);
+bool shape_holds(const Form *f, double x, double y);            /* is it inside of it? */
+
 /* With its corners as they are seen: another one, or the same held once more. */
 Form *shape_rounded(const Form *f, double radius);
 /* The two parts of what is seen, as closed outlines in its own plane; tol, in its pixels too. */

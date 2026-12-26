@@ -18,6 +18,13 @@ static u32 whose;                       /* of which layer */
 static struct { Form *f; u32 layer, ticket; } ahead;        /* what was sent and is not back yet */
 static struct { enum { NOTHING, NODES, PULL, BEND, FRAME } what; bool moved; Form *from; int node, part; double x, y, t; float sx, sy; } held;
 
+/* A drawing, or a text that goes along a curve or inside of one. */
+static const Layer *drawn_layer(void)
+{
+    const Canvas *c = project_canvas();
+    return c && origin_drawn(canvas_layer(c)->origin) ? canvas_layer(c) : NULL;
+}
+
 static bool is_on(u32 id) { for (int i = 0; i < on.n; i++) if (on.v[i] == id) return true; return false; }
 static void only(u32 id) { on.n = 0; vec_push(&on, id); }
 static void turn(u32 id) { for (int i = 0; i < on.n; i++) if (on.v[i] == id) { vec_remove(&on, i); return; } vec_push(&on, id); }
@@ -35,7 +42,7 @@ static const Form *now(const Layer *l)
 {
     if (ahead.f && (ahead.layer != l->id || paint_landed(ahead.ticket))) { form_free(ahead.f); ahead.f = NULL; }
     if (whose != l->id) { whose = l->id; on.n = 0; rest(); }
-    return ahead.f ? ahead.f : origin_shape(l->origin);
+    return ahead.f ? ahead.f : origin_drawn(l->origin);
 }
 
 static void put(const Layer *l, Form *f)
@@ -103,7 +110,7 @@ static void down(const ToolEvent *e, void *user)
 {
     (void)user;
     const Canvas *c = project_canvas();
-    const Layer *l = vector_layer();
+    const Layer *l = drawn_layer();
     if (!c) return;
     ui_set_focus(KEYBOARD);
     rest();
@@ -161,7 +168,7 @@ static void move(const ToolEvent *e, void *user)
 {
     (void)user;
     const Canvas *c = project_canvas();
-    const Layer *l = vector_layer();
+    const Layer *l = drawn_layer();
     if (!c || held.what == NOTHING) return;
     if (!held.moved && hypotf(e->sx - held.sx, e->sy - held.sy) < dp(3)) return;
     held.moved = true;
@@ -204,7 +211,7 @@ static void up(const ToolEvent *e, void *user)
 {
     (void)user;
     const Canvas *c = project_canvas();
-    const Layer *l = vector_layer();
+    const Layer *l = drawn_layer();
     if (c && held.what == FRAME) {
         if (!in.shift) on.n = 0;
         if (held.moved && l) {
@@ -230,7 +237,10 @@ static void drop(const Layer *l, const Form *f)
     mem_free(gone);
     on.n = 0;
     if (n->loops) put(l, n);
-    else { form_free(n); edit_do((Edit){ .kind = EDIT_LAYER_DELETE, .layer = l->id }); }
+    else if (l->origin->kind == ORIGIN_TEXT) {           /* the text stays, without it */
+        form_free(n);
+        edit_do((Edit){ .kind = EDIT_LAYER_ORIGIN, .layer = l->id, .a = 1, .origin = origin_railed(l->origin, TEXT_FREE, NULL) });
+    } else { form_free(n); edit_do((Edit){ .kind = EDIT_LAYER_DELETE, .layer = l->id }); }
 }
 
 static void smooth(const Layer *l, const Form *f, bool yes)
@@ -270,15 +280,15 @@ static void keys(const Layer *l, const Form *f)
 static void over(const ToolEvent *e, bool here, void *user)
 {
     (void)e; (void)user;
-    const Layer *l = vector_layer();
+    const Layer *l = drawn_layer();
     if (!l || layer_unseen(l)) { if (ui_focus() == KEYBOARD) vector_pass_keys(); return; }
     const Form *f = now(l);
     if (ui_focus() == KEYBOARD) keys(l, f);
-    l = vector_layer();
+    l = drawn_layer();
     if (!l) return;
     f = now(l);
     const Origin *o = l->origin;
-    vector_draw(f, o->round, o->m, theme.accent);
+    vector_draw(f, o->kind == ORIGIN_SHAPE ? o->round : 0, o->m, theme.accent);
     int part = NODE_AT, hot = here && !held.what ? under(l, f, &part) : -1;
     float ax, ay, x, y;
     for (int i = 0; i < f->nodes; i++) {
@@ -310,7 +320,7 @@ static float options(Rect r, void *user)
 {
     (void)user;
     float top = r.y0;
-    const Layer *l = vector_layer();
+    const Layer *l = drawn_layer();
     if (!l) cut_top(&r, draw_paragraph(r, TEXT_SMALL, theme.muted, tr("vector.none"), true) + dp(8));
     else {
         const Form *f = now(l);
@@ -338,7 +348,7 @@ static float options(Rect r, void *user)
             moved |= value_next(&v, ui_id("y", 0), "Y", &y, -1e6, 1e6, false, " px");
             if (moved && vector_back(l->origin->m, x, y, &x, &y)) { Form *n = form_new(f); form_drag(n, one, NODE_AT, x, y, false); put(l, n); }
         }
-        vector_options(&r, false);
+        if (origin_shape(l->origin)) vector_options(&r, false);
     }
     section_magnet(&r);
     section_help(&r, "vector.hint.nodes");

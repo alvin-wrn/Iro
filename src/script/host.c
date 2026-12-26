@@ -25,6 +25,11 @@ bool host_find(const Project *p, u32 id, Spot *o)
             const Effects *e = c->layer.v[k].fx;
             for (int q = 0; e && q < e->n; q++) if (e->v[q].id == id) { o->kind = T_EFFECT; o->l = &c->layer.v[k]; o->fx = &e->v[q]; o->at = q; o->of = k; return true; }
             const Origin *w = c->layer.v[k].origin;
+            const Form *rail = w && w->kind == ORIGIN_TEXT ? origin_drawn(w) : NULL;
+            for (int n = 0; rail && n < rail->nodes; n++) if (rail->node[n].id == id) {
+                o->kind = T_NODE; o->l = &c->layer.v[k]; o->of = k; o->form = rail; o->node = &rail->node[n]; o->at = n;
+                return true;
+            }
             for (int q = 0; w && q < w->forms; q++) {
                 const Form *f = w->form[q].f;
                 int n = -1;
@@ -91,7 +96,7 @@ static bool work_out(Script *s, int i)
 }
 
 /* The size of a layer comes from what it says and how. */
-static bool of_text(const char *p) { return !strcmp(p, "text") || !strcmp(p, "size") || !strcmp(p, "font") || !strcmp(p, "style") || !strcmp(p, "leading") || !strcmp(p, "tracking") || !strcmp(p, "wrap") || !strcmp(p, "stroke_width") || !strcmp(p, "path"); }
+static bool of_text(const char *p) { return !strcmp(p, "text") || !strcmp(p, "size") || !strcmp(p, "font") || !strcmp(p, "style") || !strcmp(p, "leading") || !strcmp(p, "tracking") || !strcmp(p, "wrap") || !strcmp(p, "wrap_height") || !strcmp(p, "valign") || !strcmp(p, "flow") || !strcmp(p, "columns") || !strcmp(p, "fit") || !strcmp(p, "curve") || !strcmp(p, "frame") || !strcmp(p, "slide") || !strcmp(p, "rise") || !strcmp(p, "fallbacks") || !strcmp(p, "stroke_width") || !strcmp(p, "path"); }
 static bool of_place(const char *p) { return !strcmp(p, "x") || !strcmp(p, "y") || !strcmp(p, "width") || !strcmp(p, "height"); }
 
 bool host_first(Script *s, u32 id, const char *prop)
@@ -152,6 +157,8 @@ bool host_settle(Script *s)
 /* ---- what the language asks ---- */
 
 /* d1, d2...: the dimensions of the canvas, by their order */
+static bool follows(const char *prop) { return !strcmp(prop, "curve") || !strcmp(prop, "frame"); }
+
 static u32 stands(Script *s, const char *name, const char **property)
 {
     const Project *p = run_project();
@@ -241,7 +248,7 @@ static int nth(const Spot *o, ThingKind list, int at, u32 *id)
     case T_EFFECTS: n = o->l->fx ? o->l->fx->n : 0; if (at >= 0 && at < n) *id = o->l->fx->v[at].id; return n;
     case T_LETTERS: n = o->l->origin ? o->l->origin->forms : 0; if (at >= 0 && at < n) *id = o->l->origin->form[at].f->id; return n;
     case T_NODES: {              /* of a letter, or of a layer that is a drawing */
-        const Form *f = o->form ? o->form : o->l ? origin_shape(o->l->origin) : NULL;
+        const Form *f = o->form ? o->form : o->l ? origin_drawn(o->l->origin) : NULL;
         n = f ? f->nodes : 0;
         if (at >= 0 && at < n) *id = f->node[at].id;
         return n;
@@ -415,7 +422,7 @@ bool host_name(const Project *p, u32 id, StrBuf *o)
     if (w.kind == T_CANVAS && w.canvas == p->active) { sb_puts(o, "doc"); return true; }
     ThingKind list = (ThingKind)(w.kind - T_CANVAS + T_CANVASES);
     static const char *const names[] = { "canvases", "layers", "guides", "groups", "relations", "effects", "letters", "nodes" };
-    u32 of = w.kind == T_NODE ? origin_shape(w.l->origin) ? w.l->id : w.form->id : w.kind == T_EFFECT || w.kind == T_LETTER ? w.l->id : w.kind == T_CANVAS ? p->canvas.v[p->active]->id : w.c->id;
+    u32 of = w.kind == T_NODE ? w.form == origin_drawn(w.l->origin) ? w.l->id : w.form->id : w.kind == T_EFFECT || w.kind == T_LETTER ? w.l->id : w.kind == T_CANVAS ? p->canvas.v[p->active]->id : w.c->id;
     if (!host_name(p, of, o) || !host_find(p, of, &e)) return false;
     sb_printf(o, ".%s[", names[list - T_CANVASES]);
     /* by its name when it is the first one with it */
@@ -472,6 +479,7 @@ bool host_run(ScriptEnv *env, Host *h, const char *text, StrBuf *out, ScriptErro
     own.user = h;
     own.end = host_settle;
     own.stands = stands;
+    own.follows = follows;
     h->dirty = true;
     bool ok = script_run(env, &own, text, out, e, stop);
     looks_forget(h);
@@ -502,6 +510,7 @@ bool host_follow(void)
     const Project *was = run_project();
     own.user = &h;
     own.stands = stands;
+    own.follows = follows;
     script_with(&own, follow, &e);
     bool other = run_project() != was;
     host_free(&h);

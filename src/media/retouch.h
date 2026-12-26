@@ -19,10 +19,13 @@ Origin *retouch_take(const Project *p, const Origin *o, const Ink *ink);        
 /* For letters.c. */
 typedef struct { const Retouch *r; double back[9]; int box[4], dx, dy, fine; bool exact; } Placed;
 const Letter *retouch_letter(const Typeset *t, int at);
-bool retouch_place(const Retouch *r, const Letter *l, const Font *f, const Origin *o, Placed *out);
+bool retouch_place(const Retouch *r, const Letter *l, const Font *const *f, const Origin *o, Placed *out);
 void retouch_draw(const Placed *p, int n, Store *s, int tile);          /* over what that block has */
 
 /* letters.c */
-Typeface *letters_face(const Project *p, const Origin *o);              /* NULL when it is nowhere */
+/* Its font, and then those for what it does not have, or NULL for one that is nowhere. */
+typedef struct { Typeface **face; const Font **v; int n; } Faces;
+bool letters_faces(const Project *p, const Origin *o, Faces *out);      /* false, and nothing held, without the first */
+void letters_leave(Faces *f);
 
 #endif

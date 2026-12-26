@@ -1,6 +1,7 @@
 #include "doc/shape.h"
 #include "core/str.h"
 #include "doc/document.h"
+#include "doc/transform.h"
 #include "gfx/widen.h"
 
 const char *const cap_ids[CAPS] = { "butt", "round", "square" }, *const join_ids[JOINS] = { "miter", "round", "bevel" };
@@ -137,4 +138,30 @@ void shape_lined(const Origin *o, float tol, Path *out)
     curves(o, &p);
     path_widen(&p, (float)o->line, (WidenCap)o->cap, (WidenJoin)o->join, tol, out);
     path_free(&p);
+}
+
+Form *shape_through(const Form *f, const double m[9])
+{
+    Form *n = form_new(f);
+    form_renew(n);
+    n->plane = true;
+    for (int i = 0; i < n->nodes; i++) for (int k = 0; k < 3; k++) {
+        double x, y;
+        if (affine_at(m, n->node[i].p[k][0], n->node[i].p[k][1], &x, &y)) { n->node[i].p[k][0] = x; n->node[i].p[k][1] = y; }
+    }
+    return n;
+}
+
+bool shape_holds(const Form *f, double x, double y)
+{
+    Path p = { 0 };
+    bool in = false;
+    path_reset(&p, .25f);
+    form_outline(f, &p);
+    for (int q = 0; q < p.sub.n; q++) for (int i = 0, n = p.sub.v[q].n; i < n; i++) {
+        const Pt a = p.pt.v[p.sub.v[q].first + i], b = p.pt.v[p.sub.v[q].first + (i + 1) % n];
+        if ((a.y <= y) != (b.y <= y) && a.x + (b.x - a.x) * (y - a.y) / (b.y - a.y) > x) in = !in;
+    }
+    path_free(&p);
+    return in;
 }

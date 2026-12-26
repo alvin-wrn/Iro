@@ -669,7 +669,7 @@ static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, 
     if (!strcmp(f, "outline")) return on_outline(s, o, arg, n, out);
     if (!strcmp(f, "split")) {
         double at[2];
-        const Form *was = origin_shape(o->l->origin);
+        const Form *was = origin_drawn(o->l->origin);
         if (!was || n != 2 || !numbers(s, arg, n, f, at)) return false;
         if (!(at[0] >= 0 && at[0] < was->nodes && at[1] > 0 && at[1] < 1)) return script_fail(s, "script.arguments", f);
         Form *more = form_new(was);
@@ -742,6 +742,10 @@ static bool on_thing(Script *s, const Spot *o, const char *f, const Value *arg, 
         Form *left = form_new(o->form);
         form_drop(left, gone);
         mem_free(gone);
+        if (!left->loops && o->form == origin_drawn(o->l->origin) && o->l->origin->kind == ORIGIN_TEXT) {      /* its text goes nowhere now */
+            form_free(left);
+            return host_edit(s, (Edit){ .kind = EDIT_LAYER_ORIGIN, .canvas = o->c->id, .layer = o->l->id, .a = 1, .origin = origin_railed(o->l->origin, TEXT_FREE, NULL) }, true);
+        }
         if (!left->loops && origin_shape(o->l->origin)) { form_free(left); return host_edit(s, (Edit){ .kind = EDIT_LAYER_DELETE, .canvas = o->c->id, .layer = o->l->id }, true); }
         return host_edit(s, (Edit){ .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id, .form = left }, true);
     }

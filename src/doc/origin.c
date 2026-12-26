@@ -87,6 +87,9 @@ Origin *origin_new(const Origin *like, const char *text)
     for (int i = 0; i < o->touches; i++) o->touch[i] = (Touch){ like->touch[i].at, retouch_ref(like->touch[i].r) };
     o->form = o->forms ? mem_alloc((size_t)o->forms * sizeof *o->form) : NULL;
     for (int i = 0; i < o->forms; i++) o->form[i] = (Variant){ form_ref(like->form[i].f), like->form[i].all };
+    o->spare = o->spares ? mem_alloc((size_t)o->spares * sizeof *o->spare) : NULL;
+    if (o->spares) memcpy(o->spare, like->spare, (size_t)o->spares * sizeof *o->spare);
+    o->rail = form_ref(like->rail);
     o->pick = o->picks ? mem_alloc((size_t)o->picks * sizeof *o->pick) : NULL;
     for (int i = 0; i < o->picks; i++) {        /* nearly always in order already */
         Pick p = like->pick[i];
@@ -113,11 +116,21 @@ void origin_free(Origin *o)
     if (!o || InterlockedDecrement(&o->refs)) return;
     for (int i = 0; i < o->touches; i++) retouch_free(o->touch[i].r);
     for (int i = 0; i < o->forms; i++) form_free(o->form[i].f);
+    form_free(o->rail);
+    mem_free(o->spare);
     mem_free(o->form);
     mem_free(o->pick);
     mem_free(o->touch);
     mem_free(o->text);
     mem_free(o);
+}
+
+Origin *origin_railed(const Origin *o, TextPlace place, Form *rail)
+{
+    Origin like = *o;
+    like.place = rail ? place : TEXT_FREE;
+    like.rail = like.place ? rail : NULL;
+    return origin_new(&like, NULL);
 }
 
 void origin_name(const Origin *o, char *out, size_t cap)
@@ -203,6 +216,12 @@ Origin *origin_renew(const Origin *o)
         for (int k = 0; k < n->picks; k++) if (n->pick[k].form == n->form[i].f->id) n->pick[k].form = f->id;
         form_free(n->form[i].f);
         n->form[i].f = f;
+    }
+    if (n->rail) {
+        Form *f = form_new(n->rail);
+        form_renew(f);
+        form_free(n->rail);
+        n->rail = f;
     }
     return n;
 }

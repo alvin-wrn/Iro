@@ -10,6 +10,7 @@
 #include "doc/white.h"
 #include "fx/fx.h"
 #include "jobs/jobs.h"
+#include "media/fonts.h"
 #include "media/media.h"
 
 static void add_name(char *out, size_t cap, const char *name, const char *more)
@@ -257,7 +258,7 @@ static bool on_canvases(Project *p, int i, const Edit *e)
         for (int k = 0; k < n->layer.n; k++) {
             Layer *l = &n->layer.v[k];
             number_effects(l, true);
-            if (l->origin && l->origin->forms) put_origin(l, origin_renew(l->origin));
+            if (l->origin && (l->origin->forms || l->origin->rail)) put_origin(l, origin_renew(l->origin));
         }
         for (int k = 0; k < n->guide.n; k++) n->guide.v[k].id = doc_new_id();
         for (int k = 0; k < n->group.n; k++) n->group.v[k].id = doc_new_id();
@@ -354,6 +355,7 @@ static void leave_resources(Project *p)
             for (int k = 0; k < p->canvas.v[i]->layer.n && !used; k++) {
                 const Origin *o = p->canvas.v[i]->layer.v[k].origin;
                 used = o && !strcmp(o->res, p->res.v[r].name);
+                for (int q = 0; o && q < o->spares; q++) used |= !strcmp(o->spare[q].res, p->res.v[r].name);
             }
         if (!used) vec_remove(&p->res, r);
     }
@@ -447,6 +449,11 @@ static bool on_origin(Project *p, int i, const Edit *e, const char **refused)
     if (k >= 0 && p->canvas.v[i]->layer.v[k].locked) { *refused = "layer.is.locked"; return false; }
     Canvas *c = project_edit(p, i);
     if (e->path[0]) use_resource(p, e->path, e->origin->res, sizeof e->origin->res);
+    for (int q = 0; q < e->origin->spares; q++) {           /* those that come by their name */
+        Spare *s = &e->origin->spare[q];
+        char where[520];
+        if (!s->res[0] && fonts_find(s->family, s->style, where, sizeof where, &s->face)) use_resource(p, where, s->res, sizeof s->res);
+    }
     Origin *made = e->a || k < 0 ? origin_ref(e->origin) : with_touches(e->origin, c->layer.v[k].origin);
     Store *s = e->store ? fitting(c, e->store) : media_draw(p, made, c->tw, c->th);
     if (!s) s = store_new(0, 0, c->tw, c->th);
@@ -468,8 +475,10 @@ static bool on_letter(Project *p, int i, const Edit *e, const char **refused)
     const Origin *o = k < 0 ? NULL : was->layer.v[k].origin;
     if (!o || !(o->kind == ORIGIN_TEXT || (origin_shape(o) && e->kind == EDIT_LETTER_PUT))) return false;       /* the drawing of a layer is changed as a letter is */
     if (was->layer.v[k].locked) { *refused = "layer.is.locked"; return false; }
+    const bool rail = e->kind == EDIT_LETTER_PUT && e->form && o->place && o->rail && o->rail->id == e->form->id;      /* where a text goes */
     u32 cp = (u32)e->a, goes = e->node;
     const Form *like = origin_variant(o, e->kind == EDIT_LETTER_NEW ? e->up : e->kind == EDIT_LETTER_PUT && e->form ? e->form->id : e->node);
+    if (rail) like = o->rail;
     Origin *now = NULL;
     if (e->kind != EDIT_LETTER_NEW && !like && (e->kind == EDIT_LETTER_PUT || e->kind == EDIT_LETTER_DELETE || e->node)) return false;
     if (like && e->kind == EDIT_LETTER_ALL && like->cp != cp) return false;
@@ -492,7 +501,7 @@ static bool on_letter(Project *p, int i, const Edit *e, const char **refused)
     }
     case EDIT_LETTER_PUT:
         if (form_same(like, e->form) && !strcmp(like->name, e->form->name)) return false;
-        now = origin_with(o, e->form, origin_usual(o, like->cp) == like->id);
+        now = rail ? origin_railed(o, o->place, e->form) : origin_with(o, e->form, origin_usual(o, like->cp) == like->id);
         break;
     case EDIT_LETTER_DELETE: now = origin_without(o, e->node); break;
     case EDIT_LETTER_ALL: now = origin_all(o, cp, e->node); break;
@@ -872,7 +881,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
         if (part) n.live.of = 0;
         n.locked = false;
         number_effects(&n, true);
-        if (n.origin && n.origin->forms) put_origin(&n, origin_renew(n.origin));
+        if (n.origin && (n.origin->forms || n.origin->rail)) put_origin(&n, origin_renew(n.origin));
         add_name(n.name, sizeof n.name, l->name, e->text);
         vec_insert(&c->layer, k + 1, n);
         c->active = k + 1;

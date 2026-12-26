@@ -17,6 +17,7 @@
 #define THING(k, i) do { u32 id_ = (i); *out = id_ ? v_thing(k, id_, 0) : v_none(); return true; } while (0)
 
 const char *const guide_words[] = { "line", "arc", "curve" };
+static const char *const stand_words[TEXT_STANDS] = { "top", "middle", "bottom", "spread" }, *const flow_words[TEXT_FLOWS] = { "across", "down", "upright" }, *const column_words[2] = { "left", "right" };
 const char *const align_words[TEXT_ALIGNS] = { "left", "center", "right" };
 
 /* ---- kinds of values ---- */
@@ -379,7 +380,88 @@ static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value
     if (IS("tracking")) NUMBER(w->tracking);
     if (IS("wrap")) NUMBER(w->wide);
     if (IS("letters")) LIST(T_LETTERS);
+    if (IS("wrap_height")) NUMBER(w->high);
+    if (IS("valign")) WORDS(stand_words[w->stand]);
+    if (IS("flow")) WORDS(flow_words[w->flow]);
+    if (IS("columns")) WORDS(column_words[w->rightward]);
+    if (IS("fit")) YES(w->fill);
+    if (IS("slide")) NUMBER(w->slide);
+    if (IS("rise")) NUMBER(w->rise);
+    if (IS("nodes") && origin_drawn(w)) LIST(T_NODES);
+    if (IS("curve") || IS("frame")) {
+        StrBuf d = { 0 };
+        if (w->place != (*name == 'c' ? TEXT_ALONG : TEXT_INSIDE)) { *out = v_none(); return true; }
+        form_write(w->rail, &d);
+        *out = v_text(script_arena(s), d.n ? d.s : "");
+        sb_free(&d);
+        return true;
+    }
+    if (IS("fallbacks")) {
+        *out = v_list(script_arena(s));
+        for (int i = 0; i < w->spares; i++) {
+            char is[200];
+            snprintf(is, sizeof is, "%s/%s", w->spare[i].family, w->spare[i].style);
+            v_push(out, v_text(script_arena(s), is));
+        }
+        return true;
+    }
     return false;
+}
+
+/* An SVG path, a layer that is a drawing, or none. */
+static bool set_rail(Script *s, const Spot *o, const char *name, const Value *v)
+{
+    const Origin *w = o->l->origin;
+    TextPlace place = *name == 'c' ? TEXT_ALONG : TEXT_INSIDE;
+    Form *f = NULL;
+    if (v->kind == V_NONE) { if (w->place != place) return true; }
+    else if (v->kind == V_THING) {
+        Spot of;
+        Affine a, back;
+        const Form *is = host_find(o->p, v->as.thing.id, &of) && of.l && of.kind == T_LAYER ? origin_shape(of.l->origin) : NULL;
+        memcpy(a.m, w->m, sizeof a.m);
+        if (!is || !affine_invert(&a, &back)) return script_fail(s, "script.need.path", name);
+        f = shape_through(is, affine_after(&back, of.l->origin->m).m);
+    } else {
+        const char *t;
+        if (!script_text(s, v, name, &t)) return false;
+        f = form_read_as(t, true);
+        if (!f) return script_fail(s, "script.need.path", name);
+    }
+    if (f && w->place == place && w->rail) {
+        if (form_same(f, w->rail)) { form_free(f); return true; }
+        f->id = w->rail->id;                            /* and its nodes, while there are as many, are still themselves */
+        for (int i = 0; f->nodes == w->rail->nodes && i < f->nodes; i++) f->node[i].id = w->rail->node[i].id;
+    }
+    Origin *made = origin_railed(w, place, f);
+    form_free(f);
+    return host_edit(s, (Edit){ .kind = EDIT_LAYER_ORIGIN, .canvas = o->c->id, .layer = o->l->id, .a = 1, .origin = made }, true);
+}
+
+/* "Family" or "Family/Style" each. */
+static bool set_spares(Script *s, const Spot *o, const char *name, const Value *v)
+{
+    Origin like = *o->l->origin;
+    int n = v->kind == V_NONE ? 0 : v->kind == V_LIST ? v->as.list->n : 1;
+    Spare *all = mem_alloc((size_t)(n + 1) * sizeof *all);
+    bool same = n == like.spares;
+    for (int i = 0; i < n; i++) {
+        const char *t;
+        char where[520];
+        if (!script_text(s, v->kind == V_LIST ? &v->as.list->v[i] : v, name, &t)) { mem_free(all); return false; }
+        const char *cut = strrchr(t, '/');
+        Spare *q = &all[i];
+        str_copy(q->family, sizeof q->family, t);
+        if (cut && cut - t < (int)sizeof q->family) q->family[cut - t] = 0;
+        str_copy(q->style, sizeof q->style, cut ? cut + 1 : "Regular");
+        if (!fonts_find(q->family, q->style, where, sizeof where, &q->face)) { script_fail(s, "script.no.font", t); mem_free(all); return false; }
+        same = same && !_stricmp(q->family, like.spare[i].family) && !_stricmp(q->style, like.spare[i].style);
+    }
+    like.spare = all;
+    like.spares = n;
+    bool ok = same || host_edit(s, (Edit){ .kind = EDIT_LAYER_ORIGIN, .canvas = o->c->id, .layer = o->l->id, .a = 1, .origin = origin_new(&like, NULL) }, true);
+    mem_free(all);
+    return ok;
 }
 
 static bool set_text(Script *s, const Spot *o, const char *name, const Value *v)
@@ -388,12 +470,20 @@ static bool set_text(Script *s, const Spot *o, const char *name, const Value *v)
     const char *text = like.text, *t;
     double n = 0;
     int k;
-    if (IS("size") || IS("leading") || IS("tracking") || IS("wrap")) if (!script_number(s, v, name, &n)) return false;
+    if (IS("curve") || IS("frame")) return set_rail(s, o, name, v);
+    if (IS("fallbacks")) return set_spares(s, o, name, v);
+    if (IS("size") || IS("leading") || IS("tracking") || IS("wrap") || IS("wrap_height") || IS("slide") || IS("rise")) if (!script_number(s, v, name, &n)) return false;
     if (IS("text")) { if (!script_text(s, v, name, &text)) return false; if (like.text && !strcmp(text, like.text)) return true; }
     else if (IS("size")) { n = fmin(4000, fmax(1, n)); if (like.size == n) return true; like.size = n; }
     else if (IS("leading")) { n = fmin(20, fmax(0, n)); if (like.leading == n) return true; like.leading = n; }
     else if (IS("tracking")) { n = fmin(1e4, fmax(-1e4, n)); if (like.tracking == n) return true; like.tracking = n; }
     else if (IS("wrap")) { n = fmin(1e5, fmax(0, n)); if (like.wide == n) return true; like.wide = n; }
+    else if (IS("wrap_height")) { n = fmin(1e5, fmax(0, n)); if (like.high == n) return true; like.high = n; }
+    else if (IS("slide") || IS("rise")) { double *to = IS("rise") ? &like.rise : &like.slide; n = fmin(1e5, fmax(-1e5, n)); if (*to == n) return true; *to = n; }
+    else if (IS("fit")) { if (like.fill == v_true(v)) return true; like.fill = v_true(v); }
+    else if (IS("valign")) { if ((k = which_of(s, v, stand_words, TEXT_STANDS, name)) < 0) return false; if ((int)like.stand == k) return true; like.stand = (TextStand)k; }
+    else if (IS("flow")) { if ((k = which_of(s, v, flow_words, TEXT_FLOWS, name)) < 0) return false; if ((int)like.flow == k) return true; like.flow = (TextFlow)k; }
+    else if (IS("columns")) { if ((k = which_of(s, v, column_words, 2, name)) < 0) return false; if ((int)like.rightward == k) return true; like.rightward = k; }
     else if (IS("color")) { u32 c = 0; if (!is_color(s, v, name, &c)) return false; if (like.color == c) return true; like.color = c; }
     else if (IS("align")) { if ((k = which_of(s, v, align_words, TEXT_ALIGNS, name)) < 0) return false; if ((int)like.align == k) return true; like.align = (TextAlign)k; }
     else if (IS("font") || IS("style")) {
@@ -713,7 +803,7 @@ static bool get_form_node(Script *s, const Spot *o, const char *name, Value *out
     for (int i = 0; i < 6; i++) if (IS(node_props[i])) NUMBER(o->node->p[i / 2][i & 1]);
     if (IS("smooth")) YES(form_smooth(o->form, o->at));
     if (IS("index")) NUMBER(o->at);
-    if (origin_shape(o->l->origin)) { if (IS("layer")) THING(T_LAYER, o->l->id); return false; }
+    if (o->form == origin_drawn(o->l->origin)) { if (IS("layer")) THING(T_LAYER, o->l->id); return false; }
     if (IS("letter")) THING(T_LETTER, o->form->id);
     return false;
 }
@@ -823,7 +913,7 @@ const char *host_properties(const Project *p, u32 id)
         if (o.l->live.of) return "x y opacity angle scale dx dy mirror visible name blend";
         if (o.l->origin && o.l->origin->kind == ORIGIN_IMAGE) return "path x y width height opacity visible name blend";
         if (origin_shape(o.l->origin)) return "x y width height color stroke stroke_width round cap join path opacity visible name blend";
-        return o.l->origin && o.l->origin->kind == ORIGIN_TEXT ? "x y text size color width height opacity leading tracking wrap align font style visible name blend" : "x y width height opacity visible name blend";
+        return o.l->origin && o.l->origin->kind == ORIGIN_TEXT ? "x y text size color width height opacity leading tracking wrap wrap_height valign flow columns fit curve frame slide rise fallbacks align font style visible name blend" : "x y width height opacity visible name blend";
     case T_GUIDE: return o.g->shape == GUIDE_LINE ? o.g->length ? "x y x2 y2 length angle color visible name" : "x y angle length color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
     case T_GROUP: return "visible locked name";
     case T_RELATION: return "value offset";

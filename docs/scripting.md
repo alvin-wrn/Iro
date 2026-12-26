@@ -108,7 +108,7 @@ print(doc.pixel(10, 10), t.color.hue)
 | Project (`doc.project`) | `name dpi aspect mode unit canvas`, *`canvases`* |
 | Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask references`, *`kind masked guides effects canvas palette`* |
 | Picture, besides | `path`: another one goes in the same place, as high as it was |
-| Text, besides | `text size color font style align leading tracking wrap`, *`letters`* |
+| Text, besides | `text size color font style align leading tracking wrap wrap_height valign flow columns fit curve frame slide rise fallbacks`, *`letters nodes`* |
 | Shape, besides | `color stroke stroke_width round cap join path`, *`nodes`* |
 | Letter (`text.letters`) | `name advance path all`, *`letter index layer nodes`* |
 | Node (`letter.nodes`) | `x y in_x in_y out_x out_y smooth`, *`index letter`* |
@@ -131,6 +131,20 @@ doc.param("progress", 40)
 r = Shape("rectangle", 100, 100, 300, 80, color = #d9c6b0, round = 12)
 r.nodes[1].x = 100 + progress * 3
 r.nodes[2].x = 100 + progress * 3
+```
+
+Where a text goes is said by some of its properties:
+
+- `wrap` is the width of its box and `wrap_height` its height (0: as much as it takes). `valign` is where the lines go in it: `top`, `middle`, `bottom`, or `spread` from one end to the other.
+- `flow` is `across`, `down` (in columns, with Japanese and Chinese standing and the rest turned) or `upright` (in columns, with every letter standing). `columns` says to which side the next one goes: `left` or `right`.
+- `curve` is what it goes along and `frame` what it goes inside of: the `d` of an SVG path, a drawing, or `none`. Given a drawing, the text goes on following it when it changes. `nodes` are those of that curve, and can follow anything. `slide` is how far along the curve it begins, and `rise` how far from it.
+- `fit = true` makes each line as big as it takes to fill the box, the frame or the curve, and shares the words among as many lines as fill it best. Words are not split.
+- `fallbacks` are the fonts for the characters that `font` does not have, in order and as many as there are: `["MS Gothic", "Segoe UI Symbol/Regular"]`.
+
+```
+ring = Shape("ellipse", 100, 100, 400, 400, color = none, stroke = #d9c6b0)
+t = Text("Every line grows until it fills the circle", align = "center", fit = true)
+t.frame = ring
 ```
 
 `letters` are those of a text that are drawn by hand, and not as the font has them. `all`: every letter that is the same looks so. A node is a point of its outline, with what pulls from before (`in_x`, `in_y`) and to the next one (`out_x`, `out_y`): six numbers that can follow anything, as all the others. They are in the plane of the letter, in sizes of the text from where the letter stands, with y going down: they do not change when the text is moved, turned or made bigger. Moving a node takes along what pulls from it. `path` is all of it as the `d` of an SVG path; a whole SVG can be given.

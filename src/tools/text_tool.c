@@ -10,16 +10,18 @@
 #include "files/resources.h"
 #include "i18n/lang.h"
 #include "media/typeset.h"
+#include "media/retouch.h"
+#include "doc/paint.h"
+#include "doc/shape.h"
 #include "tools/color.h"
 #include "tools/font_picker.h"
-#include "tools/links.h"
+#include "tools/text_edit.h"
 #include "tools/text_tool.h"
-#include "tools/sections.h"
-#include "tools/tool.h"
+#include "tools/vector.h"
 #include "ui/dialog.h"
 #include "ui/menu.h"
 #include "ui/typing.h"
-#include "ui/values.h"
+
 
 void notice_say(const char *text, bool bad);
 
@@ -29,13 +31,19 @@ void notice_say(const char *text, bool bad);
 typedef struct { char where[520]; int face; } Source;
 
 static Origin set = { .kind = ORIGIN_TEXT, .family = "Segoe UI", .style = "Regular", .size = 64 };     /* for the next one */
+static Origin *set_own;                 /* what it holds of others */
 static Source set_from;
+
+/* What was sent of a layer that is only chosen, until it is there. */
+static struct { Origin *o; u32 layer, ticket; } ahead;
 
 static struct {
     bool on;
     u32 project, canvas, layer, gesture, color;
     bool born, settled;                 /* the layer was seen; and it was the active one */
     Origin o;                           /* without its text, which is in b, nor what is of each letter */
+    Origin *own;                        /* what it holds: its other fonts, and its curve */
+    u32 ticket;                         /* of the last time it was sent */
     Origin *first;                      /* as it was when it began to be written, for its retouches and its own letters; or NULL */
     const Origin *seen;                 /* the last one of the project that was looked at: only to know that it is another */
     int fresh;                          /* the place given to what was written after, when something is of it */
@@ -49,6 +57,17 @@ static struct {
 
 static void ready(void *arg) { (void)arg; ui_dirty_all(); }
 
+/* A copy by value, whose curve and other fonts are of `own`. */
+static void hold(Origin **own, Origin *to, const Origin *from)
+{
+    Origin like = *from;
+    origin_bare(&like);
+    Origin *n = origin_new(&like, NULL);
+    origin_free(*own);
+    *own = n;
+    *to = *n;
+}
+
 /* ---- fonts ---- */
 
 static bool in_project(const char *res, int face, Source *out)
@@ -59,7 +78,16 @@ static bool in_project(const char *res, int face, Source *out)
     return false;
 }
 
-static void fonts_came(void) { ui_dirty_all(); }
+/* Where each text that was looked at is. They are as many as texts: what nobody else has goes away. */
+typedef struct { Origin *o; Typeset t; } Laid;
+static VEC(Laid) known;
+
+static void forget(bool all)
+{
+    for (int i = known.n - 1; i >= 0; i--) if (all || known.v[i].o->refs == 1) { origin_free(known.v[i].o); typeset_free(&known.v[i].t); vec_remove(&known, i); }
+}
+
+static void fonts_came(void) { forget(true); ed.stale = ed.on; ui_dirty_all(); }
 
 static void begin_fonts(void)
 {
@@ -91,6 +119,47 @@ static Typeface *face_of(const Origin *o, Source *from, bool *lost)
     return typeface_ask(from->where, from->face, ready, &failed);
 }
 
+/* All of them. False: the first is not here, or some are on their way. */
+static bool faces_of(const Origin *o, Source *from, bool *lost, Faces *f)
+{
+    memset(f, 0, sizeof *f);
+    Typeface *first = face_of(o, from, lost);
+    if (!first) return false;
+    bool all = true;
+    f->n = 1 + o->spares;
+    f->face = mem_alloc((size_t)f->n * sizeof *f->face);
+    f->v = mem_alloc((size_t)f->n * sizeof *f->v);
+    f->face[0] = first;
+    for (int i = 0; i < o->spares; i++) {
+        const Spare *s = &o->spare[i];
+        Source at = { 0 };
+        bool failed = false;
+        const FontFace *like = in_project(s->res, s->face, &at) ? NULL : font_like(s->family, s->style);
+        if (like && !_stricmp(like->is.style, s->style)) { str_copy(at.where, sizeof at.where, like->where); at.face = like->face; }
+        if (at.where[0]) f->face[i + 1] = typeface_ask(at.where, at.face, ready, &failed);
+        all = all && (f->face[i + 1] || failed || !at.where[0]);
+    }
+    for (int i = 0; i < f->n; i++) f->v[i] = f->face[i] ? typeface_font(f->face[i]) : NULL;
+    if (!all) letters_leave(f);
+    return all;
+}
+
+static const Typeset *laid_of(Origin *o)
+{
+    for (int i = 0; i < known.n; i++) if (known.v[i].o == o) return &known.v[i].t;
+    Source from = { 0 };
+    bool lost;
+    Faces f;
+    in_project(o->res, o->face, &from);
+    if (!faces_of(o, &from, &lost, &f)) return NULL;
+    forget(false);
+    Laid n = { .o = origin_ref(o) };
+    typeset(f.v, f.n, o, &n.t);
+    letters_leave(&f);
+    vec_push(&known, n);
+    return &known.v[known.n - 1].t;
+}
+
 Typeface *text_face(const Origin *o)
 {
     Source from = { 0 };
@@ -107,6 +176,7 @@ static void end(void)
     typeset_free(&ed.t);
     editing_end(&ed.b);
     origin_free(ed.first);
+    origin_free(ed.own);
     memset(&ed, 0, sizeof ed);
     if (ui_focus() == KEYBOARD) ui_set_focus(0);
     ui_dirty_all();
@@ -121,7 +191,15 @@ static void finish(void)
     end();
 }
 
-static void leave(void *user) { (void)user; finish(); }
+static void leave(void *user)
+{
+    (void)user;
+    finish();
+    frame_up();
+    forget(true);
+    origin_free(ahead.o);
+    ahead.o = NULL;
+}
 
 /* As it is now: what was painted, and how each letter looks, goes with its letters, and those that are new come clean. */
 static Origin *written(void)
@@ -150,6 +228,7 @@ static void send(void)
     Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = ed.canvas, .layer = ed.layer, .gesture = ed.gesture, .a = 1, .origin = written() };
     str_copy(e.path, sizeof e.path, ed.path);
     edit_do(e);
+    ed.ticket = paint_ticket();
 }
 
 static void changed(void) { ed.stale = true; send(); ui_dirty_all(); }
@@ -163,16 +242,14 @@ static void begin(const Origin *o, const char *text, u32 layer)
     ed.layer = layer;
     ed.gesture = 0xC0000000u | doc_new_id();    /* all that is written is undone together */
     ed.color = color_rgb();
-    ed.o = *o;
-    origin_bare(&ed.o);
+    hold(&ed.own, &ed.o, o);
     ed.stale = true;
     editing_begin(&ed.b, text);
     if (layer && (o->touches || o->forms)) ed.first = origin_new(o, NULL);
     ui_set_focus(KEYBOARD);
 }
 
-/* How much bigger it is seen than its size says, where it begins. */
-static double bigger(const Origin *o) { Affine a = affine_near(o->m, 0, 0); return hypot(a.m[1], a.m[4]); }
+
 
 static bool back(const Origin *o, double x, double y, double *ox, double *oy)
 {
@@ -184,25 +261,20 @@ static bool back(const Origin *o, double x, double y, double *ox, double *oy)
 static bool inside(const Typeset *t, const Origin *o, double x, double y)
 {
     double u, v, m = (t->up + t->down) * .15;
-    return back(o, x, y, &u, &v) && u >= t->box[0] - m && u <= t->box[2] + m && v >= t->box[1] - m && v <= t->box[3] + m;
+    if (!back(o, x, y, &u, &v)) return false;
+    typeset_from(t, u, v, &u, &v);
+    return u >= t->box[0] - m && u <= t->box[2] + m && v >= t->box[1] - m && v <= t->box[3] + m;
 }
 
 /* The text of the canvas under that point, the highest one. */
-static const Layer *text_under(double x, double y, Typeset *t)
+static const Layer *text_under(double x, double y, const Typeset **t)
 {
     const Canvas *c = project_canvas();
     for (int i = c->layer.n - 1; i >= 0; i--) {
         const Layer *l = &c->layer.v[i];
-        Source from = { 0 };
-        bool lost;
         if (layer_unseen(l) || layer_still(l) || l->follow || !l->origin || l->origin->kind != ORIGIN_TEXT || (ed.on && l->id == ed.layer)) continue;
-        in_project(l->origin->res, l->origin->face, &from);
-        Typeface *f = face_of(l->origin, &from, &lost);
-        if (!f) continue;
-        typeset(typeface_font(f), l->origin, t);
-        typeface_free(f);
-        if (inside(t, l->origin, x, y)) return l;
-        typeset_free(t);
+        *t = laid_of(l->origin);
+        if (*t && inside(*t, l->origin, x, y)) return l;
     }
     return NULL;
 }
@@ -242,7 +314,16 @@ static void check(void)
     if (k < 0) { if (ed.born) end(); return; }
     ed.born = true;
     if (!c->layer.v[k].origin) { end(); return; }
-    memcpy(ed.o.m, c->layer.v[k].origin->m, sizeof ed.o.m);
+    if (paint_landed(ed.ticket)) {      /* what was changed here goes ahead of it */
+        const Origin *now = c->layer.v[k].origin;
+        memcpy(ed.o.m, now->m, sizeof ed.o.m);
+        if (now != ed.seen && (now->place != ed.o.place || (now->rail && ed.o.rail && !form_same(now->rail, ed.o.rail)))) {        /* somebody else changed its curve */
+            Origin *own = origin_railed(&ed.o, now->place, now->rail);
+            hold(&ed.own, &ed.o, own);
+            origin_free(own);
+            ed.stale = true;
+        }
+    }
     take_letters(c->layer.v[k].origin);
     if (c->active == k) ed.settled = true;
     else if (ed.settled) finish();
@@ -252,7 +333,8 @@ static void lay(void)
 {
     bool lost;
     if (!ed.on || !ed.stale) return;
-    Typeface *f = face_of(&ed.o, &ed.from, &lost);
+    Faces f;
+    bool here = faces_of(&ed.o, &ed.from, &lost, &f);
     if (lost) {                         /* to be written it needs one: that of the next text */
         char s[300];
         snprintf(s, sizeof s, tr("text.font.lost"), ed.o.family);
@@ -267,12 +349,12 @@ static void lay(void)
         ui_dirty_all();
         return;
     }
-    if (!f) return;
+    if (!here) return;
     typeset_free(&ed.t);
     Origin *o = written();              /* its letters are of ed.first, that stays */
-    typeset(typeface_font(f), o, &ed.t);
+    typeset(f.v, f.n, o, &ed.t);
     origin_free(o);
-    typeface_free(f);
+    letters_leave(&f);
     ed.stale = false;
     ed.laid = true;
 }
@@ -285,6 +367,7 @@ static void point(const ToolEvent *e, Point how)
 {
     double x, y;
     if (!ed.laid || ed.stale || !back(&ed.o, e->x, e->y, &x, &y)) return;
+    typeset_from(&ed.t, x, y, &x, &y);
     int at = typeset_at(&ed.t, x, y);
     if (how == POINT_ALSO) typing_also(&ed.b, at);
     else if (how == POINT_ONLY) typing_press(&ed.b, at, in.clicks);
@@ -297,6 +380,7 @@ static void down(const ToolEvent *e, void *user)
     (void)user;
     if (!project_canvas()) return;
     check();
+    if (frame_down(e)) return;
     if (ed.on && ed.laid && inside(&ed.t, &ed.o, e->x, e->y)) {
         ui_set_focus(KEYBOARD);
         if (e->alt && in.clicks == 2) { editing_word(&ed.b); return; }      /* the one put by the first click */
@@ -304,7 +388,7 @@ static void down(const ToolEvent *e, void *user)
         ed.holding = true;
         return;
     }
-    Typeset t = { 0 };
+    const Typeset *t;
     const Layer *l = text_under(e->x, e->y, &t);
     if (l) {
         Source from = { 0 };
@@ -312,40 +396,56 @@ static void down(const ToolEvent *e, void *user)
         in_project(l->origin->res, l->origin->face, &from);
         ed.from = from;
         if (canvas_layer(project_canvas())->id != l->id) edit_do((Edit){ .kind = EDIT_LAYER_CHOOSE, .layer = l->id });
-        ed.t = t;
-        ed.laid = true;
-        ed.stale = false;
+        lay();
         point(e, POINT_ONLY);
         ed.holding = true;
         return;
     }
     if (ed.on) { finish(); return; }            /* the first click outside only ends it */
+    TextPlace place;
+    double along;
+    if (frame_drawing(e, &place, &along)) {             /* on that drawing, or in it */
+        const Origin *d = vector_layer()->origin;
+        Form *rail = form_new(origin_shape(d));
+        Origin o = set;
+        form_renew(rail);
+        o.place = place;
+        o.rail = rail;
+        o.color = color_rgb();
+        memcpy(o.m, d->m, sizeof o.m);
+        if (place == TEXT_INSIDE) { o.align = TEXT_CENTER; o.stand = TEXT_MIDDLE; } else if (o.align == TEXT_LEFT) o.slide = along;
+        Source from = set_from;
+        begin(&o, "", 0);
+        form_free(rail);
+        ed.from = from;
+        str_copy(ed.path, sizeof ed.path, from.where);
+        return;
+    }
     ed.boxing = true;
     ed.x0 = e->x;
     ed.y0 = e->y;
 }
 
-static void move(const ToolEvent *e, void *user) { (void)user; if (ed.holding) point(e, POINT_REACH); }
+static void move(const ToolEvent *e, void *user) { (void)user; if (!frame_move(e) && ed.holding) point(e, POINT_REACH); }
 
 static void up(const ToolEvent *e, void *user)
 {
     (void)user;
+    if (frame_up()) return;
     if (ed.holding) editing_tidy(&ed.b);
     ed.holding = false;
     if (!ed.boxing) return;
     ed.boxing = false;
     if (!project_canvas()) return;
-    double aspect = project_current()->aspect, w = fabs(e->x - ed.x0) * aspect, x = ed.x0, y = ed.y0;
+    double aspect = project_current()->aspect, w = fabs(e->x - ed.x0) * aspect, h = fabs(e->y - ed.y0), x = ed.x0, y = ed.y0;
     Origin o = set;
     o.color = color_rgb();
     o.wide = 0;
     if (w * view_now.zoom > dp(12)) {           /* a box: lines are cut to fit in it */
-        bool lost;
-        Typeface *f = face_of(&o, &set_from, &lost);
         x = fmin(x, e->x);
-        y = fmin(y, e->y) + (f ? font_ascent(typeface_font(f)) * o.size / font_units(typeface_font(f)) : o.size);
-        typeface_free(f);
+        y = fmin(y, e->y);
         o.wide = floor(w + .5);
+        o.high = floor(fmax(h, 1) + .5);
     }
     const double m[9] = { 1 / aspect, 0, floor(x + .5), 0, 1, floor(y + .5) };
     memcpy(o.m, m, sizeof o.m);
@@ -376,7 +476,7 @@ static int gone(Caret *c, Go way, bool some)
         if (!l) break;
         goal = c->goal >= 0 ? c->goal : ed.t.caret[c->at] - ed.t.box[0];
         line += way == GO_UP ? -1 : 1;
-        to = line < 0 ? 0 : line >= ed.t.line.n ? b->n : typeset_at(&ed.t, goal + ed.t.box[0], ed.t.line.v[line].y);
+        to = line < 0 ? 0 : line >= ed.t.line.n ? b->n : typeset_at(&ed.t, goal + ed.t.box[0], ed.t.line.v[line].y + (ed.t.line.v[line].down - ed.t.line.v[line].up) / 2);
     }
     c->goal = goal;
     return to;
@@ -408,7 +508,12 @@ static void keys(void)
 {
     static const struct { int key; Go way; } ways[] = { { VK_LEFT, GO_LEFT }, { VK_RIGHT, GO_RIGHT }, { VK_UP, GO_UP }, { VK_DOWN, GO_DOWN }, { VK_HOME, GO_HOME }, { VK_END, GO_END } };
     Editing *b = &ed.b;
-    for (int i = 0; i < COUNT(ways); i++) while (ui_key_hit(ways[i].key)) go(ways[i].way);
+    for (int i = 0; i < COUNT(ways); i++) while (ui_key_hit(ways[i].key)) {
+        static const Go columns[] = { GO_DOWN, GO_UP, GO_LEFT, GO_RIGHT };          /* the same keys go the way they point to */
+        Go way = ways[i].way;
+        if (i < 4 && ed.o.flow) { way = columns[i]; if (i < 2 && ed.o.rightward) way = way == GO_UP ? GO_DOWN : GO_UP; }
+        go(way);
+    }
     if (ui_key_hit(VK_ESCAPE)) {
         if (b->c.n == 1) { finish(); return; }
         editing_alone(b);
@@ -438,13 +543,35 @@ static Pt spot(const Origin *o, double x, double y)
     return (Pt){ view_x(px, py), view_y(px, py) };
 }
 
+/* From one place of the flat plane to another in the same line: along a curve, in as many pieces as it takes. */
+static void stroke(const Typeset *t, const Origin *o, double x0, double x1, double y, double high, u32 color)
+{
+    double a = x0, u, v;
+    int n = !t->rail ? 1 : iclamp((int)ceil(fabs(x1 - x0) / rail_length(t->rail) * 96), 1, 400);
+    typeset_to(t, a, y, &u, &v);
+    Pt p = spot(o, u, v);
+    for (int i = 1; i <= n; i++) {
+        double b = x0 + (x1 - x0) * i / n;
+        typeset_to(t, b, y, &u, &v);
+        Pt q = spot(o, u, v);
+        if (high > 0) {                 /* as wide as the line is high there, and with straight ends, for they are seen through */
+            typeset_to(t, (a + b) / 2, y - high / 2, &u, &v);
+            Pt h = spot(o, u, v);
+            typeset_to(t, (a + b) / 2, y + high / 2, &u, &v);
+            Pt d = spot(o, u, v);
+            float wide = hypotf(h.x - d.x, h.y - d.y), run = hypotf(q.x - p.x, q.y - p.y), c = run > 0 ? (q.x - p.x) / run : 1, s = run > 0 ? (q.y - p.y) / run : 0;
+            draw_turned_rect((Turned){ p.x + s * wide / 2, p.y - c * wide / 2, run, wide, c, s }, color);
+        } else draw_line(p.x, p.y, q.x, q.y, dp(1), color);
+        p = q;
+        a = b;
+    }
+}
+
 static void under(const Typeset *t, const Origin *o, u32 color)
 {
     for (int i = 0; i < t->line.n; i++) {
         const Line *l = &t->line.v[i];
-        double y = l->y + t->down * .35;
-        Pt a = spot(o, l->x, y), b = spot(o, l->x + l->width, y);
-        if (l->width > 0) draw_line(a.x, a.y, b.x, b.y, dp(1), color);
+        if (l->width > 0) stroke(t, o, l->x, l->x + l->width, l->y + l->down * .35, 0, color);
     }
 }
 
@@ -457,12 +584,8 @@ static void selection(Caret c)
         int from = imax(a, l->from), to = imin(b, l->to);
         if (from > to || (from == to && l->to != l->from)) continue;
         double x0 = t->caret[from], x1 = to == l->to ? l->x + l->width : t->caret[to];
-        if (to == l->to && b > l->to) x1 = fmax(x1, x0) + t->up * .15;       /* the end of the line is chosen too */
-        double mid = l->y + (t->down - t->up) / 2;
-        Pt p = spot(&ed.o, x0, mid), q = spot(&ed.o, x1, mid), h = spot(&ed.o, x0, l->y - t->up), d = spot(&ed.o, x0, l->y + t->down);
-        u32 color = color_alpha(theme.accent, .35f);
-        if (!ed.o.m[1] && !ed.o.m[3] && !view_now.angle) draw_rect((Rect){ fmin2(p.x, q.x), fmin2(h.y, d.y), fmax2(p.x, q.x), fmax2(h.y, d.y) }, 0, color);
-        else draw_line(p.x, p.y, q.x, q.y, hypotf(h.x - d.x, h.y - d.y), color);
+        if (to == l->to && b > l->to) x1 = fmax(x1, x0) + l->up * .15;       /* the end of the line is chosen too */
+        stroke(t, &ed.o, x0, x1, l->y + (l->down - l->up) / 2, l->up + l->down, color_alpha(theme.accent, .35f));
     }
 }
 
@@ -476,13 +599,21 @@ static void over(const ToolEvent *e, bool here, void *user)
     if (ed.on && ed.color != color_rgb()) { ed.color = ed.o.color = color_rgb(); send(); }
     lay();
     if (ed.on && ui_focus() == KEYBOARD && !busy) { keys(); lay(); }
-    if (here) {
-        Typeset t = { 0 };
+    bool framed = !busy && frame_over(e, here && !ed.holding);
+    if (here && framed) ui_set_cursor(CURSOR_ARROW);
+    else if (here) {
+        const Typeset *t;
+        TextPlace place;
+        double along;
         const Layer *l = in.down[MOUSE_LEFT] ? NULL : text_under(e->x, e->y, &t);
         bool mine = ed.on && ed.laid && inside(&ed.t, &ed.o, e->x, e->y);
-        if (l && !mine) under(&t, l->origin, theme.accent);
+        if (l && !mine) under(t, l->origin, theme.accent);
+        if (!l && !ed.on && !in.down[MOUSE_LEFT] && frame_drawing(e, &place, &along)) {
+            const Origin *d = vector_layer()->origin;
+            vector_draw(origin_shape(d), d->round, d->m, theme.accent);
+            draw_icon(rect(in.x + dp(12), in.y + dp(10), dp(18), dp(18)), place == TEXT_ALONG ? "text-along" : "text-inside", 16, theme.accent);
+        }
         ui_set_cursor(l || mine || ed.holding ? CURSOR_TEXT : CURSOR_CROSS);
-        typeset_free(&t);
     }
     if (ed.boxing) {
         float x = fmin2((float)ed.x0, e->x), y = fmin2((float)ed.y0, e->y), w = (float)fabs(e->x - ed.x0) * view_now.zoom * view_aspect(), h = (float)fabs(e->y - ed.y0) * view_now.zoom;
@@ -494,130 +625,80 @@ static void over(const ToolEvent *e, bool here, void *user)
         Caret c = ed.b.c.v[i];
         selection(c);
         const Line *l = &ed.t.line.v[typeset_line(&ed.t, c.at)];
-        Pt a = spot(&ed.o, ed.t.caret[c.at], l->y - ed.t.up), b = spot(&ed.o, ed.t.caret[c.at], l->y + ed.t.down);
+        double u[2], v[2];
+        typeset_to(&ed.t, ed.t.caret[c.at], l->y - l->up, &u[0], &v[0]);
+        typeset_to(&ed.t, ed.t.caret[c.at], l->y + l->down, &u[1], &v[1]);
+        Pt a = spot(&ed.o, u[0], v[0]), b = spot(&ed.o, u[1], v[1]);
         /* of two tones, to be seen over anything */
-        draw_line(a.x + 1, a.y, b.x + 1, b.y, dp(2), 0xA0000000);
+        draw_line(a.x + 1, a.y + 1, b.x + 1, b.y + 1, dp(2), 0xA0000000);
         draw_line(a.x, a.y, b.x, b.y, dp(1.5f), 0xFFFFFFFF);
     }
 }
 
-/* ---- its properties ---- */
+/* ---- for the others of the tool ---- */
 
-/* What they are about: what is written, the text layer in use, or the next one. */
-static Origin subject(const Layer **layer)
+Origin text_subject(const Layer **layer)
 {
     const Canvas *c = project_canvas();
     *layer = NULL;
-    if (ed.on) return ed.o;
-    if (c && canvas_layer(c)->origin && canvas_layer(c)->origin->kind == ORIGIN_TEXT) { *layer = canvas_layer(c); return *(*layer)->origin; }
+    if (ed.on) {
+        Origin o = ed.o;
+        if (ed.first) o.touches = ed.first->touches;    /* only how many there are: they are not at the bytes they say */
+        o.touch = NULL;
+        return o;
+    }
+    if (c && canvas_layer(c)->origin && canvas_layer(c)->origin->kind == ORIGIN_TEXT) { *layer = canvas_layer(c); return ahead.o && ahead.layer == (*layer)->id && !paint_landed(ahead.ticket) ? *ahead.o : *(*layer)->origin; }
     return set;
 }
 
-static void apply(const Origin *o, const FontFace *font)
+bool text_writing(void) { return ed.on; }
+void text_fonts(void) { begin_fonts(); }
+
+const Typeset *text_laid(void)
 {
     const Layer *l;
-    subject(&l);
+    if (ed.on) return ed.laid && !ed.stale ? &ed.t : NULL;
+    text_subject(&l);
+    return l ? laid_of(ahead.o && ahead.layer == l->id && !paint_landed(ahead.ticket) ? ahead.o : l->origin) : NULL;
+}
+
+void text_apply(const Origin *o, const FontFace *font)
+{
+    const Layer *l;
+    text_subject(&l);
+    /* the next one is as this; it goes first, as what o holds may be of what is changed after */
+    Affine a = affine_near(o->m, 0, 0);
+    double k = l || ed.on ? hypot(a.m[1], a.m[4]) : 1;
+    Origin next = *o;
+    next.res[0] = 0;
+    next.wide = next.high = next.slide = next.rise = 0;
+    next.place = TEXT_FREE;
+    next.rail = NULL;
+    next.size = o->size * k;
+    hold(&set_own, &set, &next);
+    if (font) { str_copy(set_from.where, sizeof set_from.where, font->where); set_from.face = font->face; }
     if (ed.on) {
-        ed.o = *o;
-        origin_bare(&ed.o);
+        hold(&ed.own, &ed.o, o);
         if (font) {
             str_copy(ed.from.where, sizeof ed.from.where, font->where);
             str_copy(ed.path, sizeof ed.path, font->where);
             ed.from.face = font->face;
         }
         changed();
+        lay();
     } else if (l) {
         Edit e = { .kind = EDIT_LAYER_ORIGIN, .layer = l->id, .origin = origin_new(o, l->origin->text), .gesture = ui_gesture() };
         if (font) str_copy(e.path, sizeof e.path, font->where);
+        origin_free(ahead.o);
+        ahead.o = font ? NULL : origin_new(e.origin, NULL);        /* its font has no name in the project yet */
+        ahead.layer = l->id;
         edit_do(e);
+        ahead.ticket = paint_ticket();
     }
-    double wide = set.wide, k = l || ed.on ? bigger(o) : 1;
-    set = *o;
-    origin_bare(&set);
-    set.res[0] = 0;
-    set.wide = wide;
-    set.size = o->size * k;
-    if (font) { str_copy(set_from.where, sizeof set_from.where, font->where); set_from.face = font->face; }
     ui_dirty_all();
 }
 
-static void font_chosen(const FontFace *f)
-{
-    const Layer *l;
-    Origin o = subject(&l);
-    str_copy(o.family, sizeof o.family, f->is.family);
-    str_copy(o.style, sizeof o.style, f->is.style);
-    o.face = f->face;
-    if (l ? o.touches : ed.first && ed.first->touches) notice_say(tr("text.touches.font"), false);
-    apply(&o, f);
-}
-
-static float options(Rect r, void *user)
-{
-    (void)user;
-    const Layer *l;
-    const Project *p = project_current();
-    float y = r.y0;
-    begin_fonts();
-    Origin o = subject(&l);
-    double k = l || ed.on ? bigger(&o) : 1, pt = p && p->unit != UNIT_PX ? p->dpi / 72 : 1;     /* as it is seen, after being scaled */
-    Rect row = cut_top(&r, dp(ROW_H));
-    Act a = ui_act(ui_id("font", 0), row);
-    draw_rect(row, dp(3), a.held ? theme.press : a.hot ? theme.hover : theme.raised);
-    draw_icon(cut_right(&row, dp(20)), "chevron", 12, theme.muted);
-    row.x0 += dp(7);
-    draw_text(row, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.text, o.family);
-    if (a.clicked) font_picker_open(o.family, o.style, font_chosen);
-    cut_top(&r, dp(ROW_GAP));
-    /* the styles of that family */
-    const FontList *all = fonts_now();
-    const char *names[64];
-    const FontFace *face[64];
-    int n = 0, now = -1;
-    for (int i = 0; i < all->n && n < COUNT(names); i++) {
-        if (_stricmp(all->v[i].is.family, o.family)) continue;
-        if (!_stricmp(all->v[i].is.style, o.style)) now = n;
-        face[n] = &all->v[i];
-        names[n++] = all->v[i].is.style;
-    }
-    if (dropdown(ui_id("style", 0), cut_top(&r, dp(ROW_H)), names, n, NULL, &now)) font_chosen(face[now]);
-    cut_top(&r, dp(ROW_GAP));
-    double v = o.size * k / pt;
-    if (number_field(ui_id("size", 0), labelled(&r, tr("text.size"), 90), &v, .5, 5000, 2, pt != 1 || (p && p->unit != UNIT_PX) ? "pt" : "px")) { o.size = v * pt / k; apply(&o, NULL); }
-    cut_top(&r, dp(ROW_GAP));
-    v = o.leading * 100;
-    Rect f = labelled(&r, tr("text.leading"), 90), automatic = cut_right(&f, dp(ROW_H));
-    cut_right(&f, dp(4));
-    if (icon_button(ui_id("auto", 0), automatic, "leading", tr("text.leading.auto"), !o.leading)) { o.leading = o.leading ? 0 : 1.2; apply(&o, NULL); }
-    if (o.leading) { if (number_field(ui_id("leading", 0), f, &v, 10, 1000, 1, "%")) { o.leading = v / 100; apply(&o, NULL); } }
-    else draw_text((Rect){ f.x0 + dp(7), f.y0, f.x1, f.y1 }, ALIGN_LEFT, FONT_REGULAR, TEXT_BODY, theme.muted, tr("text.leading.auto"));
-    cut_top(&r, dp(ROW_GAP));
-    v = o.tracking;
-    if (number_field(ui_id("tracking", 0), labelled(&r, tr("text.tracking"), 90), &v, -500, 5000, 0, "")) { o.tracking = v; apply(&o, NULL); }
-    cut_top(&r, dp(ROW_GAP));
-    if (l || ed.on) {
-        v = o.wide;
-        if (number_field(ui_id("wide", 0), labelled(&r, tr("text.wide"), 90), &v, 0, 100000, 0, "px")) { o.wide = v; apply(&o, NULL); }
-        cut_top(&r, dp(ROW_GAP));
-    }
-    static const char *const icons[TEXT_ALIGNS] = { "align-left", "align-center", "align-right" }, *const tips[TEXT_ALIGNS] = { "text.left", "text.center", "text.right" };
-    Rect side = cut_top(&r, dp(BUTTON_H));
-    for (int i = 0; i < TEXT_ALIGNS; i++) {
-        if (icon_button(ui_id("align", i), cut_left(&side, dp(BUTTON_H + 4)), icons[i], tr(tips[i]), (int)o.align == i) && (int)o.align != i) { o.align = (TextAlign)i; apply(&o, NULL); }
-        cut_left(&side, dp(2));
-    }
-    if (l && button(ui_id("color", 0), cut_right(&side, fmin2(rect_w(side), button_width(tr("text.color")))), tr("text.color"), BUTTON_PLAIN, (l->origin->color | 0xFF000000u) != color_rgb())) { o.color = color_rgb(); apply(&o, NULL); }
-    if (l || (ed.on && ed.layer)) {
-        cut_top(&r, dp(6));
-        if (button(ui_id("letters", 0), cut_top(&r, dp(BUTTON_H)), tr("letters.open"), BUTTON_PLAIN, true)) command_run("layer.letters");
-    }
-    link_text(&r);
-    section_help(&r, ed.on ? "tool.text.hint.writing" : "tool.text.hint");
-    return r.y0 - y;
-}
-
 bool text_is_open(void) { return ed.on; }
-
 u32 text_chosen(int *from, int *to)
 {
     if (!ed.on || !ed.layer) return 0;
@@ -628,5 +709,5 @@ u32 text_chosen(int *from, int *to)
 
 void tool_text_register(void)
 {
-    tool_add(&(Tool){ .id = "text", .name = "tool.text", .icon = "text", .key = 'T', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = options });
+    tool_add(&(Tool){ .id = "text", .name = "tool.text", .icon = "text", .key = 'T', .cursor = CURSOR_CROSS, .down = down, .move = move, .up = up, .over = over, .leave = leave, .options = text_options });
 }

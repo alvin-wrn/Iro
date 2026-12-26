@@ -45,6 +45,7 @@ static void put_together(const u8 *in, u32 *px)
 
 const char *project_ext(Media m) { return m == MEDIA_PACK ? "irop" : "iro"; }
 
+static const char *const text_stands[TEXT_STANDS] = { "top", "middle", "bottom", "spread" }, *const text_flows[TEXT_FLOWS] = { "across", "down", "upright" }, *const text_places[TEXT_PLACES] = { "free", "along", "inside" };
 static const char *const text_aligns[TEXT_ALIGNS] = { "left", "center", "right" };
 #define INNER "project.iro"             /* its name in the archive of a self-contained one */
 
@@ -112,6 +113,13 @@ static void index_nodes(JsonOut *w, const Form *f)
     jw_end(w, ']');
 }
 
+static void index_open(JsonOut *w, const Form *f)
+{
+    jw_begin(w, "open", '[');                   /* which ones do not come back to their first node, from 0 */
+    for (int k = 0; k < f->loops; k++) if (f->loop[k].open) jw_num(w, NULL, k);
+    jw_end(w, ']');
+}
+
 static void index_shape(JsonOut *w, const Origin *o)
 {
     const Form *f = origin_shape(o);
@@ -125,8 +133,36 @@ static void index_shape(JsonOut *w, const Origin *o)
     if (o->round > 0) jw_num(w, "round", o->round);
     if (!f) return;
     index_nodes(w, f);
-    jw_begin(w, "open", '[');                   /* which ones do not come back to their first node, from 0 */
-    for (int k = 0; k < f->loops; k++) if (f->loop[k].open) jw_num(w, NULL, k);
+    index_open(w, f);
+}
+
+/* Where a text goes, and with which other fonts. */
+static void index_ways(JsonOut *w, const Origin *o)
+{
+    if (o->high > 0) jw_num(w, "high", o->high);
+    if (o->stand) jw_str(w, "stand", text_stands[o->stand]);
+    if (o->flow) jw_str(w, "flow", text_flows[o->flow]);
+    if (o->rightward) jw_bool(w, "rightward", true);
+    if (o->fill) jw_bool(w, "fill", true);
+    if (o->place && o->rail) {
+        jw_str(w, "place", text_places[o->place]);
+        jw_begin(w, "rail", '{');
+        index_nodes(w, o->rail);
+        index_open(w, o->rail);
+        jw_end(w, '}');
+        if (o->slide != 0) jw_num(w, "slide", o->slide);
+        if (o->rise != 0) jw_num(w, "rise", o->rise);
+    }
+    if (!o->spares) return;
+    jw_begin(w, "fallbacks", '[');
+    for (int i = 0; i < o->spares; i++) {
+        jw_begin(w, NULL, '{');
+        jw_str(w, "resource", o->spare[i].res);
+        jw_str(w, "family", o->spare[i].family);
+        jw_str(w, "style", o->spare[i].style);
+        jw_num(w, "face", o->spare[i].face);
+        jw_end(w, '}');
+    }
     jw_end(w, ']');
 }
 
@@ -206,6 +242,7 @@ static void index_origin(JsonOut *w, const Origin *o)
         if (o->wide > 0) jw_num(w, "wide", o->wide);
         jw_str(w, "align", text_aligns[o->align]);
         hex(w, "color", o->color);
+        index_ways(w, o);
         if (o->forms) index_forms(w, o);
         if (o->touches) index_touches(w, o);
     }
@@ -645,6 +682,47 @@ static Origin *read_shape(const Json *j, Origin *o)
     return made;
 }
 
+static double within(const Json *j, const char *key, double lo, double hi)
+{
+    double v = json_num(j, key, 0);
+    return isfinite(v) ? fmin(hi, fmax(lo, v)) : 0;
+}
+
+static int one_of(const Json *j, const char *key, const char *const *ids, int n)
+{
+    const char *s = json_str(j, key, "");
+    for (int i = 0; i < n; i++) if (!strcmp(s, ids[i])) return i;
+    return 0;
+}
+
+/* What it holds is let go of by whoever asked for it. */
+static void read_ways(const Json *j, Origin *o)
+{
+    o->high = within(j, "high", 0, 1e6);
+    o->stand = (TextStand)one_of(j, "stand", text_stands, TEXT_STANDS);
+    o->flow = (TextFlow)one_of(j, "flow", text_flows, TEXT_FLOWS);
+    o->rightward = json_bool(j, "rightward", false);
+    o->fill = json_bool(j, "fill", false);
+    o->place = (TextPlace)one_of(j, "place", text_places, TEXT_PLACES);
+    o->slide = within(j, "slide", -1e6, 1e6);
+    o->rise = within(j, "rise", -1e6, 1e6);
+    if (o->place) {
+        o->rail = shape_empty();
+        read_nodes(json_get(j, "rail"), o->rail);
+        if (!o->rail->loops) { form_free(o->rail); o->rail = NULL; o->place = TEXT_FREE; }
+    }
+    VEC(Spare) all = { 0 };
+    json_each(m, json_get(j, "fallbacks")) {
+        Spare s = { .face = number(m, "face", 0, 1000, 0) };
+        str_copy(s.res, sizeof s.res, json_str(m, "resource", ""));
+        str_copy(s.family, sizeof s.family, json_str(m, "family", ""));
+        str_copy(s.style, sizeof s.style, json_str(m, "style", ""));
+        if (s.res[0] || s.family[0]) vec_push(&all, s);
+    }
+    o->spare = all.v;
+    o->spares = all.n;
+}
+
 static Origin *read_forms(const Json *letters, const Json *picks, Origin *o)
 {
     json_each(m, letters) {
@@ -701,7 +779,11 @@ static Origin *read_origin(const Json *j)
     o.wide = fmin(1e6, fmax(0, json_num(j, "wide", 0)));
     for (int i = 0; i < TEXT_ALIGNS; i++) if (!strcmp(json_str(j, "align", ""), text_aligns[i])) o.align = (TextAlign)i;
     if (!parse_hex_color(json_str(j, "color", ""), &o.color)) o.color = 0xFF000000;
-    return read_touches(json_get(j, "retouches"), read_forms(json_get(j, "letters"), json_get(j, "exceptions"), origin_new(&o, json_str(j, "text", ""))));
+    read_ways(j, &o);
+    Origin *made = origin_new(&o, json_str(j, "text", ""));
+    form_free(o.rail);
+    mem_free(o.spare);
+    return read_touches(json_get(j, "retouches"), read_forms(json_get(j, "letters"), json_get(j, "exceptions"), made));
 }
 
 /* False when it is broken. */

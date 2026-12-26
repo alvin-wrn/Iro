@@ -107,7 +107,7 @@ static u32 find(const Json *j, const Project *p)
     if (!strcmp(is, "letter") || !strcmp(is, "node")) {
         double l = json_num(j, "layer", -1), of = *is == 'l' ? at : json_num(j, "letter", -1);
         const Origin *o = l >= 0 && l < c->layer.n ? c->layer.v[(int)l].origin : NULL;
-        const Form *f = o && of >= 0 && of < o->forms ? o->form[(int)of].f : NULL;
+        const Form *f = o && of >= 0 && of < o->forms ? o->form[(int)of].f : *is == 'n' && of < 0 && o && o->kind == ORIGIN_TEXT ? origin_drawn(o) : NULL;       /* one of no letter is of the curve of the text */
         return !f ? 0 : *is == 'l' ? f->id : k < f->nodes ? f->node[k].id : 0;
     }
     if (!strcmp(is, "group")) {

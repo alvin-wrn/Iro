@@ -20,6 +20,7 @@ float font_scale(const Font *f, float px);      /* font units to pixels */
 int font_ascent(const Font *f);                 /* font units */
 int font_descent(const Font *f);                /* negative */
 int font_gap(const Font *f);                    /* to be added between lines */
+int font_standing(const Font *f, int glyph);    /* how it is in a column; 0: the font has nothing else */
 int font_units(const Font *f);                  /* in one size */
 int font_advance(const Font *f, int glyph);
 int font_kern(const Font *f, int left, int right);

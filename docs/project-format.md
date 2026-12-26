@@ -110,7 +110,10 @@ A layer made from a picture or from text has an `origin`. Its pixels are in its 
 
 - `matrix` takes a point of the picture, or of the text, to the canvas: `x' = m0 x + m1 y + m2`, `y' = m3 x + m4 y + m5`. The text begins where its first line stands. When it has nine numbers it is seen in perspective: both are divided by `m6 x + m7 y + 1 + m8`.
 - `resource` is the name of a file in `resources`. With `kind` `image` there are only `width` and `height` besides, in pixels.
-- `leading` is in sizes, and 0 is what the font says; `tracking`, in thousandths of the size; `wide`, if there is one, is the width of the box where lines are cut.
+- `leading` is in sizes, and 0 is what the font says; `tracking`, in thousandths of the size; `wide`, if there is one, is the width of the box where lines are cut, and `high` its height; with it, `matrix` starts at the corner of the box.
+- `stand` is where the lines go in the box (`top`, `middle`, `bottom` or `spread`); `flow`, `across`, `down` or `upright`, with `rightward` when the next column goes to the right. `fill` says that each line grows until it fills the space.
+- `place` is `along` or `inside` of `rail`, a curve in the plane of the text with `curves`, `nodes` and `open` as those of a drawing; `slide` is how far along it the text begins, and `rise` how far from it, both in pixels.
+- `fallbacks` are the fonts for the characters that the first one does not have, in order: each has `resource`, `family`, `style` and `face`.
 
 - `retouches` is what was painted on its letters. `at` is the byte where the letter begins; `matrix` takes a pixel of the retouch to the letter, in sizes from where it begins; `box` is where that letter had ink, also in sizes. `pixels` is DEFLATE in base64: `width` × `height` premultiplied BGRA, then a byte for each saying how much of what is under stays, and another that is 1 where the pixel is of this letter and not of its surroundings.
 

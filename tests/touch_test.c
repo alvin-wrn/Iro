@@ -74,7 +74,8 @@ static double letter_x(const char *text, int at, double size)
     Typeface *f = typeface_get(ARIAL, 0);
     Origin o = { .kind = ORIGIN_TEXT, .size = size, .text = (char *)(intptr_t)text };
     Typeset t;
-    typeset(typeface_font(f), &o, &t);
+    const Font *font = typeface_font(f);
+    typeset(&font, 1, &o, &t);
     double x = (t.caret[at] + t.caret[at + 1]) / 2 + 100;
     typeset_free(&t);
     typeface_free(f);

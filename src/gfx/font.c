@@ -84,6 +84,8 @@ Font *font_open_memory(const void *d, size_t n, int face)
         f->kern_pairs = (int)r16(f, kern + 10);
         f->kern = kern + 18;
     } else if (gpos) kern_open(f, gpos);
+    u32 gsub = table(f, base, "GSUB");
+    if (gsub) stand_open(f, gsub);
     return f;
 }
 void font_close(Font *f)

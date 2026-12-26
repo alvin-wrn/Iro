@@ -27,17 +27,17 @@ static void ink_box(const Font *f, const Letter *l, double box[4])
 static Affine letter_to_canvas(const Letter *l, const Origin *o)
 {
     Affine m;
-    const double s[9] = { o->size, 0, l->x, 0, o->size, l->y };
+    const double s[9] = { l->k * l->c, -l->k * l->s, l->x, l->k * l->s, l->k * l->c, l->y };
     memcpy(m.m, o->m, sizeof m.m);
     return affine_after(&m, s);
 }
 
-bool retouch_place(const Retouch *r, const Letter *l, const Font *f, const Origin *o, Placed *out)
+bool retouch_place(const Retouch *r, const Letter *l, const Font *const *f, const Origin *o, Placed *out)
 {
     double now[4];
     const double *b = r->box;
     Affine in = { { 1, 0, 0, 0, 1, 0 } }, to = letter_to_canvas(l, o);
-    ink_box(f, l, now);
+    ink_box(f[l->font], l, now);
     /* another font, or another letter: it goes where this one has its ink */
     if (b[2] > b[0] && b[3] > b[1] && now[2] > now[0] && (fabs(b[0] - now[0]) + fabs(b[1] - now[1]) + fabs(b[2] - now[2]) + fabs(b[3] - now[3])) > 1e-6) {
         in.m[0] = (now[2] - now[0]) / (b[2] - b[0]);
@@ -149,21 +149,21 @@ void retouch_draw(const Placed *list, int n, Store *s, int tile)
 
 bool retouch_can(const Project *p, const Origin *o)
 {
-    Typeface *f = letters_face(p, o);
-    if (!f) return false;
+    Faces f;
+    if (!letters_faces(p, o, &f)) return false;
     Typeset t;
-    typeset(typeface_font(f), o, &t);
+    typeset(f.v, f.n, o, &t);
     bool some = t.letter.n > 0;
     typeset_free(&t);
-    typeface_free(f);
+    letters_leave(&f);
     return some;
 }
 
-typedef struct { int first, n; double y; } Row;         /* a line with letters */
+typedef struct { int first, n; double y, up, down; } Row;           /* a line with letters */
 typedef struct {
     const Ink *ink;
     const Typeset *t;
-    const Font *font;
+    const Font *const *font;
     const Origin *o;
     Affine back;
     Row *row;
@@ -179,18 +179,19 @@ static void whose(int i, void *ctx)
 {
     const Take *t = ctx;
     const Inked *in = &t->ink->v[i];
-    const double *m = t->back.m, high = t->t->up - t->t->down;
+    const double *m = t->back.m;
     int *who = t->who[i];
     for (int k = 0; k < TILE * TILE; k++) {
         who[k] = -1;
         if (!in->cover[k]) continue;
         double x = in->tx * TILE + k % TILE + .5, y = in->ty * TILE + k / TILE + .5, u, v;
         if (!affine_at(m, x, y, &u, &v)) continue;
+        typeset_from(t->t, u, v, &u, &v);
         int r = 0;
-        while (r + 1 < t->rows && v > (t->row[r].y + t->row[r + 1].y - high) / 2) r++;
+        while (r + 1 < t->rows && v > (t->row[r].y + t->row[r].down + t->row[r + 1].y - t->row[r + 1].up) / 2) r++;
         const Letter *l = t->t->letter.v + t->row[r].first;
         int a = 0, b = t->row[r].n - 1;
-        while (a < b) { int q = (a + b + 1) / 2; if (l[q].x <= u) a = q; else b = q - 1; }
+        while (a < b) { int q = (a + b + 1) / 2; if (l[q].flat <= u) a = q; else b = q - 1; }
         who[k] = t->row[r].first + a;
     }
 }
@@ -228,7 +229,7 @@ static void make(int i, void *ctx)
     const double from[9] = { 1, 0, x0, 0, 1, y0 };
     back = affine_after(&back, from);
     memcpy(r->m, back.m, sizeof r->m);
-    ink_box(t->font, l, r->box);
+    ink_box(t->font[l->font], l, r->box);
     t->made[i] = r;
 }
 
@@ -268,18 +269,20 @@ Origin *retouch_take(const Project *p, const Origin *o, const Ink *ink)
     Take t = { .ink = ink, .o = o };
     Affine m;
     Typeset set;
-    Typeface *face = ink->n ? letters_face(p, o) : NULL;
+    Faces face;
     memcpy(m.m, o->m, sizeof m.m);
-    if (!face) return NULL;
-    t.font = typeface_font(face);
-    typeset(t.font, o, &set);
-    if (!set.letter.n || !affine_invert(&m, &t.back)) { typeset_free(&set); typeface_free(face); return NULL; }
+    if (!ink->n || !letters_faces(p, o, &face)) return NULL;
+    t.font = face.v;
+    typeset(face.v, face.n, o, &set);
+    if (!set.letter.n || !affine_invert(&m, &t.back)) { typeset_free(&set); letters_leave(&face); return NULL; }
     t.t = &set;
     t.row = mem_alloc((size_t)set.letter.n * sizeof *t.row);
     for (int i = 0; i < set.letter.n; i++) {
-        if (!t.rows || t.row[t.rows - 1].y != set.letter.v[i].y) t.row[t.rows++] = (Row){ i, 0, set.letter.v[i].y };
+        const Line *l = &set.line.v[set.letter.v[i].line];
+        if (!i || set.letter.v[i - 1].line != set.letter.v[i].line) t.row[t.rows++] = (Row){ i, 0, l->y, l->up, l->down };
         t.row[t.rows - 1].n++;
     }
+    if (t.row[t.rows - 1].y < t.row[0].y) for (int a = 0, b = t.rows - 1; a < b; a++, b--) { Row was = t.row[a]; t.row[a] = t.row[b]; t.row[b] = was; }     /* from the top */
     int x1 = t.x0 = ink->v[0].tx, y1 = t.y0 = ink->v[0].ty;
     for (int i = 0; i < ink->n; i++) {
         t.x0 = imin(t.x0, ink->v[i].tx); x1 = imax(x1, ink->v[i].tx);
@@ -328,6 +331,6 @@ Origin *retouch_take(const Project *p, const Origin *o, const Ink *ink)
     for (int i = 0; i < ink->n; i++) mem_free(t.who[i]);
     mem_free(t.who); mem_free(t.grid); mem_free(t.row); mem_free(t.box); mem_free(t.letter); mem_free(t.made);
     typeset_free(&set);
-    typeface_free(face);
+    letters_leave(&face);
     return out;
 }
