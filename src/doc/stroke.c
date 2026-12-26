@@ -1,12 +1,11 @@
 /* Strokes and filters, on the active layer. */
+#include "doc/dab.h"
 #include "doc/dress.h"
+#include "doc/ink.h"
 #include "doc/live.h"
 #include "doc/paint_internal.h"
-#include "doc/stamp.h"
 #include "jobs/jobs.h"
 #include "media/retouch.h"
-
-typedef struct { float x, y, r, alpha; Imprint print; } Dab;       /* print: when it has a shape of its own */
 
 /* A tile the stroke has touched: how covered it is so far, and what was there.
    The result is always worked out from both, so a stroke never adds to itself
@@ -17,8 +16,11 @@ static Brush brush;
 static float tip[TIP_TABLE + 2];          /* if it has one; the last one twice */
 static Stamp shape;                     /* of the last one: the next is often the same */
 static Sway sway[SWAYS];                /* brush.sway, when there is */
-static double gone;                     /* the way since the first touch */
-static bool stroking, has_last, keep_alpha;
+static Walk walk;
+typedef struct { float at[3]; } HandAt;
+static VEC(HandAt) points;              /* where the hand went, and how hard */
+static bool loose;                      /* something was put besides, that they do not tell */
+static bool stroking, keep_alpha;
 static Canvas *canvas;                  /* those of `work` at the beginning of the stroke */
 static const Layer *layer;
 static int which;                       /* its place in the canvas */
@@ -32,7 +34,6 @@ static Store *store;
 static Project *unwritten;
 static Cover *mask;                     /* what is painted on, if it is not the pixels */
 static int grey;                        /* and with what */
-static float last_x, last_y, last_p, rest;      /* rest: how much of the way to the next dab is done, of 1 */
 static VEC(Touched) touched;
 static u8 *looked;                      /* by tiles of the canvas: whether it is there, or was found not to be needed */
 static VEC(Dab) dabs;
@@ -112,72 +113,12 @@ static bool can_paint(bool letters)
     return true;
 }
 
-static u32 mix_pixel(u32 base, u32 color, u32 k, bool erase)
-{
-    /* k of 65535 */
-    u32 inv = 65535 - k, out = 0;
-    for (int sh = 0; sh < 32; sh += 8) {
-        u32 v = (base >> sh & 255) * inv + (erase ? 0 : (color >> sh & 255) * k);
-        out |= (v + 32767) / 65535 << sh;
-    }
-    return out;
-}
-
-/* The colour as opaque as what is there. */
-static u32 mix_inside(u32 base, u32 color, u32 k)
-{
-    u32 a = base >> 24, c = a << 24;
-    for (int sh = 0; sh < 24; sh += 8) c |= ((color >> sh & 255) * a + 127) / 255 << sh;
-    return a << 24 | (mix_pixel(base, c, k, false) & 0xFFFFFF);
-}
-
-/* What a tip paints there, and at its edge only on the part of the pixel that is inside. */
-static inline float tip_at(float dist, float r, float outer)
-{
-    float t = fmin2(dist / r, 1) * TIP_TABLE;
-    int i = (int)t;
-    return (tip[i] + (tip[i + 1] - tip[i]) * (t - (float)i)) * fclamp(outer - dist, 0, 1);
-}
-
-static void print(Touched *t, const Imprint *p, int ox, int oy, int box[4])
-{
-    int x0 = imax(0, (int)floorf(p->x - p->hx) - ox), x1 = imin(TILE, (int)ceilf(p->x + p->hx) - ox);
-    int y0 = imax(0, (int)floorf(p->y - p->hy) - oy), y1 = imin(TILE, (int)ceilf(p->y + p->hy) - oy);
-    if (x0 >= x1 || y0 >= y1) return;
-    for (int y = y0; y < y1; y++) stamp_row(&shape, p, x0 + ox, y + oy, x1 - x0, t->cover + y * TILE + x0);
-    box[0] = imin(box[0], x0); box[1] = imin(box[1], y0);
-    box[2] = imax(box[2], x1); box[3] = imax(box[3], y1);
-}
-
-static void stamp(Touched *t, const Dab *d, int ox, int oy, int box[4])
-{
-    if (brush.nib) { print(t, &d->print, ox, oy, box); return; }
-    float r = fmax2(d->r, .5f), inner = fmin2(r * brush.hardness, r - .5f), outer = r + .5f, soft = 1 / (outer - inner);
-    int x0 = imax(0, (int)floorf(d->x - outer) - ox), x1 = imin(TILE, (int)ceilf(d->x + outer) - ox);
-    int y0 = imax(0, (int)floorf(d->y - outer) - oy), y1 = imin(TILE, (int)ceilf(d->y + outer) - oy);
-    if (x0 >= x1 || y0 >= y1) return;
-    for (int y = y0; y < y1; y++) {
-        float dy = (float)(y + oy) + .5f - d->y;
-        u16 *row = t->cover + y * TILE;
-        for (int x = x0; x < x1; x++) {
-            float dx = (float)(x + ox) + .5f - d->x, dist = sqrtf(dx * dx + dy * dy);
-            if (dist >= outer) continue;
-            float k = brush.tip.n ? 0 : fclamp((outer - dist) * soft, 0, 1);
-            k = (brush.tip.n ? tip_at(dist, r, outer) : k * k * (3 - 2 * k)) * d->alpha;
-            float c = (float)row[x];
-            row[x] = (u16)(c + (65535 - c) * k + .5f);
-        }
-    }
-    box[0] = imin(box[0], x0); box[1] = imin(box[1], y0);
-    box[2] = imax(box[2], x1); box[3] = imax(box[3], y1);
-}
-
 static void work_tile(int i, void *ctx)
 {
     (void)ctx;
     Touched *t = &touched.v[i];
     int box[4] = { TILE, TILE, 0, 0 };
-    for (int k = 0; k < dabs.n; k++) stamp(t, &dabs.v[k], t->tx * TILE, t->ty * TILE, box);
+    for (int k = 0; k < dabs.n; k++) dab_cover(&brush, &shape, tip, &dabs.v[k], t->tx * TILE, t->ty * TILE, t->cover, box);
     /* past the edge of the picture there is nothing to paint */
     box[2] = imin(box[2], canvas->w - t->tx * TILE);
     box[3] = imin(box[3], canvas->h - t->ty * TILE);
@@ -227,7 +168,7 @@ void stroke_flush(void)
     int box[4] = { 1 << 30, 1 << 30, -(1 << 30), -(1 << 30) }, seen[4];
     for (int i = 0; i < dabs.n; i++) {
         const Dab *d = &dabs.v[i];
-        float r = d->r + 1;
+        float r = (d->even || brush.nib ? d->r : fmax2(d->print.hx, d->print.hy)) + 1;
         box[0] = imin(box[0], (int)floorf(d->x - r)); box[1] = imin(box[1], (int)floorf(d->y - r));
         box[2] = imax(box[2], (int)ceilf(d->x + r)); box[3] = imax(box[3], (int)ceilf(d->y + r));
         int x0 = imax(0, (int)floorf((d->x - r) / TILE)), x1 = imin(canvas->tw - 1, (int)floorf((d->x + r) / TILE));
@@ -251,53 +192,61 @@ void stroke_flush(void)
     work_notify(false);
 }
 
-static void dab(float x, float y, float r, float alpha, double way)
+static void dab(void *ctx, float x, float y, float r, float alpha, double way)
 {
-    const double *m = through.m;
-    Dab d = { (float)(m[0] * x + m[1] * y + m[2]), (float)(m[3] * x + m[4] * y + m[5]), r * finer, alpha, { 0 } };
-    if (brush.nib) {
-        float f[4], k;
-        sway_form(brush.sway, way, fmax2(r, .5f), f, &k);
-        /* and seen through where it is painted: there it may be turned, or the other way around */
-        const float a = (float)m[0], b = (float)m[1], c = (float)m[3], e = (float)m[4];
-        const float own[4] = { a * f[0] + b * f[2], a * f[1] + b * f[3], c * f[0] + e * f[2], c * f[1] + e * f[3] };
-        if (!stamp_print(&shape, own, d.x, d.y, alpha * k, &d.print)) return;
-        d.r = fmax2(d.print.hx, d.print.hy);
-    }
+    Dab d;
+    (void)ctx;
+    if (!dab_place(&brush, &shape, through.m, x, y, r, alpha, way, &d)) return;
     vec_push(&dabs, d);
     if (dabs.n >= 64) stroke_flush();           /* so that a long line is seen growing */
 }
-void stroke_dab(float x, float y, float r, float alpha) { if (stroking) dab(x, y, r, alpha, 0); }
 
-/* One dab as the pressure leaves it. Returns how far the next one goes. */
-static float press(float x, float y, float p, double way, bool draw)
+void stroke_dab(float x, float y, float r, float alpha)
 {
-    float size = brush.by_size ? fmax2(brush.size * p, fmin2(brush.size, 1)) : brush.size;
-    if (draw) dab(x, y, size / 2, brush.by_flow ? brush.flow * p : brush.flow, way);
-    return fmax2(.5f, size * brush.spacing);
+    if (!stroking) return;
+    loose = true;
+    dab(NULL, x, y, r, alpha, brush.way);
 }
 
 void stroke_to(float x, float y, float pressure)
 {
     if (!stroking) return;
-    float p = fclamp(pressure, 0, 1);
-    if (!has_last) { press(x, y, p, 0, true); rest = 0; gone = 0; }
-    else {
-        float dx = x - last_x, dy = y - last_y, len = hypotf(dx, dy), t = 0;
-        /* the distance between them changes with their size */
-        while (len > 0) {
-            float step = press(0, 0, last_p + (p - last_p) * t / len, 0, false), left = (1 - rest) * step;
-            if (t + left > len) { rest += (len - t) / step; break; }
-            t += left;
-            rest = 0;
-            press(last_x + dx * t / len, last_y + dy * t / len, last_p + (p - last_p) * t / len, gone + t, true);
+    walk_to(&walk, &brush, x, y, pressure, dab, NULL);
+    vec_push(&points, ((HandAt){ { x, y, pressure } }));
+}
+
+/* ---- remembering it ---- */
+
+#define MOST_INK (64u << 20)            /* past it, the pixels there are are simpler than how they were made */
+
+/* What the layer has to tell after what was painted so far. */
+static InkLog *inked(void)
+{
+    InkLog *before = ink_ref(store->ink);
+    if (loose || (before && before->bytes > MOST_INK)) { ink_free(before); return NULL; }
+    if (!before) {
+        Store *was = store_copy(store);
+        bool any = false;
+        for (int i = 0; i < touched.n; i++) {
+            Block **at = &was->at[store_index(was, touched.v[i].tx, touched.v[i].ty)];
+            block_free(*at);
+            *at = block_ref(touched.v[i].before);
         }
-        gone += len;
+        for (int i = 0; i < was->w * was->h && !any; i++) any = was->at[i] != NULL;
+        if (any) before = ink_base(was); else store_free(was);
     }
-    last_x = x;
-    last_y = y;
-    last_p = p;
-    has_last = true;
+    InkLog like = { .brush = brush, .keep = keep_alpha, .within = (Cover *)within, .w = canvas->w, .h = canvas->h };
+    memcpy(like.m, through.m, sizeof like.m);
+    return ink_stroke(before, &like, (const float (*)[3])points.v, points.n);
+}
+
+InkLog *stroke_swap(InkLog *k, bool back)
+{
+    if (!stroking || unwritten || !touched.n) return NULL;
+    InkLog *now = store->ink;
+    if (back) { store->ink = k; ink_free(now); return NULL; }
+    store->ink = inked();
+    return now;
 }
 void stroke_begin(const Brush *b)
 {
@@ -307,8 +256,9 @@ void stroke_begin(const Brush *b)
     nib_ref(brush.nib);
     if (brush.sway) { memcpy(sway, brush.sway, sizeof sway); brush.sway = sway; }
     if (brush.tip.n) { tip_table(&brush.tip, tip); tip[TIP_TABLE + 1] = tip[TIP_TABLE]; }
-    has_last = false;
-    gone = 0;
+    walk = (Walk){ 0 };
+    points.n = 0;
+    loose = false;
     stroking = !(brush.nib && brush.nib->reach <= 0) && can_paint(true);
     if (stroking && brush.nib) stamp_make(&shape, brush.nib, brush.size / 2 * finer * sway_most(brush.sway));
     mem_free(looked);
@@ -375,6 +325,8 @@ void stroke_end(void)
     stroke_flush();
     if (unwritten) { if (mask) write_mask(); else write_down(); return; }
     SavedVec v = { 0 };
+    InkLog *had = NULL;
+    if (touched.n) { InkLog *now = inked(); had = store->ink; store->ink = now; }
     for (int i = 0; i < touched.n; i++) {
         vec_push(&v, ((Saved){ touched.v[i].tx, touched.v[i].ty, touched.v[i].before }));
         free(touched.v[i].cover);
@@ -385,7 +337,7 @@ void stroke_end(void)
     }
     touched.n = 0;
     bool any = v.n > 0;
-    work_step_blocks(canvas->id, store, &v);
+    work_step_blocks(canvas->id, store, &v, had);
     if (any) work_changed();
     stroking = false;
     work_notify(false);
@@ -430,7 +382,9 @@ void filter_run(PaintFilter fn, void *user)
     int seen[4];
     if (any) work_lives(canvas, layer, (const int[4]){ 0, 0, canvas->w, canvas->h });
     if (any && layer->shown) { layer_dress_again(canvas, layer, NULL, seen); view_area(canvas, which, seen); }
-    work_step_blocks(canvas->id, store, &v);
+    InkLog *had = any ? store->ink : NULL;
+    if (any) store->ink = NULL;         /* what it did cannot be done again at another size */
+    work_step_blocks(canvas->id, store, &v, had);
     if (any) work_changed();
     work_notify(false);
     if (any) work_refit(canvas->id);

@@ -1,4 +1,5 @@
 #include "doc/enlarge.h"
+#include "doc/ink.h"
 #include "doc/transform.h"
 #include "fx/fx.h"
 #include "media/media.h"
@@ -7,6 +8,10 @@
 
 /* big: its pixels at that size, from the corner of the box; NULL: it is made of pixels, or nothing of it falls here. */
 typedef struct { const Layer *l; Store *big; bool drawn; int box[4]; } One;
+
+/* What a layer is drawn from: curves, or how it was painted. m: from there to the canvas. */
+typedef struct { const Origin *o; const InkLog *ink; double m[9]; } Source;
+#define MOST_DABS 4e9           /* pixels they may cover, counting each as many times as it is */
 
 struct Enlarged {
     const Project *p;
@@ -21,39 +26,42 @@ static bool seen(const Layer *l) { return !layer_unseen(l) && l->opacity > 0; }
 static u32 strength(const Layer *l) { return (u32)(l->opacity * 255 + 50) / 100; }
 
 /* What it is drawn from: its own, or that of the layer it shows. m: from there to the canvas. */
-static const Origin *drawn_from(const Canvas *c, const Layer *l, double m[static 9])
+static bool source(const Canvas *c, const Layer *l, Source *out)
 {
-    const Origin *o = l->origin;
+    const Layer *is = l;
     static const double same[9] = { 1, 0, 0, 0, 1, 0 };
     const double *live = same;
     if (l->live.of) {
         int k = canvas_find_layer(c, l->live.of);
-        o = k < 0 ? NULL : c->layer.v[k].origin;
+        if (k < 0) return false;
+        is = &c->layer.v[k];
         live = l->live.m;
     }
-    if (!o || o->kind == ORIGIN_IMAGE) return NULL;
+    *out = (Source){ .o = is->origin, .ink = is->origin ? NULL : is->store->ink };
+    if (is->origin ? is->origin->kind == ORIGIN_IMAGE : !out->ink || affine_bends(live)) return false;
     Affine a;
     memcpy(a.m, live, sizeof a.m);
-    a = affine_after(&a, o->m);
-    memcpy(m, a.m, sizeof a.m);
-    return o;
+    if (out->o) a = affine_after(&a, out->o->m);
+    memcpy(out->m, a.m, sizeof a.m);
+    return true;
 }
 
 bool enlarge_any(const Canvas *c)
 {
-    double m[9];
-    for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && drawn_from(c, &c->layer.v[i], m)) return true;
+    Source s;
+    for (int i = 0; i < c->layer.n; i++) if (seen(&c->layer.v[i]) && source(c, &c->layer.v[i], &s)) return true;
     return false;
 }
 
 /* ---- drawing a layer ---- */
 
-static Store *letters(const Enlarged *e, const Origin *o, const double m[static 9], double sx, double sy, double x, double y, const int box[4])
+static Store *letters(const Enlarged *e, const Source *s, double sx, double sy, double x, double y, const int box[4])
 {
-    Origin big = *o;            /* only to be read, and only here */
-    const Affine a = { { sx, 0, -x, 0, sy, -y } };
-    memcpy(big.m, affine_after(&a, m).m, sizeof big.m);
-    return o->kind == ORIGIN_SHAPE ? shapes_draw(&big, 0, 0, box) : letters_part(e->p, &big, box);
+    const Affine a = { { sx, 0, -x, 0, sy, -y } }, all = affine_after(&a, s->m);
+    if (s->ink) return ink_draw(s->ink, all.m, box, false, MOST_DABS);
+    Origin big = *s->o;         /* only to be read, and only here */
+    memcpy(big.m, all.m, sizeof big.m);
+    return s->o->kind == ORIGIN_SHAPE ? shapes_draw(&big, 0, 0, box) : letters_part(e->p, &big, box);
 }
 
 static Effects *grown(const Effects *from, double k)
@@ -85,7 +93,7 @@ static Store *stretched(const Enlarged *e, const Store *s, double sx, double sy,
 }
 
 /* Its effects, at the biggest size for which there is room. */
-static Store *dressed(const Enlarged *e, const Layer *l, const Origin *o, const double m[static 9])
+static Store *dressed(const Enlarged *e, const Layer *l, const Source *of)
 {
     double most = fmax(e->zx, e->zy), k = most;
     int shape[4], is[4], box[4], from[4];
@@ -114,8 +122,8 @@ static Store *dressed(const Enlarged *e, const Layer *l, const Origin *o, const 
         if (room > ROOM) { effects_free(fx); continue; }
         /* letters reach a pixel further than when they are small */
         for (int i = 0; i < 4; i++) from[i] += i < 2 ? -2 : 2;
-        Store *s = from[0] < from[2] && from[1] < from[3] ? letters(e, o, m, k, k, x, y, from) : store_new(0, 0, 0, 0), *to = NULL;
-        if (s) to = fx_part(s, fx, is, box);
+        Store *s = from[0] < from[2] && from[1] < from[3] ? letters(e, of, k, k, x, y, from) : store_new(0, 0, 0, 0), *to = NULL;
+        if (s) to = fx_part(s, fx, is, box, (const double[4]){ -x, -y, e->c->w * k - x, e->c->h * k - y });
         store_free(s);
         effects_free(fx);
         if (!to || (k == e->zx && k == e->zy)) return to;
@@ -134,14 +142,14 @@ Enlarged *enlarge_new(const Project *p, const Canvas *c, double zx, double zy, c
     if (p->mode == CM_CMYK) print_prepare(p->print);
     for (int i = 0; i < c->layer.n; i++) {
         const Layer *l = &c->layer.v[i];
-        double m[9];
+        Source from;
         if (!seen(l)) continue;
         One *o = &e->v[e->n++];
-        const Origin *from = drawn_from(c, l, m);
+        bool any = source(c, l, &from);
         o->l = l;
-        if (!from || !store_bounds(layer_seen(l), o->box)) continue;
+        if (!any || !store_bounds(layer_seen(l), o->box)) continue;
         const int all[4] = { 0, 0, e->w, e->h };
-        o->big = l->shown && effects_work(l->fx) ? dressed(e, l, from, m) : letters(e, from, m, zx, zy, box[0], box[1], all);
+        o->big = l->shown && effects_work(l->fx) ? dressed(e, l, &from) : letters(e, &from, zx, zy, box[0], box[1], all);
         o->drawn = o->big != NULL;      /* its font may be missing: then its pixels are all there is */
         if (o->drawn) e->first = imin(e->first, e->n - 1);
     }
@@ -149,26 +157,33 @@ Enlarged *enlarge_new(const Project *p, const Canvas *c, double zx, double zy, c
     return e;
 }
 
-const Origin *enlarge_origin(const Canvas *c, const Layer *l, double m[9]) { return drawn_from(c, l, m); }
+const Origin *enlarge_origin(const Canvas *c, const Layer *l, double m[9])
+{
+    Source s;
+    if (!source(c, l, &s) || !s.o) return NULL;
+    memcpy(m, s.m, sizeof s.m);
+    return s.o;
+}
+
+bool enlarge_can(const Canvas *c, const Layer *l) { Source s; return source(c, l, &s); }
 
 Store *enlarge_layer(const Project *p, const Canvas *c, const Layer *l, double k, int *x, int *y)
 {
-    double m[9];
+    Source from;
     int box[4], b[4];
-    bool some = false;
-    const Origin *o = drawn_from(c, l, m);
+    bool some = false, any = source(c, l, &from);
     for (const Store *s = layer_seen(l); s; s = s->under) if (store_bounds(s, b)) {
         for (int i = 0; i < 4; i++) box[i] = !some ? b[i] : i < 2 ? imin(box[i], b[i]) : imax(box[i], b[i]);
         some = true;
     }
-    if (!o || !some) return NULL;
+    if (!any || !some) return NULL;
     Enlarged e = { .p = p, .c = c, .zx = k, .zy = k, .x = (int)floor((box[0] - 1) * k), .y = (int)floor((box[1] - 1) * k) };
     e.w = (int)ceil((box[2] + 1) * k) - e.x;
     e.h = (int)ceil((box[3] + 1) * k) - e.y;
     const int all[4] = { 0, 0, e.w, e.h };
     *x = e.x;
     *y = e.y;
-    return l->shown && effects_work(l->fx) ? dressed(&e, l, o, m) : letters(&e, o, m, k, k, e.x, e.y, all);
+    return l->shown && effects_work(l->fx) ? dressed(&e, l, &from) : letters(&e, &from, k, k, e.x, e.y, all);
 }
 
 void enlarge_free(Enlarged *e)

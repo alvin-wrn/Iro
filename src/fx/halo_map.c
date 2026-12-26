@@ -3,8 +3,6 @@
 #include "core/scatter.h"
 #include "fx/halo_map.h"
 
-#define TIP .2                          /* how round the tip of each cone is */
-
 static void apart(u32 c, float o[4]) { for (int k = 0; k < 4; k++) o[k] = (float)(c >> 8 * k & 255) / 255; }
 static void premultiply(float o[4]) { for (int k = 0; k < 3; k++) o[k] *= o[3]; }
 
@@ -63,7 +61,7 @@ static void scattered(HaloMap *m, const Fx *f)
             n = imax(n, same + 1);
         }
     }
-    Scatter *all = scatter_new((const float (*)[2])at, n, TIP);
+    Scatter *all = scatter_new((const float (*)[2])at, n, HALO_TIP);
     Even even = (Even)f->v[HALO_SYMMETRY];
     bool half_x = even == EVEN_BOTH || even == EVEN_SIDES, half_y = even == EVEN_BOTH || even == EVEN_UPDOWN;
     for (int turn = 0; turn < HALO_TURNS; turn++) {

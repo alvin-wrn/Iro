@@ -3,6 +3,7 @@
 #include "core/str.h"
 #include "doc/blend.h"
 #include "doc/dress.h"
+#include "doc/ink.h"
 #include "doc/live.h"
 #include "doc/part.h"
 #include "doc/refs.h"
@@ -200,7 +201,7 @@ static void turn_canvas(Canvas *c, Turn t, double aspect)
         if (c->layer.v[i].live.of) { live_carry(&c->layer.v[i].live, &a); continue; }
         c->layer.v[i].angle = refs_turned(c->layer.v[i].angle, a.m);
         if (c->layer.v[i].mask) put_mask(&c->layer.v[i], cover_move(c->layer.v[i].mask, a.m, false, c->tw, c->th));
-        put_store(&c->layer.v[i], store_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
+        put_store(&c->layer.v[i], ink_affine(c->layer.v[i].store, &a, false, c->tw, c->th));
         carry(&c->layer.v[i], c->layer.v[i].origin, &a);
     }
     select_again(c, c->selected, a.m);
@@ -570,14 +571,14 @@ static void go(Project *p, Canvas *c, Layer *l, const Layer *from, const Way *w)
     if (from->mask) put_mask(l, cover_move(from->mask, a.m, free_ && w->smooth, c->tw, c->th));
     const Store *store = from->store;
     if (!free_) {
-        put_store(l, store_affine(store, &a, false, c->tw, c->th));
+        put_store(l, ink_affine(store, &a, false, c->tw, c->th));
         carry(l, from->origin, &a);
         return;
     }
     carry(l, from->origin, &a);
     Store *again = had ? media_draw(p, l->origin, c->tw, c->th) : NULL;
     if (!again) put_origin(l, NULL);                    /* what it came from is gone: these pixels are all there is */
-    put_store(l, again ? again : store_affine(store, &a, w->smooth, c->tw, c->th));
+    put_store(l, again ? again : ink_affine(store, &a, w->smooth, c->tw, c->th));
 }
 
 /* What the gesture did before to where things are is as if it had not been. */
@@ -943,7 +944,18 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_MASK_BAKE: put_store(l, part_take(l->store, l->mask, false)); put_mask(l, NULL); drop_origin(c, l); break;
     case EDIT_LAYER_MASK_OFF: l->mask_off = e->a != 0; break;
     case EDIT_LAYER_ON_MASK: l->on_mask = e->a != 0; break;
-    case EDIT_LAYER_RASTER: drop_origin(c, l); l->live.of = 0; break;
+    case EDIT_LAYER_RASTER: {
+        int of = l->live.of ? canvas_find_layer(c, l->live.of) : -1;
+        if (of >= 0 && !c->layer.v[of].origin && c->layer.v[of].store->ink) {      /* it knows how it was painted, as the one it showed */
+            Store *own = store_copy(l->store);
+            ink_free(own->ink);
+            own->ink = ink_move(ink_ref(c->layer.v[of].store->ink), l->live.m);
+            put_store(l, own);
+        }
+        drop_origin(c, l);
+        l->live.of = 0;
+        break;
+    }
     case EDIT_LAYER_LIVE:
         if (!e->a) return new_live(c, k, e);
         l->live.axis = e->live.axis && canvas_find_guide(c, e->live.axis) >= 0 ? e->live.axis : 0;

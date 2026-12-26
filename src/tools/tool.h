@@ -33,7 +33,7 @@ typedef struct {
     float (*size)(void *user);  /* diameter of the circle at the pointer; NULL = none */
     /* the edge of the shape, as lines x0 y0 x1 y1 in halves of that; 0 = only the circle */
     int (*outline)(void *user, const float (**to)[4]);
-    void (*resize)(void *user, float size);             /* Alt and the wheel; NULL = it has no size */
+    void (*resize)(void *user, float size);             /* Alt and the right button; NULL = it has no size */
     void (*over)(const ToolEvent *e, bool here, void *user);        /* draws over the picture; here: the pointer is on it */
     void (*leave)(void *user);  /* another one was chosen, or the canvas is not seen any more */
     void *user;

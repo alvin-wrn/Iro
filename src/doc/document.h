@@ -49,6 +49,7 @@ typedef struct Store {
        own way, as light does. It has another under it when there are more. */
     struct Store *under;
     Blend how;
+    struct InkLog *ink;                    /* how it was painted, if all of it is known (ink.h); or NULL. Only the paint thread changes it */
 } Store;
 Store *store_new(int x0, int y0, int w, int h);
 Store *store_copy(const Store *s);      /* shares the blocks */

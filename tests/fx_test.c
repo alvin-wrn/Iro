@@ -4,6 +4,7 @@
 #include "doc/compose.h"
 #include "doc/edit.h"
 #include "doc/paint.h"
+#include "doc/fill.h"
 #include "doc/halo.h"
 #include "files/effects_json.h"
 #include "files/project_file.h"
@@ -39,7 +40,7 @@ static int apart(const Store *a, const Store *b, int w, int h)
 static bool fresh(const Canvas *c, const Layer *l)
 {
     if (!effects_work(l->fx)) return !l->shown;
-    Store *s = fx_render(l->store, l->fx, c->tw, c->th);
+    Store *s = fx_render(l->store, l->fx, c->tw, c->th, NULL);
     int d = l->shown ? apart(s, l->shown, c->w, c->h) : 999;
     const Store *a = s->under, *b = l->shown ? l->shown->under : NULL;
     for (; a && b; a = a->under, b = b->under) d = imax(d, apart(a, b, c->w, c->h));
@@ -109,12 +110,12 @@ static void kinds(void)
     e->v[0] = halo_preset(3);                           /* outline */
     for (int k = HALO_RIGHT; k <= HALO_DOWN; k++) e->v[0].v[k] = 10;
     e->v[0].point[0].color = 0xFFFF0000;
-    Store *o = fx_render(s, e, 4, 4);
+    Store *o = fx_render(s, e, 4, 4, NULL);
     CHECK(pixel(o, 291, 350) == 0xFFFF0000 && pixel(o, 288, 350) == 0 && pixel(o, 509, 350) == 0xFFFF0000 && pixel(o, 511, 350) == 0 && pixel(o, 400, 350) == 0xFF808080);
     CHECK(pixel(o, 292, 292) >> 24 == 0);               /* round at the corner */
     store_free(o);
     e->v[0].v[HALO_INSIDE] = 1;
-    o = fx_render(s, e, 4, 4);
+    o = fx_render(s, e, 4, 4, NULL);
     CHECK(pixel(o, 299, 350) == 0 && pixel(o, 301, 350) == 0xFFFF0000 && pixel(o, 309, 350) == 0xFFFF0000 && pixel(o, 311, 350) == 0xFF808080);
     store_free(o);
 
@@ -123,7 +124,7 @@ static void kinds(void)
     for (int k = HALO_RIGHT; k <= HALO_DOWN; k++) e->v[0].v[k] = 0;
     e->v[0].v[HALO_X] = 40;
     e->v[0].v[HALO_Y] = -20;
-    o = fx_render(s, e, 4, 4);
+    o = fx_render(s, e, 4, 4, NULL);
     CHECK(pixel(o, 539, 350) == 0xFFFF0000 && pixel(o, 540, 350) == 0 && pixel(o, 299, 350) == 0 && pixel(o, 499, 350) == 0xFF808080 && pixel(o, 450, 419) == 0xFFFF0000 && pixel(o, 450, 420) == 0);
     store_free(o);
 
@@ -131,13 +132,13 @@ static void kinds(void)
     e->v[0] = halo_preset(3);
     halo_set_even(&e->v[0], EVEN_NONE);
     e->v[0].points = 0;
-    halo_add(&e->v[0], (HaloPoint){ .5f, 0, 0xFFFF0000 });
-    halo_add(&e->v[0], (HaloPoint){ -.5f, 0, 0xFF0000FF });
+    halo_add(&e->v[0], (HaloPoint){ .5f, 0, 0xFFFF0000, 0 });
+    halo_add(&e->v[0], (HaloPoint){ -.5f, 0, 0xFF0000FF, 0 });
     halo_length(&e->v[0], HALO_RIGHT, 60);
     halo_length(&e->v[0], HALO_LEFT, 20);
     halo_length(&e->v[0], HALO_UP, 0);
     halo_length(&e->v[0], HALO_DOWN, 0);
-    o = fx_render(s, e, 4, 4);
+    o = fx_render(s, e, 4, 4, NULL);
     CHECK(pixel(o, 530, 350) == 0xFFFF0000 && pixel(o, 558, 350) >> 24 == 255 && pixel(o, 561, 350) == 0);
     CHECK(pixel(o, 289, 350) == 0xFF0000FF && pixel(o, 281, 350) >> 24 == 255 && pixel(o, 278, 350) == 0 && pixel(o, 400, 290) == 0);
     store_free(o);
@@ -146,11 +147,11 @@ static void kinds(void)
     Store *two = square(200, 300, 300, 400, 0xFF808080), *more = square(500, 300, 600, 400, 0xFF808080);
     for (int i = 0; i < 16; i++) if (!two->at[i]) two->at[i] = block_ref(more->at[i]); else if (more->at[i]) for (int k = 0; k < TILE * TILE; k++) two->at[i]->px[k] |= more->at[i]->px[k];
     for (int k = HALO_RIGHT; k <= HALO_DOWN; k++) e->v[0].v[k] = 60;
-    o = fx_render(two, e, 4, 4);
+    o = fx_render(two, e, 4, 4, NULL);
     CHECK((pixel(o, 330, 350) & 255) > (pixel(o, 330, 350) >> 16 & 255) + 20 && (pixel(o, 469, 350) >> 16 & 255) > (pixel(o, 469, 350) & 255) + 20);
     store_free(o);
     e->v[0].v[HALO_ISLANDS] = 1;
-    o = fx_render(two, e, 4, 4);
+    o = fx_render(two, e, 4, 4, NULL);
     CHECK(pixel(o, 330, 350) == 0xFFFF0000 && pixel(o, 469, 350) == 0xFF0000FF && pixel(o, 169, 350) == 0xFF0000FF && pixel(o, 630, 350) == 0xFFFF0000);
     store_free(o);
     const int box[4] = { 200, 300, 600, 400 };
@@ -170,9 +171,9 @@ static void kinds(void)
             e->v[0].v[HALO_INSIDE] = (float)inside;
             e->v[0].v[HALO_LIGHT] = (float)size;
             e->v[0].v[HALO_TIPS] = e->v[0].v[HALO_HOLLOWS] = 0;
-            hard = fx_render(big, e, 4, 4);
+            hard = fx_render(big, e, 4, 4, NULL);
             e->v[0].v[HALO_TIPS] = e->v[0].v[HALO_HOLLOWS] = 100;
-            lit = fx_render(big, e, 4, 4);
+            lit = fx_render(big, e, 4, 4, NULL);
             int most = 0;
             for (int i = 1; i < 40; i++) for (int q = 0; q < 24; q += 8) most = imax(most, abs((int)(pixel(hard, inside ? 199 + i : 200 - i, 450) >> (inside ? q : 24) & 255) - (int)(pixel(lit, inside ? 199 + i : 200 - i, 450) >> (inside ? q : 24) & 255)));
             CHECK(most <= 2);
@@ -191,7 +192,7 @@ static void kinds(void)
         for (int i = 0; i < 3; i++) {
             e->v[0].v[HALO_TIPS] = i == 1 ? 100.f : 0;
             e->v[0].v[HALO_HOLLOWS] = i == 2 ? 100.f : 0;
-            lit = fx_render(hole, e, 4, 4);
+            lit = fx_render(hole, e, 4, 4, NULL);
             at[i][0] = pixel(lit, 705, 195) >> 24;
             at[i][1] = pixel(lit, 465, 465) >> 24;
             store_free(lit);
@@ -206,7 +207,7 @@ static void kinds(void)
     e->v[0] = halo_preset(3);
     e->v[0].point[0].color = 0xFF404040;
     e->v[0].v[HALO_BLEND] = BLEND_ADD;
-    o = fx_render(s, e, 4, 4);
+    o = fx_render(s, e, 4, 4, NULL);
     CHECK(o->under && o->under->how == BLEND_ADD && !o->under->under && pixel(o, 298, 350) == 0 && pixel(o->under, 298, 350) == 0xFF404040);
     Canvas *cv = canvas_make("a", 1000, 1000, 0xFF102030, "l");
     cv->layer.v[0].shown = store_ref(o);
@@ -221,11 +222,11 @@ static void kinds(void)
     e->v[0] = fx_usual(FX_COLOR);
     Store *g = square(0, 0, 256, 256, 0);
     for (int i = 0; i < 65536; i++) g->at[0]->px[i] = 0xFF000000u | (u32)i * 251 % 0xFFFFFF;
-    o = fx_render(g, e, 4, 4);
+    o = fx_render(g, e, 4, 4, NULL);
     CHECK(apart(g, o, 256, 256) <= 1);
     store_free(o);
     e->v[0] = fx_usual(FX_LEVELS);
-    o = fx_render(g, e, 4, 4);
+    o = fx_render(g, e, 4, 4, NULL);
     CHECK(apart(g, o, 256, 256) <= 1);
     store_free(o);
     e->v[0].v[LEVELS_BLACK] = 50;
@@ -235,7 +236,7 @@ static void kinds(void)
     e->v[0].v[LEVELS_LIGHTEST] = 240;
     for (int i = 0; i < 256; i += 5) {
         Store *q = square(0, 0, 10, 10, 0xFF000000u | (u32)i * 0x10101u);
-        o = fx_render(q, e, 4, 4);
+        o = fx_render(q, e, 4, 4, NULL);
         double want = 10 + 230 * sqrt(fmin(1, fmax(0, (i - 50) / 150.)));
         CHECK(fabs((pixel(o, 5, 5) & 255) - want) <= 1);
         store_free(o);
@@ -246,7 +247,7 @@ static void kinds(void)
     for (int i = 0; i < COUNT(cast); i++) {
         fx_white(cast[i], &e->v[0].v[COLOR_WARMTH], &e->v[0].v[COLOR_TINT]);
         Store *q = square(0, 0, 10, 10, cast[i]);
-        o = fx_render(q, e, 4, 4);
+        o = fx_render(q, e, 4, 4, NULL);
         u32 p = pixel(o, 5, 5);
         int a = (int)(p >> 16 & 255), b = (int)(p >> 8 & 255), c = (int)(p & 255);
         CHECK(imax(a, imax(b, c)) - imin(a, imin(b, c)) <= 1);
@@ -298,13 +299,134 @@ static void plane(void)
         Fx f = halo_preset(3);
         f.points = 0;
         f.v[HALO_SYMMETRY] = (float)even;
-        halo_add(&f, (HaloPoint){ 0, 0, 0xFFFF0000 });
-        halo_add(&f, (HaloPoint){ .8f, 0, 0x0000FF00 });
+        halo_add(&f, (HaloPoint){ 0, 0, 0xFFFF0000, 0 });
+        halo_add(&f, (HaloPoint){ .8f, 0, 0x0000FF00, 0 });
         halo_map(m, &f);
         halo_look(m, .4f, 0, .4f, 1, o);
         CHECK(o[3] > .2f && o[3] < .8f && o[1] / o[3] > .2f && o[2] / o[3] > .2f && o[0] < .01f);
     }
     mem_free(m);
+}
+
+static int most_apart(u32 a, u32 b)
+{
+    int d = 0;
+    for (int k = 0; k < 32; k += 8) d = imax(d, abs((int)(a >> k & 255) - (int)(b >> k & 255)));
+    return d;
+}
+
+/* A point that mixes takes the colour of those around it by how opaque each one is beside the others. */
+static void mixing(void)
+{
+    static const u32 six[6] = { 0xFF0000, 0xFFFF00, 0x00FF00, 0x00FFFF, 0x0000FF, 0xFF00FF };
+    Fx f = halo_preset(3);
+    f.v[HALO_SYMMETRY] = EVEN_NONE;
+    f.points = 0;
+    for (int i = 0; i < 6; i++) { float a = (float)i * IRO_PI / 3; f.point[f.points++] = (HaloPoint){ cosf(a), sinf(a), six[i], 0 }; }
+    f.point[f.points++] = (HaloPoint){ 0, 0, 0x99123456, 1 };
+    Fx g = f;
+    fx_tidy(&g);
+    u32 c = g.point[6].color;
+    CHECK(c >> 24 == 0x99 && g.point[6].mix == 1);  /* none is seen: all count the same */
+    for (int k = 0; k < 24; k += 8) CHECK(abs((int)(c >> k & 255) - 127) <= 2);
+    g.point[0].color |= 0x20000000;                 /* only one is: it is that one, however little */
+    fx_tidy(&g);
+    CHECK(g.point[6].color == 0x99FF0000);
+    g.point[2].color |= 0x60000000;                 /* and three times more of a green as near */
+    fx_tidy(&g);
+    CHECK(abs((int)(g.point[6].color >> 8 & 255) - 191) <= 2 && abs((int)(g.point[6].color >> 16 & 255) - 64) <= 2);
+    Fx again = g;
+    fx_tidy(&again);
+    CHECK(!memcmp(&again, &g, sizeof g));
+    /* its opacity does not change its colour */
+    g.point[6].color = (g.point[6].color & 0xFFFFFF) | 0x10000000;
+    fx_tidy(&g);
+    CHECK((g.point[6].color ^ again.point[6].color) == 0x89000000);
+    /* in rings, between the two beside it */
+    Fx r = halo_preset(3);
+    r.points = 3;
+    r.point[0] = (HaloPoint){ 0, 0, 0x00FF0000, 0 };
+    r.point[1] = (HaloPoint){ .5f, 0, 0xFF000000, 1 };
+    r.point[2] = (HaloPoint){ 1, 0, 0x000000FF, 0 };
+    fx_tidy(&r);
+    CHECK(r.point[1].color == 0xFF800080);
+}
+
+/* A colour over the layer: only where it has something, and each place in its own. */
+static void filled(void)
+{
+    Effects *e = effects_new(NULL);
+    Store *s = square(300, 300, 500, 400, 0xFF808080), *o;
+    e->n = 1;
+    Fx *f = &e->v[0];
+    *f = fx_usual(FX_FILL);
+    f->point[0].color = 0xFFFF0000;
+    o = fx_render(s, e, 4, 4, NULL);
+    CHECK(pixel(o, 300, 300) == 0xFFFF0000 && pixel(o, 499, 399) == 0xFFFF0000 && pixel(o, 299, 350) == 0 && pixel(o, 500, 350) == 0);
+    store_free(o);
+    f->v[FILL_OPACITY] = 50;
+    o = fx_render(s, e, 4, 4, NULL);
+    CHECK(most_apart(pixel(o, 400, 350), 0xFFC04040) <= 1);
+    store_free(o);
+    f->v[FILL_OPACITY] = 100;
+    f->v[FILL_BLEND] = BLEND_MULTIPLY;
+    o = fx_render(s, e, 4, 4, NULL);
+    CHECK(most_apart(pixel(o, 400, 350), 0xFF800000) <= 1);
+    store_free(o);
+    /* from the left to the right: of the layer, and of the canvas */
+    *f = fx_usual(FX_FILL);
+    f->v[FILL_SHAPE] = FILL_LINEAR;
+    f->v[FILL_ANGLE] = 0;
+    CHECK(fx_by_shape(e));
+    o = fx_render(s, e, 4, 4, NULL);
+    CHECK((pixel(o, 300, 350) & 255) <= 1 && (pixel(o, 499, 350) & 255) >= 254 && most_apart(pixel(o, 400, 350), 0xFF808080) <= 1 && pixel(o, 400, 300) == pixel(o, 400, 399));
+    store_free(o);
+    f->v[FILL_FRAME] = FILL_CANVAS;
+    CHECK(!fx_by_shape(e));
+    o = fx_render(s, e, 4, 4, (const double[4]){ 0, 0, 1000, 1000 });
+    CHECK(abs((int)(pixel(o, 300, 350) & 255) - 77) <= 1 && abs((int)(pixel(o, 499, 350) & 255) - 127) <= 1);
+    store_free(o);
+    /* down, as text is read, and in circles from the middle */
+    f->v[FILL_FRAME] = FILL_CONTENT;
+    f->v[FILL_ANGLE] = 90;
+    o = fx_render(s, e, 4, 4, NULL);
+    CHECK((pixel(o, 400, 300) & 255) <= 2 && (pixel(o, 400, 399) & 255) >= 253 && pixel(o, 300, 350) == pixel(o, 499, 350));
+    store_free(o);
+    f->v[FILL_SHAPE] = FILL_RADIAL;
+    o = fx_render(s, e, 4, 4, NULL);
+    CHECK((pixel(o, 400, 350) & 255) <= 3 && (pixel(o, 300, 350) & 255) >= 253 && most_apart(pixel(o, 350, 350), 0xFF808080) <= 2 && (pixel(o, 301, 301) & 255) == 255);
+    store_free(o);
+    /* stops in any order, at the same place and out of it */
+    Fx g = fx_usual(FX_FILL);
+    g.points = 4;
+    g.point[0] = (HaloPoint){ 2, 5, 0xFF0000FF, 1 };
+    g.point[1] = (HaloPoint){ .5f, 0, 0xFFFF0000, 0 };
+    g.point[2] = (HaloPoint){ .5f, 0, 0xFF00FF00, 0 };
+    g.point[3] = (HaloPoint){ -1, 0, 0xFFFFFFFF, 0 };
+    fx_tidy(&g);
+    CHECK(g.point[0].x == 0 && g.point[3].x == 1 && !g.point[3].mix && !g.point[3].y && g.point[1].color == 0xFFFF0000 && g.point[2].color == 0xFF00FF00);
+    g.v[FILL_SHAPE] = FILL_CONIC;
+    f->v[FILL_SHAPE] = FILL_LINEAR;
+    e->v[1] = g;
+    e->v[2] = halo_preset(5);
+    e->v[2].point[0].mix = 1;
+    e->n = 3;
+    fx_tidy(&e->v[2]);
+    /* and what is written comes back the same */
+    JsonOut w = { 0 };
+    jw_begin(&w, NULL, '{');
+    effects_write(&w, e);
+    jw_end(&w, '}');
+    JsonDoc d;
+    CHECK(json_parse(&d, w.sb.s, w.sb.n));
+    Effects *back = effects_read(json_get(d.root, "effects"));
+    CHECK(back && back->n == 3);
+    for (int i = 0; back && i < 3; i++) CHECK(!memcmp(&back->v[i], &e->v[i], offsetof(Fx, id)));      /* its number is another one */
+    if (back) effects_free(back);
+    json_free(&d);
+    sb_free(&w.sb);
+    store_free(s);
+    effects_free(e);
 }
 
 /* What a project of before says is still seen, nearly the same. */
@@ -319,15 +441,15 @@ static void old_ones(void)
     Store *s = square(300, 300, 500, 400, 0xFF808080);
     one_->n = 1;
     one_->v[0] = e->v[0];
-    Store *o = fx_render(s, one_, 4, 4);
+    Store *o = fx_render(s, one_, 4, 4, NULL);
     CHECK(pixel(o, 539, 350) == 0xFF000000 && pixel(o, 540, 350) == 0 && pixel(o, 299, 350) == 0);
     store_free(o);
     one_->v[0] = e->v[1];
-    o = fx_render(s, one_, 4, 4);
+    o = fx_render(s, one_, 4, 4, NULL);
     CHECK(pixel(o, 291, 350) == 0xFFFF0000 && pixel(o, 288, 350) == 0);
     store_free(o);
     one_->v[0] = e->v[2];
-    o = fx_render(s, one_, 4, 4);
+    o = fx_render(s, one_, 4, 4, NULL);
     u32 l = pixel(o, 292, 350), m = pixel(o, 400, 292), r = pixel(o, 507, 350), up = pixel(o, 330, 292);
     CHECK(l >> 24 < 32 && r >> 24 > 100 && m >> 24 > up >> 24 && m >> 24 < r >> 24);
     CHECK((r >> 16 & 255) > 8 * (r & 255) && abs((int)(m >> 16 & 255) - (int)(m & 255)) < 20);
@@ -551,7 +673,7 @@ static void speed(void)
         if (i == 3) e->v[0].v[HALO_ISLANDS] = 1;
         if (kind[i] == FX_COLOR) e->v[0].v[COLOR_WARMTH] = 20;
         double t = clock_now();
-        store_free(fx_render(s, e, 16, 12));
+        store_free(fx_render(s, e, 16, 12, NULL));
         printf(" %s %.0f ms%s", names[i], (clock_now() - t) * 1000, i + 1 < COUNT(kind) ? "," : "\n");
         effects_free(e);
     }
@@ -564,6 +686,8 @@ int main(void)
     paint_start(&(PaintEvents){ changed, refused });
     blurs();
     plane();
+    mixing();
+    filled();
     old_ones();
     kinds();
     painted();

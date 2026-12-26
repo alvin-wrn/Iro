@@ -100,10 +100,7 @@ static void mouse(Rect box, bool taken)
     const Tool *tool = tool_current(), *held = NULL;
     bool over = ui_over(box);
     if (over && in.wheel != 0) {
-        float s = in.alt && !in.ctrl && tool->size && tool->resize ? tool->size(tool->user) : 0;
-        /* one pixel at least, so that small ones change too */
-        if (s > 0) tool->resize(tool->user, s + in.wheel * fmax2(1, s * .1f));
-        else if (in.ctrl || in.alt) view_zoom(powf(1.2f, in.wheel), in.x, in.y);
+        if (in.ctrl || in.alt) view_zoom(powf(1.2f, in.wheel), in.x, in.y);
         else if (in.shift) view_pan(in.wheel * dp(64), 0);
         else view_pan(0, in.wheel * dp(64));
     }

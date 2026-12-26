@@ -10,9 +10,9 @@ void work_notify(bool structure);           /* from any thread: there is somethi
 void work_refuse(const char *why);
 void work_changed(void);                    /* one more thing to save */
 bool work_quiet(void);                      /* many changes are being made as one: nothing is shown nor remembered yet */
-/* A step to go back to: takes them. */
+/* A step to go back to: takes them. ink: what the store had. */
 void work_step(Project *before);
-void work_step_blocks(u32 canvas, Store *s, SavedVec *v);
+void work_step_blocks(u32 canvas, Store *s, SavedVec *v, struct InkLog *ink);
 
 /* The pixels of that layer changed in that box: so do those that show it. */
 void work_lives(const Canvas *c, const Layer *l, const int box[4]);
@@ -38,6 +38,8 @@ void stroke_to(float x, float y, float pressure);
 void stroke_dab(float x, float y, float r, float alpha);
 void stroke_flush(void);
 void stroke_end(void);
+/* For a copy in the middle of one: the layer tells what has been painted so far, until it is called again with what it gave. */
+struct InkLog *stroke_swap(struct InkLog *k, bool back);
 void filter_run(PaintFilter fn, void *user);
 
 #endif

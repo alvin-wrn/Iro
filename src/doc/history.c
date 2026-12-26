@@ -1,4 +1,5 @@
 #include "doc/history.h"
+#include "doc/ink.h"
 
 #define MOST_STEPS 200
 
@@ -7,6 +8,7 @@ typedef struct {
     u32 canvas;
     Store *store;
     SavedVec v;
+    InkLog *ink;                /* that of the store on the other side */
     u32 gesture;
     u64 bytes;
 } Step;
@@ -20,6 +22,7 @@ static void drop(int i)
     Step *s = &steps.v[i];
     for (int k = 0; k < s->v.n; k++) block_free(s->v.v[k].block);
     vec_free(&s->v);
+    ink_free(s->ink);
     store_free(s->store);
     project_free(s->project);
     bytes -= s->bytes;
@@ -61,10 +64,10 @@ static u64 weight(const SavedVec *v)
     return n;
 }
 
-void history_push_blocks(u32 canvas, Store *store, SavedVec *v)
+void history_push_blocks(u32 canvas, Store *store, SavedVec *v, InkLog *ink)
 {
-    if (!v->n) { vec_free(v); return; }
-    Step s = { .canvas = canvas, .store = store_ref(store), .bytes = weight(v) };
+    if (!v->n) { vec_free(v); ink_free(ink); return; }
+    Step s = { .canvas = canvas, .store = store_ref(store), .ink = ink, .bytes = weight(v) };
     s.v = *v;
     push(s);
     memset(v, 0, sizeof *v);
@@ -118,6 +121,9 @@ bool history_move(Project **now, bool forward, HistoryMoved moved)
         o->block = b;
         moved(s->canvas, s->store, o->tx, o->ty);
     }
+    InkLog *ink = s->store->ink;
+    s->store->ink = s->ink;
+    s->ink = ink;
     bytes += s->bytes = weight(&s->v);
     return true;
 }

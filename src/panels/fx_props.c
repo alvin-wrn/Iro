@@ -4,11 +4,12 @@
 #include "doc/paint.h"
 #include "dock/dock.h"
 #include "i18n/lang.h"
+#include "panels/fill_editor.h"
 #include "panels/halo_editor.h"
 #include "tools/tool.h"
 #include "ui/values.h"
 
-const char *const fx_icons[FX_KINDS] = { "fx-blur", "fx-halo", "fx-color", "fx-levels" };
+const char *const fx_icons[FX_KINDS] = { "fx-blur", "fx-halo", "fx-color", "fx-levels", "fx-fill" };
 
 /* Those of the active layer. What is shown goes ahead of the project while something is
    dragged: making an effect takes longer than drawing the panel. */
@@ -67,9 +68,12 @@ void fx_add(Fx f)
     if (!c) return;
     follow(canvas_layer(c));
     if (list.now.n == FX_MOST) return;
-    list.now.v[list.now.n++] = f;
+    int at = list.now.n;                /* a colour is that of the layer, and not that of its shadow too */
+    for (int i = at - 1; i >= 0 && f.kind == FX_FILL; i--) if (list.now.v[i].kind == FX_HALO) at = i;
+    memmove(&list.now.v[at + 1], &list.now.v[at], (size_t)(list.now.n++ - at) * sizeof *list.now.v);
+    list.now.v[at] = f;
     put(list.layer, &list.now, 0);
-    fx_pick(c, list.layer, list.now.n - 1);
+    fx_pick(c, list.layer, at);
 }
 
 static bool take(const Canvas *c, u32 layer, Effects *e)
@@ -148,12 +152,13 @@ float fx_props(Rect r, const Canvas *c, int i)
     draw_text(head, ALIGN_LEFT, FONT_REGULAR, TEXT_SMALL, theme.muted, l->name);
     cut_top(&r, dp(ROW_GAP));
     bool moved = false, set = false;
-    if (f->kind == FX_HALO) {
+    bool own = f->kind == FX_HALO || f->kind == FX_FILL;
+    if (own) {
         bool dragged = false;
-        if (halo_editor(&r, f, i, l->id, &dragged)) { moved = dragged; set = !dragged; }
+        if (f->kind == FX_HALO ? halo_editor(&r, f, i, l->id, &dragged) : fill_editor(&r, f, i, l->id, &dragged)) { moved = dragged; set = !dragged; }
     }
     Values flow = values(&r, 2);
-    if (f->kind != FX_HALO) for (int k = 0; k < info->values; k++) {
+    if (!own) for (int k = 0; k < info->values; k++) {
         const FxValue *v = &info->value[k];
         int id = i * FX_VALUES + k;
         snprintf(key, sizeof key, "fx.%s.%s", info->id, v->id);

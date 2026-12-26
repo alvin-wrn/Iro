@@ -15,7 +15,7 @@ C99, the Windows API and nothing else. Letters, SVG, JSON, the interface and bot
 | `src/ui` | Views, controls, menus, themes |
 | `src/window` | The frameless window: moving, resizing and snapping |
 | `src/dock` | The tree of panels, the dragging of tabs, floating groups |
-| `src/fx` | The effects of a layer: blur, halo (how far the edge is, towards where, the islands of a layer), levels and color |
+| `src/fx` | The effects of a layer: blur, halo (how far the edge is, towards where, the islands of a layer), levels, color, and a color or a gradient over it |
 | `src/doc` | Projects, canvases, layers in tiles, blending, undo, painting, transforming; guides, groups and how they are arranged; relations and what makes them true; live layers |
 | `src/canvas` | How a canvas is seen: view, rulers, guides, dimensions, magnet, grid and composition |
 | `src/files` | The project file, its resources, ZIP, WOFF, and one file for each format to read (`read_*.c`, `jxl/`) or to export |
@@ -62,6 +62,8 @@ Saving works on a frozen copy that shares its tiles with the project, so paintin
 A layer may have an origin: a picture, some text or a drawing of curves (`src/doc/shape.c`, drawn by `src/media/shapes.c`; a line is widened into an outline by `src/gfx/widen.c`). Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. `src/files/svg_out.c` writes them as curves again. A picture or a drawing cannot be painted on until it is turned into a layer of pixels. A text can: when a stroke ends, `src/media/retouch.c` gives each pixel of it to the letter it is on, and those retouches are part of the origin.
 
 While something is dragged, the layers over the active one are kept in each tile as what they multiply and what they add (`compose_gather`), so that a step does not go through all of them. That rounds a little differently, so once nothing has happened for a moment those tiles are made again exactly (`view_settle`).
+
+A painted layer also keeps how it was painted (`Store.ink`, in `src/doc/ink.h`): a list of strokes, moves and what was there before them. `src/doc/dab.h` places each touch, and it is the same for painting and for drawing it again, so at its own size it comes out identical. `src/doc/enlarge.c` draws from there what is seen from close, and `src/doc/edit.c`, what is scaled or turned. What changes pixels in another way, as a filter does, leaves only pixels, and what is painted later goes over them.
 
 A layer may also have effects (`src/doc/effects.h`). `store` always has its own pixels, and `shown` what the effects make of them, which is what is composed; `layer_seen` chooses. `src/doc/dress.c` keeps the second one up to date, and only where something changed when that is enough. `follow` is the layer it moves with, and texts with the same `twins` say the same.
 

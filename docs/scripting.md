@@ -120,7 +120,7 @@ print(doc.pixel(10, 10), t.color.hue)
 
 `index` counts layers from the bottom, and `doc.layers` goes in that order. `paper` is a colour or `none`.
 
-The effects and their values: `blur`: `radius`. `halo`: `right up left down x y blend symmetry inside islands tips hollows light points`, where each point is `[x, y, colour, opacity]`; `tips` and `hollows`, from 0 to 100, are how much the light that goes around the shape clears what is behind its tips and leaves its hollows darker, and `light`, from 100 to 400, how big that light is. `color`: `warmth tint exposure contrast saturation`. `levels`: `black middle white darkest lightest`.
+The effects and their values: `blur`: `radius`. `halo`: `right up left down x y blend symmetry inside islands tips hollows light points`, where each point is `[x, y, colour, opacity]`, and its colour can be `"auto"`: the one that comes out there of the other points, as much of each as it is opaque beside the rest, or all alike when none is seen, so that only its opacity is its own; `tips` and `hollows`, from 0 to 100, are how much the light that goes around the shape clears what is behind its tips and leaves its hollows darker, and `light`, from 100 to 400, how big that light is. `color`: `warmth tint exposure contrast saturation`. `levels`: `black middle white darkest lightest`. `fill`, a colour over what the layer has and only there: `shape` (`solid linear radial conic`), `relative` (to the `content` of the layer or to the `document`), `blend opacity angle scale x y`, `color`, that of the first stop, and `stops`, each one `[place, colour, opacity]` with the place from 0 to 1.
 
 `weight`, `lines` and `colors` are what the composition measures as it is seen, without guides. All goes from 0 to 100 but for `x` and `y`, that are the centre of gravity, and `lean_x` and `lean_y`, that go from -100 to 100: how far it is from the middle. `main` has the directions there are most of, each as `[degrees, part]`, clockwise from the horizontal; `meet` is the place where many lines aim, `[x, y]`, or `none`. `calm`, `firm` and `dynamic` are what lies, what stands and the rest. The lists of `colors` are in the same order, from what there is most of: `areas` is what each one takes, `pulls` how much of the weight is its own, `roles` one of `neutral fits accent contrast faint stray rival`, and `better` the nearest one that goes with the others. `harmony` is one of `complement split triad square tetrad analogous one`, or `none` when all are greys. They are measures, and not marks: a composition may lean on purpose.
 
@@ -204,7 +204,7 @@ On a layer:
 
 | | |
 |---|---|
-| `paint(points)`, `erase(points)` | A stroke through `[[x, y], ...]`, or `[x, y, pressure]` with pressure from 0 to 1. `size radius hardness opacity flow spacing color tip shape brush closed`, and what is below |
+| `paint(points)`, `erase(points)` | A stroke through `[[x, y], ...]`, or `[x, y, pressure]` with pressure from 0 to 1. `size radius hardness opacity flow spacing color tip shape brush start closed`, and what is below |
 | `fill(colour, opacity =)` | What is selected, or all of it |
 | `effect(kind, ...)` | A new one, over the others |
 | `move(x, y)`, `rotate(degrees)`, `scale(k)` or `scale(x, y)` | From where it is |
@@ -265,7 +265,7 @@ doc.relate("distance", b, a, 100, along = "y", from = "bottom", to = "center")
 
 `shape` is one of `hard medium soft air ring hollow square diamond triangle star flat spray`, the `d` of an SVG path or a whole SVG, or a matrix, by rows. Names and paths are curves, exact at any size; `layer.outline()` gives the path of what a layer has. A row is a text, where a blank or a dot paints nothing, a figure that many tenths and any other letter all of it; or a list of numbers from 0 to 1. The matrix says with how much detail the brush is drawn, and not its pixels: what is painted is one smooth blot at any size, or several if they are apart. Its centre is that of the space taken by the points that paint.
 
-`angle skew_x skew_y` (degrees) and `scale width height fade` (% more or less than what it is) change it as the stroke goes: a number, that is always so, or `[[pixels, value], ...]` over the way gone since the first touch. It begins at 0, and where it ends it begins again.
+`angle skew_x skew_y` (degrees) and `scale width height fade` (% more or less than what it is) change it as the stroke goes: a number, that is always so, or `[[pixels, value], ...]` over the way gone since the first touch. It begins at 0, and where it ends it begins again. `start` says how many pixels are gone already when a stroke begins, to go on from another one, as clicks do by hand.
 
 ```iro
 dots = Layer("dots")

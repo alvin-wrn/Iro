@@ -273,14 +273,14 @@ static double count(Script *s, Thing t)
 
 static const char *name_of(const Spot *o)
 {
-    static const char *const fx[FX_KINDS] = { "blur", "halo", "color", "levels" };
+
     switch (o->kind) {
     case T_PROJECT: return o->p->name;
     case T_CANVAS: return o->c->name;
     case T_LAYER: return o->l->name;
     case T_GUIDE: return o->g->name;
     case T_GROUP: return o->group->name;
-    case T_EFFECT: return fx[o->fx->kind];
+    case T_EFFECT: return fx_info[o->fx->kind].id;
     case T_LETTER: return o->form->name;
     default: return "";
     }

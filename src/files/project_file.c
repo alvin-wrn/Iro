@@ -8,6 +8,7 @@
 #include "doc/refs.h"
 #include "doc/shape.h"
 #include "files/effects_json.h"
+#include "files/ink_file.h"
 #include "files/rules_json.h"
 #include "files/resources.h"
 #include "files/zip.h"
@@ -280,6 +281,39 @@ static void index_mask(Out *o, JsonOut *w, const Layer *l)
     sb_free(&z);
 }
 
+/* ---- how it was painted ---- */
+
+#define CHUNK (1u << 20)
+typedef struct { const char *p; size_t n; StrBuf *out; int many; } Chunks;
+static void squeeze(int i, void *ctx)
+{
+    const Chunks *c = ctx;
+    size_t from = (size_t)i * CHUNK;
+    deflate_piece(&c->out[i], c->p + from, c->n - from < CHUNK ? c->n - from : CHUNK, i == c->many - 1);
+}
+
+static void index_ink(Out *o, JsonOut *w, const Store *s)
+{
+    StrBuf all = { 0 };
+    ink_pack(s->ink, s, &all);
+    if (all.n && all.n < 1u << 30) {
+        Chunks c = { all.s, all.n, NULL, (int)((all.n + CHUNK - 1) / CHUNK) };
+        c.out = mem_alloc((size_t)c.many * sizeof *c.out);
+        jobs_for(c.many, squeeze, &c);
+        u64 from = at(o), size = 0;
+        u32 crc = 0;
+        for (int i = 0; i < c.many; i++) { add(o, c.out[i].s, c.out[i].n); size += c.out[i].n; crc = crc32_add(crc, c.out[i].s, c.out[i].n); sb_free(&c.out[i]); }
+        mem_free(c.out);
+        jw_begin(w, "strokes", '{');
+        jw_num(w, "place", (double)from);
+        jw_num(w, "size", (double)size);
+        jw_num(w, "length", (double)all.n);
+        jw_num(w, "crc", crc);
+        jw_end(w, '}');
+    }
+    sb_free(&all);
+}
+
 /* In the file guides are called by their order in the canvas, from 1. */
 static int guide_name(const Canvas *c, u32 id) { return canvas_find_guide(c, id) + 1; }
 
@@ -456,6 +490,7 @@ static void index_canvas(Out *o, JsonOut *w, const Canvas *c, int *first, const 
         if (l->origin) index_origin(w, l->origin);
         if (l->fx && l->fx->n) effects_write(w, l->fx);
         if (l->mask) index_mask(o, w, l);
+        if (l->store->ink && !l->origin && !l->live.of) index_ink(o, w, l->store);
         index_refs(w, l->marks);
         if (l->angle) jw_num(w, "angle", l->angle);
         if (l->follow) jw_num(w, "follows", canvas_find_layer(c, l->follow));
@@ -576,7 +611,19 @@ bool project_save(const Project *p, const char *path, int *missing)
 /* ---- opening ---- */
 
 typedef struct { Store *s; const u8 *entry; } Want;
-typedef struct { const FsMap *m; Want *v; volatile LONG bad; } Load;
+typedef struct { Store *s; u64 from, size, length; u32 crc; } Painted;
+typedef struct { const FsMap *m; Want *v; VEC(Painted) painted; volatile LONG bad; } Load;
+
+/* When all its pixels are there. One that says what this Iro does not know is only not remembered. */
+static void repaint(int i, void *ctx)
+{
+    Load *l = ctx;
+    const Painted *k = &l->painted.v[i];
+    if (k->from > l->m->n || k->size > l->m->n - k->from || !k->length || k->length >= 1u << 30 || crc32_add(0, l->m->p + k->from, (size_t)k->size) != k->crc) { InterlockedIncrement(&l->bad); return; }
+    u8 *all = malloc((size_t)k->length);
+    if (all && inflate_exact(all, (size_t)k->length, l->m->p + k->from, (size_t)k->size)) k->s->ink = ink_unpack(all, (size_t)k->length, k->s);
+    free(all);
+}
 
 static void unpack(int i, void *ctx)
 {
@@ -956,6 +1003,11 @@ static bool read_layer(const Json *j, Canvas *c, const u8 *table, u32 entries, L
     }
     a.twins = a.origin && a.origin->kind == ORIGIN_TEXT ? (u32)number(j, "sameText", 0, INT_MAX, 0) : 0;
     bool whole = read_mask(json_get(j, "mask"), l->m, c, &a);
+    const Json *ink = json_get(j, "strokes");
+    if (ink && !a.origin && !a.live.of) {
+        double from = json_num(ink, "place", -1), size = json_num(ink, "size", 0), length = json_num(ink, "length", 0), crc = json_num(ink, "crc", 0);
+        if (from >= 0 && from < 1e15 && size > 0 && size < 1e15 && length > 0 && length < 1e10 && crc >= 0 && crc < 4294967296.) vec_push(&l->painted, ((Painted){ a.store, (u64)from, (u64)size, (u64)length, (u32)crc }));
+    }
     vec_push(&c->layer, a);
     if (!whole) return false;
     for (u32 i = 0; i < count; i++) l->v[(*n)++] = (Want){ a.store, table + (first + i) * sizeof(Entry) };
@@ -1081,7 +1133,7 @@ Project *project_load(const char *path, const char **why)
     *why = "file.error.broken";
     if (project_part(&file, &m) && read_tail(&m, &t, why)) {
         JsonDoc d;
-        Load l = { &m, mem_alloc((t.entries + 1) * sizeof(Want)), 0 };
+        Load l = { .m = &m, .v = mem_alloc((t.entries + 1) * sizeof(Want)) };
         int n = 0;
         if (json_parse(&d, (const char *)m.p + t.index, t.index_size)) {
             p = read_index(d.root, m.p + t.table, t.entries, &l, &n);
@@ -1098,7 +1150,9 @@ Project *project_load(const char *path, const char **why)
             json_free(&d);
         }
         if (p) jobs_for(n, unpack, &l);
+        if (p && !l.bad) jobs_for(l.painted.n, repaint, &l);
         if (p && l.bad) { project_free(p); p = NULL; }
+        vec_free(&l.painted);
         for (int i = 0; p && i < p->canvas.n; i++) { live_place(p->canvas.v[i], p->aspect); canvas_dress(p->canvas.v[i]); }
         mem_free(l.v);
     }

@@ -1,10 +1,11 @@
 /* SVG: each layer in its place, what is made of curves as curves and what is made of pixels as a
-   picture. A blur is a filter, a mask is a mask and a change of colour is another colour; of a halo,
+   picture, and so what a gradient colours. A blur is a filter, a mask is a mask and a change of colour is another colour; of a halo,
    which SVG cannot say, there is a picture under the drawing. */
 #include "color/modes.h"
 #include "core/base64.h"
 #include "doc/compose.h"
 #include "doc/enlarge.h"
+#include "doc/fill.h"
 #include "doc/shape.h"
 #include "doc/transform.h"
 #include "files/encoder.h"
@@ -153,13 +154,13 @@ static u32 dressed(const Svg *s, const Effects *fx, u32 color)
     if (fx) {
         Effects *e = effects_new(fx);
         int n = 0;
-        for (int i = 0; i < e->n; i++) if (e->v[i].kind == FX_COLOR || e->v[i].kind == FX_LEVELS) e->v[n++] = e->v[i];
+        for (int i = 0; i < e->n; i++) if (e->v[i].kind == FX_COLOR || e->v[i].kind == FX_LEVELS || e->v[i].kind == FX_FILL) e->v[n++] = e->v[i];
         e->n = n;
         if (effects_work(e)) {
             Store *one = store_new(0, 0, 1, 1);
             if ((one->at[0] = block_new()) != NULL) {
                 one->at[0]->px[0] = color | 0xFF000000u;
-                Store *to = fx_render(one, e, 1, 1);
+                Store *to = fx_render(one, e, 1, 1, NULL);
                 const Block *b = to ? store_get(to, 0, 0) : NULL;
                 if (b) color = b->px[0];
                 store_free(to);
@@ -251,6 +252,7 @@ static void layer(Svg *s, const Layer *l)
         if (fx->v[i].off) continue;
         if (fx->v[i].kind == FX_HALO) { halos++; inside += fx->v[i].v[HALO_INSIDE] != 0; }
         else if (fx->v[i].kind == FX_BLUR) { blurs++; sigma = hypot(sigma, fx->v[i].v[BLUR_RADIUS]); }      /* one after another are a bigger one */
+        else if (fx->v[i].kind == FX_FILL && (FillShape)fx->v[i].v[FILL_SHAPE] != FILL_SOLID) inside++;       /* it goes over the drawing, and not under it */
         else colors++;
     }
     sb_puts(&s->b, "<g data-name=\"");
@@ -258,7 +260,7 @@ static void layer(Svg *s, const Layer *l)
     sb_puts(&s->b, "\">\n");
     bool touched = o && o->touches, two = o && o->kind == ORIGIN_SHAPE && o->line > 0 && o->color >> 24;
     bool curves = o && !touched && !inside && !(halos && blurs) && !(blurs && colors && two), done = false;
-    if (o && (!curves || halos)) {      /* its effects as pixels, finer than those of the canvas */
+    if ((o && (!curves || halos)) || (!o && enlarge_can(s->c, l))) {      /* its effects as pixels, finer than those of the canvas */
         double room = 1;
         for (int i = 0; i < 2; i++) room *= fmax(1, box[i + 2] - box[i]);
         double k = fmin(FINE, fmax(1, floor(sqrt(ROOM / room) * 4) / 4));

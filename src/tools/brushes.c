@@ -27,6 +27,34 @@ static Brush made(const BrushSet *s)
                     .by_size = s->by_size, .by_flow = s->by_flow, .nib = s->nib, .sway = brush_sway(s) };
 }
 
+/* ---- the way each of them has gone ----
+
+   What changes as it goes does not begin again with each click: from the last touch to the next one it goes on, as if the hand had
+   not been lifted. It is so while the canvas and the changes are the same. */
+
+static struct { bool begun; u32 canvas; Sway sway[SWAYS]; double gone; float x, y; } ways[2];
+static struct { bool waiting, on; int k; Brush b; } stroke;
+
+static bool goes_on(int k)
+{
+    const Canvas *c = project_canvas();
+    return ways[k].begun && c && ways[k].canvas == c->id && !memcmp(ways[k].sway, sets[k].sway, sizeof sets[k].sway);
+}
+
+static double way_at(int k, float x, float y) { return goes_on(k) ? ways[k].gone + hypotf(x - ways[k].x, y - ways[k].y) : 0; }
+
+static void put(float x, float y, float pressure)
+{
+    int k = stroke.k;
+    double gone = way_at(k, x, y);
+    if (stroke.waiting) { stroke.b.way = gone; paint_begin(&stroke.b); stroke.waiting = false; stroke.on = true; }
+    if (!goes_on(k)) { ways[k].begun = true; ways[k].canvas = project_canvas()->id; memcpy(ways[k].sway, sets[k].sway, sizeof sets[k].sway); }
+    ways[k].gone = gone;
+    ways[k].x = x;
+    ways[k].y = y;
+    paint_pressed(x, y, pressure);
+}
+
 /* With the magnet, along the guides that are seen; Alt lets go of them. */
 static bool guided(bool alt) { return assist.snap && assist.strokes && assist.guides && !alt; }
 
@@ -34,22 +62,23 @@ static void go(const ToolEvent *e)
 {
     const Canvas *c = project_canvas();
     if (!c) return;
-    follow_to(c, project_current()->aspect, view_reach(assist.range), fmax(.5, view_reach(2)), e->x, e->y, e->pressure, !guided(e->alt), paint_pressed);
+    follow_to(c, project_current()->aspect, view_reach(assist.range), fmax(.5, view_reach(2)), e->x, e->y, e->pressure, !guided(e->alt), put);
     snap_on(follow_guide());
 }
 
 static void down(const ToolEvent *e, void *user)
 {
-    Brush b = made(user);
-    b.color = color_rgb();
-    b.erase = which(user) || e->eraser;
-    paint_begin(&b);
+    stroke.b = made(user);
+    stroke.b.color = color_rgb();
+    stroke.b.erase = which(user) || e->eraser;
+    stroke.k = which(user);
+    stroke.waiting = true;
     follow_begin();
     go(e);
 }
 
-static void move(const ToolEvent *e, void *user) { (void)user; go(e); }
-static void up(const ToolEvent *e, void *user) { (void)e; (void)user; paint_end(); }
+static void move(const ToolEvent *e, void *user) { (void)user; if (stroke.waiting || stroke.on) go(e); }
+static void up(const ToolEvent *e, void *user) { (void)e; (void)user; if (stroke.on) paint_end(); stroke.on = stroke.waiting = false; }
 /* Where it would begin, before it does. */
 static void over(const ToolEvent *e, bool here, void *user)
 {
@@ -66,27 +95,30 @@ static void resize(void *user, float to)
     ui_dirty_all();
 }
 
-/* The edge of what the first touch would paint. */
+/* The edge of what a touch there would paint now. */
 static int outline(void *user, const float (**to)[4])
 {
-    static struct { Nib *of; Sway sway[SWAYS]; float at[1000][4]; int n; } seen[2];
+    static struct { Nib *of; float at[1000][4]; int n; } seen[2];
+    static float now[1000][4];
     const BrushSet *s = user;
     int k = which(user);
-    if (seen[k].of != s->nib || memcmp(seen[k].sway, s->sway, sizeof s->sway)) {
-        float m[4], paints;
+    if (seen[k].of != s->nib) {
         nib_ref(s->nib);
         nib_free(seen[k].of);
         seen[k].of = s->nib;
-        memcpy(seen[k].sway, s->sway, sizeof s->sway);
         seen[k].n = nib_outline(s->nib, seen[k].at, COUNT(seen[k].at));
-        sway_form(s->sway, 0, 1, m, &paints);
-        for (int i = 0; i < imin(seen[k].n, COUNT(seen[k].at)); i++) for (int q = 0; q < 4; q += 2) {
-            float *p = seen[k].at[i] + q, x = p[0], y = p[1];
-            p[0] = m[0] * x + m[1] * y;
-            p[1] = m[2] * x + m[3] * y;
-        }
     }
     *to = (const float (*)[4])seen[k].at;
+    if (brush_sway(s) && seen[k].n <= COUNT(now)) {
+        float m[4], paints;
+        sway_form(s->sway, way_at(k, view_back_x(in.x, in.y), view_back_y(in.x, in.y)), 1, m, &paints);
+        for (int i = 0; i < seen[k].n; i++) for (int q = 0; q < 4; q += 2) {
+            const float *p = seen[k].at[i] + q;
+            now[i][q] = m[0] * p[0] + m[1] * p[1];
+            now[i][q + 1] = m[2] * p[0] + m[3] * p[1];
+        }
+        *to = (const float (*)[4])now;
+    }
     return seen[k].n > COUNT(seen[k].at) ? 0 : seen[k].n;          /* too many: a circle says it better */
 }
 

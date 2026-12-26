@@ -83,7 +83,7 @@ static bool change(Script *s, const Value *v, int kind, Sway *to)
 
 bool brush_read(Script *s, const Value *arg, int n, Brush *b, BrushSet *hold)
 {
-    double size = 20, hardness = 80, opacity = 100, flow = 100, spacing = 10, radius;
+    double size = 20, hardness = 80, opacity = 100, flow = 100, spacing = 10, radius, start = 0;
     const Value *kept = script_labelled(arg, n, "brush"), *tip = script_labelled(arg, n, "tip"), *drawn = script_labelled(arg, n, "shape");
     const char *name;
     *hold = brush_usual(false);
@@ -102,7 +102,7 @@ bool brush_read(Script *s, const Value *arg, int n, Brush *b, BrushSet *hold)
     if (!number(s, arg, n, "size", .5, 2 * BRUSH_MOST, &size)) return false;
     radius = size / 2;
     if (!number(s, arg, n, "radius", .25, BRUSH_MOST, &radius) || !number(s, arg, n, "hardness", 0, 100, &hardness) || !number(s, arg, n, "opacity", 0, 100, &opacity)
-        || !number(s, arg, n, "flow", 0, 100, &flow) || !number(s, arg, n, "spacing", 1, 1000, &spacing)) return false;
+        || !number(s, arg, n, "flow", 0, 100, &flow) || !number(s, arg, n, "spacing", 1, 1000, &spacing) || !number(s, arg, n, "start", 0, 1e9, &start)) return false;
     if (tip) {
         int k = 0;
         if (!script_text(s, tip, "tip", &name)) return false;
@@ -127,6 +127,7 @@ bool brush_read(Script *s, const Value *arg, int n, Brush *b, BrushSet *hold)
     b->opacity = (float)opacity / 100;
     b->flow = (float)flow / 100;
     b->spacing = (float)spacing / 100;
+    b->way = start;                     /* where in what changes along it the stroke begins */
     b->nib = hold->nib;
     b->sway = b->nib ? brush_sway(hold) : NULL;
     return true;

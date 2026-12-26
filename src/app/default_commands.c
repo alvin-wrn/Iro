@@ -70,9 +70,12 @@ ACT(layer_delete, edit(EDIT_LAYER_DELETE, ""))
 ACT(layer_merge, edit(EDIT_LAYER_MERGE, ""))
 ACT(layer_flatten, edit(EDIT_LAYER_FLATTEN, ""))
 ACT(layer_clear, edit(EDIT_LAYER_CLEAR, ""))
-/* The kinds of effects, and then the halos asked for most, ready made. */
-enum { READY = 100 };
-static void add_fx(void *what) { int k = (int)(intptr_t)what; fx_add(k < READY ? fx_usual((FxKind)k) : halo_preset(k - READY)); }
+static void add_fx(void *what)
+{
+    Fx f = fx_usual((FxKind)(intptr_t)what);
+    if (f.kind == FX_FILL) f.point[0].color = color_rgb();
+    fx_add(f);
+}
 static bool more_fx(void *u) { (void)u; const Effects *e = project_canvas() ? fx_of(project_canvas(), layer()) : NULL; return project_canvas() && (!e || e->n < FX_MOST); }
 static const Fx *the_fx(void) { int i = fx_picked(project_canvas()); return i < 0 ? NULL : &fx_of(project_canvas(), layer())->v[i]; }
 static bool fx_shown(void *u) { (void)u; return the_fx() && !the_fx()->off; }
@@ -238,9 +241,7 @@ void commands_register(void)
         { .id = "layer.alpha", .label = "layer.keep.alpha", .icon = "keep-alpha", .menu = "layer", .group = 1, .run = layer_alpha, .enabled = has, .checked = is_alpha },
         { .id = "fx.add", .label = "fx.add", .icon = "effects", .menu = "layer", .group = 1, .sub = "fx.add", .enabled = more_fx },
         { .id = "fx.halo", .label = "fx.halo", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)FX_HALO },
-        { .id = "fx.shadow", .label = "halo.shadow", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)READY },
-        { .id = "fx.glow", .label = "halo.glow", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)(READY + 1) },
-        { .id = "fx.outline", .label = "halo.outline", .icon = "fx-halo", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)(READY + 3) },
+        { .id = "fx.fill", .label = "fx.fill", .icon = "fx-fill", .menu = "fx.add", .group = 0, .run = add_fx, .enabled = more_fx, .user = (void *)FX_FILL },
         { .id = "fx.blur", .label = "fx.blur", .icon = "fx-blur", .menu = "fx.add", .group = 1, .run = add_fx, .enabled = more_fx, .user = (void *)FX_BLUR },
         { .id = "fx.color", .label = "fx.color", .icon = "fx-color", .menu = "fx.add", .group = 1, .run = add_fx, .enabled = more_fx, .user = (void *)FX_COLOR },
         { .id = "fx.levels", .label = "fx.levels", .icon = "fx-levels", .menu = "fx.add", .group = 1, .run = add_fx, .enabled = more_fx, .user = (void *)FX_LEVELS },

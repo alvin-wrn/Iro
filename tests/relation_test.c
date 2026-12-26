@@ -454,7 +454,7 @@ static bool shows(int i, int of)
     store_free(t);
     if (off) printf("relation %d pixels are not the same\n", off);
     if (l->fx) {
-        Store *f = fx_render(l->store, l->fx, c->tw, c->th);
+        Store *f = fx_render(l->store, l->fx, c->tw, c->th, NULL);
         for (int y = 0; y < c->h; y += 3) for (int x = 0; x < c->w; x += 3) for (int k = 0; k < 32; k += 8) off += abs((int)(pixel(f, x, y) >> k & 255) - (int)(pixel(l->shown, x, y) >> k & 255)) > 1;
         store_free(f);
         if (off) printf("relation its effects are old\n");

@@ -273,6 +273,7 @@ static void tools(void)
     /* a brush written point by point, and one that turns */
     CHECK(gives("doc.layers[0].paint([[100, 100]], size = 80, shape = ['#..#'], color = #0000ff)", "") && at(100, 100) == 0xFF0000 && at(70, 100) == 0x0000FF && at(130, 100) == 0x0000FF);
     undo();
+    CHECK(gives("doc.layers[0].paint([[100, 100]], radius = 40, shape = [[1, 1, 1, 1, 1, 1]], angle = [[0, 0], [100, 180]], start = 50, color = #0000ff)", "") && at(100, 70) == 0x0000FF && at(70, 100) == 0xFF0000 && gives("doc.layers[0].fill(#ff0000)", ""));
     CHECK(gives("doc.layers[0].paint([[100, 100]], radius = 40, shape = [[1, 1, 1, 1, 1, 1]], angle = 90, color = #0000ff)", "") && at(100, 70) == 0x0000FF && at(70, 100) == 0xFF0000);
     undo();
     CHECK(gives("doc.layers[0].paint([[60, 60], [160, 60]], size = 60, spacing = 100, shape = ['######'], angle = [[0, 0], [60, 90], [120, 0]], color = #0000ff)", "") && at(40, 60) == 0x0000FF && at(120, 40) == 0x0000FF && at(60, 40) == 0xFF0000);
@@ -286,6 +287,9 @@ static void tools(void)
     /* effects, by hand and in formulas */
     CHECK(gives("s = Layer('s')\ndoc.select('ellipse', 200, 100, 100, 100)\ns.fill(#000)\ndoc.select('none')\nh = s.effect('halo', right = doc.width / 20)\nh.right", "30"));
     CHECK(gives("h.tips = 50\nh.hollows = 20\nh.light = 200\n[h.tips, h.hollows, h.light]", "[50, 20, 200]"));
+    CHECK(gives("h.symmetry = 'none'\nh.points = [[-1, 0, #ff0000, 0], [1, 0, #0000ff, 0], [0, 0, 'auto', 60]]\nh.points[2]", "[0, 0, auto, 60]") && fails("h.points = [[0, 0, 'other', 60]]", last.e.why, 1));
+    CHECK(gives("f = s.effect('fill', shape = 'linear', stops = [[1, #0000ff, 50], [0, #ff0000]], relative = 'document', angle = doc.width / 10)\n[f.stops[0][1], f.stops[1][2], f.relative, f.angle]", "[#ff0000, 50, document, 60]"));
+    CHECK(gives("f.color = #00ff00\nf.shape = 'solid'\nf.stops[0][1]", "#00ff00") && fails("f.stops = [1, 2]", "script.need.stops", 1) && fails("f.shape = 'round'", "script.one.of", 1) && gives("f.delete()\ns.effects.length", "1"));
     CHECK(gives("s.effect('blur', radius = 4)\n[s.effects.length, s.effects[1].radius, s.effects['halo'].right]", "[2, 4, 30]"));
     CHECK(gives("s.effects[1].index = 0\ndoc.width = 800\n[s.effects[0].kind, s.effects[1].right]", "[blur, 40]"));
     CHECK(gives("h.points = [[0, 0, #ff0000], [1, 0, #ff8800, 0]]\nh.points.length", "2") && gives("s.effects[0].delete()\ns.effects.length", "1"));

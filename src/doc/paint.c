@@ -1,6 +1,7 @@
 /* The paint thread and its queue. */
 #include "doc/dress.h"
 #include "doc/edit.h"
+#include "doc/ink.h"
 #include "doc/live.h"
 #include "doc/paint_internal.h"
 #include "doc/part.h"
@@ -88,9 +89,10 @@ void work_refuse(const char *why) { if (quiet) why_not = why; else jobs_to_ui(sa
 void work_changed(void) { if (quiet) return; InterlockedIncrement(&changes); counts(); }
 
 void work_step(Project *before) { if (quiet) project_free(before); else history_push_project(before, work, 0); }
-void work_step_blocks(u32 canvas, Store *s, SavedVec *v)
+void work_step_blocks(u32 canvas, Store *s, SavedVec *v, InkLog *ink)
 {
-    if (!quiet) { history_push_blocks(canvas, s, v); return; }
+    if (!quiet) { history_push_blocks(canvas, s, v, ink); return; }
+    ink_free(ink);
     for (int i = 0; i < v->n; i++) block_free(v->v[i].block);
     vec_free(v);
 }
@@ -362,7 +364,9 @@ static void freeze(const Op *op)
 {
     stroke_flush();
     Frozen *f = mem_alloc(sizeof *f);
+    InkLog *was = stroke_swap(NULL, false);
     *f = (Frozen){ op->freeze, work ? project_freeze(work) : NULL, op->user };
+    stroke_swap(was, true);
     if (f->p) f->p->changes = (u32)changes;
     jobs_run_blocking(run_frozen, f);
 }

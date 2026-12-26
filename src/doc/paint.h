@@ -47,6 +47,7 @@ typedef struct {
     BrushTip tip;
     Nib *nib;               /* its shape, in place of the tip and the hardness; or NULL */
     const Sway *sway;       /* how that changes as it goes, SWAYS of them; or NULL */
+    double way;             /* how much of that way was gone before the first touch, in pixels */
 } Brush;                    /* who gives one keeps what it points to */
 
 void paint_begin(const Brush *b);

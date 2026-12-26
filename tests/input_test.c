@@ -85,20 +85,28 @@ int main(void)
     CHECK(!strcmp(tool_at(tool_count() - 1)->id, "zoom"));
     tools_remove_owner(&seen);
 
-    /* Ctrl changes the zoom, Alt the brush, and neither the other one */
-    float zoom = view_now.zoom, size = brush(), oy = view_now.oy;
-    wheel(true, false, 1);
-    CHECK(view_now.zoom > zoom && brush() == size);
-    zoom = view_now.zoom;
-    oy = view_now.oy;
-    wheel(false, true, 1);
-    CHECK(view_now.zoom == zoom && brush() > size && view_now.oy == oy);
-    for (int i = 0; i < 100; i++) wheel(false, true, -1);
-    CHECK(brush() == 1);
-    wheel(false, true, 1);
-    CHECK(brush() == 2);                            /* also the small ones move */
-    for (int i = 0; i < 100; i++) wheel(false, true, 1);
-    CHECK(brush() > 2000 && view_now.zoom == zoom);         /* and there is no end to the large ones */
+    /* Ctrl and Alt zoom, and the brush stays as it was; its size is for Alt with the right button */
+    float size = brush();
+    for (int alt = 0; alt < 2; alt++) {
+        float zoom = view_now.zoom;
+        wheel(!alt, alt, 1);
+        CHECK(view_now.zoom > zoom && brush() == size);
+        wheel(!alt, alt, -1);
+        CHECK(fabsf(view_now.zoom - zoom) < 1e-4f && brush() == size);
+    }
+    float zoom = view_now.zoom, oy = view_now.oy;
+    for (int way = -1; way < 2; way += 2) {     /* never less than a pixel, and with no end to the large ones */
+        for (int i = 0; i < 12; i++) {
+            ui_mods(false, false, true);
+            mouse(MOUSE_RIGHT, true, 550, 500);
+            ui_mouse_move(550.f + (float)way * 400, 500);
+            ui_frame(false);
+            mouse(MOUSE_RIGHT, false, 550.f + (float)way * 400, 500);
+        }
+        CHECK(way < 0 ? brush() == 1 : brush() > 2000);
+    }
+    ui_mods(false, false, false);
+    CHECK(view_now.zoom == zoom && view_now.oy == oy);
     wheel(false, false, 1);
     CHECK(view_now.zoom == zoom && view_now.oy > oy);
 

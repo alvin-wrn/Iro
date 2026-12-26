@@ -3,6 +3,7 @@
 #include "doc/compose.h"
 #include "doc/dress.h"
 #include "doc/enlarge.h"
+#include "doc/fill.h"
 #include "doc/live.h"
 #include "doc/transform.h"
 #include "fx/fx.h"
@@ -60,7 +61,7 @@ static double apart(int k, int bx, int by, const Fx *fx, Blend blend, int *worst
     Canvas *b = big->canvas.v[0];
     if (fx) {                           /* the same effects, as many times as big */
         Fx f = *fx;
-        if (f.kind == FX_BLUR) f.v[0] *= (float)k; else for (int i = HALO_RIGHT; i <= HALO_Y; i++) f.v[i] *= (float)k;
+        if (f.kind == FX_BLUR) f.v[0] *= (float)k; else if (f.kind == FX_HALO) for (int i = HALO_RIGHT; i <= HALO_Y; i++) f.v[i] *= (float)k;
         store_free(b->layer.v[1].shown);
         b->layer.v[1].shown = NULL;
         b->layer.v[1].fx->v[0] = f;
@@ -101,7 +102,10 @@ int main(void)
     aside = halo;
     aside.v[HALO_SYMMETRY] = EVEN_NONE;
     aside.v[HALO_RIGHT] = 40; aside.v[HALO_X] = 6; aside.v[HALO_BLEND] = BLEND_SCREEN;
-    const struct { const char *name; Fx f; } with[] = { { "blur", blur }, { "halo", halo }, { "aside", aside } };
+    Fx own = fx_usual(FX_FILL), page = own;
+    own.v[FILL_SHAPE] = FILL_LINEAR; own.v[FILL_ANGLE] = 30;
+    page.v[FILL_SHAPE] = FILL_RADIAL; page.v[FILL_FRAME] = FILL_CANVAS; page.v[FILL_X] = 10;
+    const struct { const char *name; Fx f; } with[] = { { "blur", blur }, { "halo", halo }, { "aside", aside }, { "fill", own }, { "page", page } };
     for (int i = 0; i < COUNT(with); i++) {
         d = apart(4, 3, 2, &with[i].f, BLEND_NORMAL, &worst);
         printf("enlarge  %s: %.4f apart, %d at most\n", with[i].name, d, worst);

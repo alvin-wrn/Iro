@@ -15,6 +15,7 @@ typedef struct {
     float *px;                          /* w * h * 4 */
     int x, y, w, h;                     /* its place in the canvas */
     int shape[4];                       /* where the whole layer has something */
+    double page[4];                     /* the canvas */
     const Islands *islands;             /* NULL when nobody needs them */
 } Piece;
 
@@ -38,6 +39,7 @@ int fx_halo_reach(const Fx *f);
 bool fx_halo_even(const Fx *f);         /* does it look the same to every side? */
 void fx_color(Piece *p, const Fx *f);
 void fx_levels(Piece *p, const Fx *f);
+void fx_fill(Piece *p, const Fx *f);
 
 #define FX_ROWS 16
 #define FX_JOBS(h) (((h) + FX_ROWS - 1) / FX_ROWS)

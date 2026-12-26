@@ -1,5 +1,5 @@
-/* A part of a canvas as it is seen from close: what is not made of pixels, as text, is drawn
-   again at that size, with its effects; what is made of them is seen as it is. */
+/* A part of a canvas as it is seen from close: what is not made of pixels, as text, and what was
+   painted, are drawn again at that size, with their effects; the rest is seen as it is. */
 #ifndef IRO_DOC_ENLARGE_H
 #define IRO_DOC_ENLARGE_H
 
@@ -19,7 +19,9 @@ bool enlarge_has(const Enlarged *e, int tx, int ty);
 void enlarge_tile(const Enlarged *e, int tx, int ty, u32 *out);
 
 /* All of one layer with its effects, that many times bigger: *x, *y is where the corner of its first tile is, in pixels of
-   the big one. NULL: it is not one that can be drawn at any size. origin and m: what it is drawn from, and from there to the canvas. */
+   the big one. NULL: it is not one that can be drawn at any size, as can says. origin and m: the curves it is drawn from, and
+   from there to the canvas; NULL when it was painted. */
+bool enlarge_can(const Canvas *c, const Layer *l);
 const Origin *enlarge_origin(const Canvas *c, const Layer *l, double m[9]);
 Store *enlarge_layer(const Project *p, const Canvas *c, const Layer *l, double k, int *x, int *y);
 

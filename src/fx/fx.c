@@ -1,5 +1,6 @@
 #include "fx/fx.h"
 #include "fx/work.h"
+#include "doc/fill.h"
 #include "jobs/jobs.h"
 
 #define ROOM (6 << 20)                  /* pixels worked on at once, about: from 16 to 52 bytes each */
@@ -23,7 +24,11 @@ int fx_reach(const Effects *e)
 
 bool fx_by_shape(const Effects *e)
 {
-    for (int i = 0; e && i < e->n; i++) if (e->v[i].kind == FX_HALO && !e->v[i].off && !fx_halo_even(&e->v[i])) return true;
+    for (int i = 0; e && i < e->n; i++) {
+        const Fx *f = &e->v[i];
+        if (f->off) continue;
+        if (f->kind == FX_HALO ? !fx_halo_even(f) : f->kind == FX_FILL && (FillShape)f->v[FILL_SHAPE] != FILL_SOLID && (FillFrame)f->v[FILL_FRAME] == FILL_CONTENT) return true;
+    }
     return false;
 }
 
@@ -87,7 +92,7 @@ static void store_tile(int i, void *ctx)
 }
 
 /* A band of it, with what is around as far as the effects can see. */
-static bool band(const Store *from, const Effects *e, const int shape[4], const Islands *islands, Store *to, const int box[4], int reach)
+static bool band(const Store *from, const Effects *e, const int shape[4], const Islands *islands, Store *to, const int box[4], int reach, const double page[4])
 {
     /* further away from the shape there is nothing, neither to look at nor to be seen */
     int x0 = imin(box[0], imax(box[0] - reach, shape[0] - reach)), y0 = imin(box[1], imax(box[1] - reach, shape[1] - reach));
@@ -97,6 +102,7 @@ static bool band(const Store *from, const Effects *e, const int shape[4], const 
     p.px = malloc(n * 4 * sizeof *p.px);
     if (!p.px) return false;
     memcpy(p.shape, shape, sizeof p.shape);
+    memcpy(p.page, page, sizeof p.page);
     Run r = { from, to, &p, box, down(box[0]), down(box[2] - 1) - down(box[0]) + 1, p.px };
     int tiles = r.tw * (down(box[3] - 1) - down(box[1]) + 1);
     Store *under = to->under;
@@ -122,6 +128,7 @@ static bool band(const Store *from, const Effects *e, const int shape[4], const 
         }
         case FX_COLOR: fx_color(&p, f); break;
         case FX_LEVELS: fx_levels(&p, f); break;
+        case FX_FILL: fx_fill(&p, f); break;
         default: break;
         }
     }
@@ -130,7 +137,7 @@ static bool band(const Store *from, const Effects *e, const int shape[4], const 
     return ok;
 }
 
-static bool part(const Store *from, const Effects *e, const int shape[4], Store *to, const int box[4])
+static bool part(const Store *from, const Effects *e, const int shape[4], Store *to, const int box[4], const double page[4])
 {
     int reach = fx_reach(e), wide = box[2] - box[0] + 2 * reach, tall = imax(TILE, (ROOM / imax(1, wide) - 2 * reach) / TILE * TILE);
     int is[4];
@@ -138,16 +145,16 @@ static bool part(const Store *from, const Effects *e, const int shape[4], Store 
     Islands *islands = of_pieces(e) && store_bounds(from, is) ? islands_new(from, is) : NULL;
     for (int y = box[1]; y < box[3] && ok;) {
         int end = imin(box[3], (down(y) + tall / TILE) * TILE), b[4] = { box[0], y, box[2], end };
-        ok = band(from, e, shape, islands, to, b, reach);
+        ok = band(from, e, shape, islands, to, b, reach, page);
         y = end;
     }
     islands_free(islands);
     return ok;
 }
-void fx_update(const Store *from, const Effects *e, const int shape[4], Store *to, const int box[4])
+void fx_update(const Store *from, const Effects *e, const int shape[4], Store *to, const int box[4], const double page[4])
 {
     int b[4] = { imax(box[0], to->x0 * TILE), imax(box[1], to->y0 * TILE), imin(box[2], (to->x0 + to->w) * TILE), imin(box[3], (to->y0 + to->h) * TILE) };
-    if (b[0] < b[2] && b[1] < b[3]) part(from, e, shape, to, b);
+    if (b[0] < b[2] && b[1] < b[3]) part(from, e, shape, to, b, page);
 }
 
 static Store *room_for(const Effects *e, int x0, int y0, int x1, int y1)
@@ -160,20 +167,21 @@ static Store *room_for(const Effects *e, int x0, int y0, int x1, int y1)
     return to;
 }
 
-Store *fx_render(const Store *from, const Effects *e, int tw, int th)
+Store *fx_render(const Store *from, const Effects *e, int tw, int th, const double page[4])
 {
+    const double all[4] = { 0, 0, tw * TILE, th * TILE };
     int shape[4], reach = fx_reach(e);
     bool some = store_bounds(from, shape);
     if (!some) shape[0] = shape[1] = shape[2] = shape[3] = 0;
     const int box[4] = { shape[0] - reach, shape[1] - reach, shape[2] + reach, shape[3] + reach };
     Store *to = room_for(e, imin(0, down(box[0])), imin(0, down(box[1])), imax(tw, down(box[2] - 1) + 1), imax(th, down(box[3] - 1) + 1));
-    if (some && !part(from, e, shape, to, box)) { store_free(to); return NULL; }
+    if (some && !part(from, e, shape, to, box, page ? page : all)) { store_free(to); return NULL; }
     return to;
 }
 
-Store *fx_part(const Store *from, const Effects *e, const int shape[4], const int box[4])
+Store *fx_part(const Store *from, const Effects *e, const int shape[4], const int box[4], const double page[4])
 {
     Store *to = room_for(e, down(box[0]), down(box[1]), down(box[2] - 1) + 1, down(box[3] - 1) + 1);
-    if (!part(from, e, shape, to, box)) { store_free(to); return NULL; }
+    if (!part(from, e, shape, to, box, page)) { store_free(to); return NULL; }
     return to;
 }

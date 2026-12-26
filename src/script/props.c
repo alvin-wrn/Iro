@@ -667,22 +667,35 @@ static bool get_effect(Script *s, const Spot *o, const char *name, Value *out)
     if (IS("on")) YES(!f->off);
     if (IS("index")) NUMBER(o->at);
     if (IS("layer")) THING(T_LAYER, o->l->id);
-    if (f->kind == FX_HALO && IS("blend")) WORDS(blend_ids[(int)f->v[HALO_BLEND]]);
-    if (f->kind == FX_HALO && IS("symmetry")) WORDS(even_ids[(int)f->v[HALO_SYMMETRY]]);
-    if (f->kind == FX_HALO && IS("points")) {
+    if (f->kind == FX_FILL && IS("color")) { *out = v_color(f->point[0].color & 0xFFFFFF); return true; }
+    if (f->kind == FX_FILL && IS("stops")) {
         *out = v_list(script_arena(s));
         for (int i = 0; i < f->points; i++) {
             Value p = v_list(script_arena(s));
             v_push(&p, v_number(f->point[i].x));
-            v_push(&p, v_number(f->point[i].y));
             v_push(&p, v_color(f->point[i].color & 0xFFFFFF));
             v_push(&p, v_number(floor((f->point[i].color >> 24) / 2.55 + .5)));
             v_push(out, p);
         }
         return true;
     }
+    if (f->kind == FX_HALO && IS("points")) {
+        *out = v_list(script_arena(s));
+        for (int i = 0; i < f->points; i++) {
+            Value p = v_list(script_arena(s));
+            v_push(&p, v_number(f->point[i].x));
+            v_push(&p, v_number(f->point[i].y));
+            v_push(&p, f->point[i].mix ? v_text(script_arena(s), "auto") : v_color(f->point[i].color & 0xFFFFFF));
+            v_push(&p, v_number(floor((f->point[i].color >> 24) / 2.55 + .5)));
+            v_push(out, p);
+        }
+        return true;
+    }
     for (int i = 0; i < info->values; i++) {
+        int n;
         if (!IS(info->value[i].id)) continue;
+        const char *const *words = fx_words(f->kind, i, &n);
+        if (words) WORDS(words[(int)f->v[i]]);
         if (info->value[i].lo == info->value[i].hi) YES(f->v[i] != 0);
         NUMBER(f->v[i]);
     }
@@ -707,8 +720,23 @@ static bool set_effect(Script *s, const Spot *o, const char *name, const Value *
         return host_edit(s, e, false);
     }
     if (IS("on")) f.off = !v_true(v);
-    else if (f.kind == FX_HALO && IS("blend")) { if ((k = which_of(s, v, blend_ids, BLEND_COUNT, name)) < 0) return false; f.v[HALO_BLEND] = (float)k; }
-    else if (f.kind == FX_HALO && IS("symmetry")) { if ((k = which_of(s, v, even_ids, EVEN_COUNT, name)) < 0) return false; f.v[HALO_SYMMETRY] = (float)k; }
+    else if (f.kind == FX_FILL && IS("color")) {
+        if (!is_color(s, v, name, &c)) return false;
+        f.point[0].color = (f.point[0].color & 0xFF000000u) | (c & 0xFFFFFF);
+    }
+    else if (f.kind == FX_FILL && IS("stops")) {
+        if (v->kind != V_LIST || !v->as.list->n || v->as.list->n > HALO_POINTS) return script_fail(s, "script.need.stops", "");
+        f.points = 0;
+        memset(f.point, 0, sizeof f.point);
+        for (i = 0; i < v->as.list->n; i++) {
+            const Value *p = &v->as.list->v[i];
+            double x, a = 100;
+            if (p->kind != V_LIST || p->as.list->n < 2) return script_fail(s, "script.need.stops", "");
+            const Value *w = p->as.list->v;
+            if (!script_number(s, &w[0], "at", &x) || !is_color(s, &w[1], name, &c) || (p->as.list->n > 2 && !script_number(s, &w[2], name, &a))) return false;
+            f.point[f.points++] = (HaloPoint){ (float)x, 0, (c & 0xFFFFFF) | (u32)(fmin(100, fmax(0, a)) * 2.55 + .5) << 24, 0 };
+        }
+    }
     else if (f.kind == FX_HALO && IS("points")) {
         if (v->kind != V_LIST || v->as.list->n > HALO_POINTS) return script_fail(s, "script.need.points", "");
         f.points = 0;
@@ -718,14 +746,18 @@ static bool set_effect(Script *s, const Spot *o, const char *name, const Value *
             double x, y, a = 100;
             if (p->kind != V_LIST || p->as.list->n < 3) return script_fail(s, "script.need.points", "");
             const Value *w = p->as.list->v;
-            if (!script_number(s, &w[0], "x", &x) || !script_number(s, &w[1], "y", &y) || !is_color(s, &w[2], name, &c) || (p->as.list->n > 3 && !script_number(s, &w[3], name, &a))) return false;
-            f.point[f.points++] = (HaloPoint){ (float)x, (float)y, (c & 0xFFFFFF) | (u32)(fmin(100, fmax(0, a)) * 2.55 + .5) << 24 };
+            bool mix = w[2].kind == V_TEXT && !strcmp(w[2].as.s, "auto");
+            if (!script_number(s, &w[0], "x", &x) || !script_number(s, &w[1], "y", &y) || (!mix && !is_color(s, &w[2], name, &c)) || (p->as.list->n > 3 && !script_number(s, &w[3], name, &a))) return false;
+            f.point[f.points++] = (HaloPoint){ (float)x, (float)y, (c & 0xFFFFFF) | (u32)(fmin(100, fmax(0, a)) * 2.55 + .5) << 24, mix };
         }
     }
     else {
         while (i < info->values && !IS(info->value[i].id)) i++;
         if (i == info->values) return false;
-        if (info->value[i].lo == info->value[i].hi) f.v[i] = v_true(v);
+        int many;
+        const char *const *words = fx_words(f.kind, i, &many);
+        if (words) { if ((k = which_of(s, v, words, many, name)) < 0) return false; f.v[i] = (float)k; }
+        else if (info->value[i].lo == info->value[i].hi) f.v[i] = v_true(v);
         else { if (!script_number(s, v, name, &n)) return false; f.v[i] = (float)n; }
     }
     fx_tidy(&f);
@@ -922,7 +954,7 @@ const char *host_properties(const Project *p, u32 id)
     case T_EFFECT:
         fx[0] = 0;
         for (int i = 0; i < fx_info[o.fx->kind].values; i++) { strcat(fx, fx_info[o.fx->kind].value[i].id); strcat(fx, " "); }
-        return strcat(fx, o.fx->kind == FX_HALO ? "points on" : "on");
+        return strcat(fx, o.fx->kind == FX_HALO ? "points on" : o.fx->kind == FX_FILL ? "color stops on" : "on");
     default: return "";
     }
 }

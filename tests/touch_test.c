@@ -142,7 +142,7 @@ static void letters(void)
     e->v[e->n++] = fx_usual(FX_HALO);
     edit_do((Edit){ .kind = EDIT_LAYER_EFFECTS, .fx = e });
     stroke(200, 300, 330, 30, 1, false);
-    Store *s = fx_render(top()->store, top()->fx, now()->tw, now()->th);
+    Store *s = fx_render(top()->store, top()->fx, now()->tw, now()->th, NULL);
     CHECK(apart(s, top()->shown) <= 1);
     store_free(s);
 

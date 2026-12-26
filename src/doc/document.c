@@ -1,5 +1,6 @@
 #include "doc/document.h"
 #include "core/str.h"
+#include "doc/ink.h"
 
 /* ---- pixels ---- */
 
@@ -56,6 +57,7 @@ Store *store_copy(const Store *s)
     for (int i = 0; i < s->w * s->h; i++) n->at[i] = block_ref(s->at[i]);
     if (s->under) n->under = store_copy(s->under);
     n->how = s->how;
+    n->ink = ink_ref(s->ink);
     return n;
 }
 
@@ -65,6 +67,7 @@ void store_free(Store *s)
 {
     if (!s || InterlockedDecrement(&s->refs)) return;
     store_free(s->under);
+    ink_free(s->ink);
     for (int i = 0; i < s->w * s->h; i++) block_free(s->at[i]);
     mem_free(s->at);
     mem_free(s);
@@ -97,6 +100,7 @@ Store *store_shift(const Store *s, int dx, int dy, int tw, int th)
     Store *n = store_new(x0, y0, x1 - x0, y1 - y0);
     if (s->under) n->under = store_shift(s->under, dx, dy, tw, th);
     n->how = s->how;
+    if (s->ink) n->ink = ink_move(ink_ref(s->ink), (const double[9]){ 1, 0, dx, 0, 1, dy });
     for (int y = 0; y < s->h; y++)
         for (int x = 0; x < s->w; x++) {
             Block *b = s->at[y * s->w + x];

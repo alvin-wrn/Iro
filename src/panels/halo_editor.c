@@ -1,7 +1,6 @@
 #include "panels/halo_editor.h"
 #include "panels/fx_props.h"
-#include "app/halos.h"
-#include "core/str.h"
+#include "panels/halo_shelf.h"
 #include "doc/blend.h"
 #include "dock/dock.h"
 #include "doc/document.h"
@@ -10,7 +9,6 @@
 #include "i18n/lang.h"
 #include "jobs/jobs.h"
 #include "tools/color.h"
-#include "ui/menu.h"
 #include "ui/relief.h"
 #include "ui/values.h"
 
@@ -117,6 +115,8 @@ static void take_out(Fx *f, int i)
 
 typedef Ground Plane;
 
+static bool luminous(u32 c) { return (c >> 16 & 255) * 3 + (c >> 8 & 255) * 6 + (c & 255) > 1300; }
+
 static void put(const Plane *p, const HaloPoint *h, float x, float y, float *sx, float *sy)
 {
     if (relief) { relief_put(&look, p, x, y, (float)(h->color >> 24) / 255, sx, sy); return; }
@@ -193,6 +193,15 @@ static void take(const Plane *p, Fx *f, int i, u32 layer, bool *changed)
     chosen.layer = layer;
     chosen.fx = i;
     int hit = under(p, f, held.off);
+    if (in.alt && hit >= 0 && chosen.point >= 0 && chosen.point < f->points) {         /* that one lends its colour and its opacity */
+        HaloPoint *to = &f->point[chosen.point];
+        if (hit == chosen.point) return;
+        *changed = to->color != f->point[hit].color || to->mix;
+        to->color = f->point[hit].color;
+        to->mix = 0;
+        pick_point(f, chosen.point);
+        return;
+    }
     if (hit < 0 && !relief) {
         for (int k = 0; k < 4; k++) if (rect_has(rect_inset(grip(p, k), -dp(5)), in.x, in.y)) {
             held.what = SIDE;
@@ -210,7 +219,7 @@ static void take(const Plane *p, Fx *f, int i, u32 layer, bool *changed)
         }
         float x = (in.x - p->cx) / p->r, y = (p->cy - in.y) / p->r;
         if (hypotf(x, y) > 1) { chosen.point = -1; return; }
-        hit = halo_add(f, (HaloPoint){ x, y, color_rgb() | 0xFF000000 });
+        hit = halo_add(f, (HaloPoint){ x, y, color_rgb() | 0xFF000000, 0 });
         if (hit < 0) return;
         chosen.turn[hit] = atan2f(y, x);
         *changed = true;
@@ -230,7 +239,7 @@ static bool move(const Plane *p, Fx *f)
         HaloPoint *h = &f->point[chosen.point];
         if (relief) h->color = (h->color & 0xFFFFFF) | (u32)fclamp(held.from[0] - dy / relief_rise(&look, p) * 255 * slow, 0, 255) << 24;
         else {
-            HaloPoint q = { (in.x + held.off[0] - p->cx) / p->r, (p->cy - in.y - held.off[1]) / p->r, h->color };
+            HaloPoint q = { (in.x + held.off[0] - p->cx) / p->r, (p->cy - in.y - held.off[1]) / p->r, h->color, h->mix };
             /* the middle and the ends are easy to find */
             float d = hypotf(q.x, q.y);
             if (d * p->r < dp(5)) q.x = q.y = 0;
@@ -310,6 +319,7 @@ static bool plane(Rect r, Fx *f, int i, u32 layer, bool *dragged)
                 draw_line(x, y, along, foot, dp(1), color_alpha(k == on ? theme.accent : 0xFFFFFFFF, .6f));
             }
             relief_knob(x, y, dp(k == hot || k == on ? 7 : 6), f->point[k].color, k == on, j ? .55f : 1);
+            if (f->point[k].mix) draw_arc(x, y, dp(2.6f), dp(1.2f), 0, 2 * IRO_PI, color_alpha(luminous(f->point[k].color) ? 0xFF000000 : 0xFFFFFFFF, j ? .55f : 1));
         }
     }
     if (a.held && said[0]) {                    /* while it is dragged there are no tips */
@@ -320,70 +330,6 @@ static bool plane(Rect r, Fx *f, int i, u32 layer, bool *dragged)
     }
     if (hot >= 0) ui_set_cursor(relief ? CURSOR_NS : CURSOR_HAND);
     else if (a.hot && !relief && ui_active() != id && hypotf(in.x - p.cx, in.y - p.cy) < p.r && hypotf(in.x - mx, in.y - my) > dp(14)) ui_set_cursor(CURSOR_CROSS);
-    return changed;
-}
-
-/* ---- those already made ---- */
-
-static struct { u32 layer; int fx, what; bool ready, naming; } want;
-enum { SAVE = 1000, FORGET = 2000 };
-static void pick(void *u) { want.what = (int)(intptr_t)u; want.ready = true; }
-
-static MenuItem item(const char *label, int group, int what)
-{
-    MenuItem m = { .group = group, .run = pick, .user = (void *)(intptr_t)what };
-    str_copy(m.label, sizeof m.label, label);
-    return m;
-}
-
-static int forgetting(const char *name, MenuItem *out, int cap)
-{
-    int n = 0;
-    (void)name;
-    for (; n < halos_count() && n < cap; n++) out[n] = item(halos_name(n), 0, FORGET + n);
-    return n;
-}
-
-static bool made(Rect r, Fx *f, int i, u32 layer)
-{
-    bool mine = want.layer == layer && want.fx == i, changed = false;
-    u32 field = ui_id("name", i);
-    static bool typing;
-    if (mine && want.ready) {
-        want.ready = false;
-        ui_dirty_all();
-        if (want.what == SAVE) {
-            char name[64];
-            snprintf(name, sizeof name, "%s %d", tr("fx.halo"), halos_count() + 1);
-            want.naming = typing = true;
-            text_field_begin(field, name);
-        }
-        else if (want.what >= FORGET) halos_forget(want.what - FORGET);
-        else {
-            Fx like = want.what < HALO_PRESETS ? halo_preset(want.what) : want.what - HALO_PRESETS < halos_count() ? *halos_at(want.what - HALO_PRESETS) : *f;
-            halo_dress(f, &like);
-            if (chosen.layer == layer && chosen.fx == i) forget_all();
-            changed = true;
-        }
-    }
-    if (mine && want.naming) {
-        char name[64] = "";
-        if (text_field(field, r, name, sizeof name, ALIGN_LEFT) && name[0]) halos_keep(name, f);
-        if (!text_field_open(field)) { want.naming = false; ui_dirty_all(); }
-        return changed;
-    }
-    if (!button(ui_id("made", i), r, tr("halo.made"), BUTTON_PLAIN, true)) return changed;
-    MenuItem m[64];
-    int n = 0;
-    for (int k = 0; k < HALO_PRESETS; k++) { char key[32]; snprintf(key, sizeof key, "halo.%s", halo_preset_ids[k]); m[n++] = item(tr(key), 0, k); }
-    for (int k = 0; k < halos_count() && n < COUNT(m) - 2; k++) m[n++] = item(halos_name(k), 1, HALO_PRESETS + k);
-    m[n++] = item(tr("halo.keep"), 2, SAVE);
-    if (halos_count()) { m[n] = item(tr("halo.forget"), 2, 0); str_copy(m[n++].sub, sizeof m[0].sub, "halos"); }
-    want.layer = layer;
-    want.fx = i;
-    want.ready = false;
-    menu_set_filler(forgetting);
-    menu_open(m, n, r);
     return changed;
 }
 
@@ -403,16 +349,11 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
     bool changed = false;
     char key[48];
     ours = chosen.layer == layer && chosen.fx == i;
-    Rect top = cut_top(c, dp(ROW_H)), eye = cut_right(&top, dp(ROW_H));
-    cut_right(&top, dp(ROW_GAP));
-    changed |= made(top, f, i, layer);
-    if (icon_button(ui_id("relief", i), eye, "relief", tr("halo.relief"), relief)) { relief = !relief; ui_dirty_all(); }
-    cut_top(c, dp(ROW_GAP));
-
     float w = fmin2(rect_w(*c), dp(300));
     Rect pad = cut_top(c, w);
     float x = floorf((pad.x0 + pad.x1 - w) / 2);
     changed |= plane(rect(x, pad.y0, w, w), f, i, layer, dragged);
+    if (icon_button(ui_id("relief", i), rect(x + w - dp(ROW_H), pad.y0, dp(ROW_H), dp(ROW_H)), "relief", tr("halo.relief"), relief)) { relief = !relief; ui_dirty_all(); }
     cut_top(c, dp(ROW_GAP));
 
     int on = ours && chosen.point < f->points ? chosen.point : -1;
@@ -421,7 +362,7 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
         if (recolor) {
             u32 to = (p->color & 0xFF000000) | (color_rgb() & 0xFFFFFF);
             recolor = false;
-            if (to != p->color) { p->color = to; changed = *dragged = true; }
+            if (to != p->color) { p->color = to; p->mix = 0; changed = *dragged = true; }
         }
         Rect row = cut_top(c, dp(ROW_H)), sw = cut_left(&row, dp(ROW_H));
         Act a = ui_act(ui_id("ink", i), sw);
@@ -433,11 +374,20 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
         if (small_button(ui_id("remove", i), cut_right(&row, dp(ROW_H)), "clear", tr("halo.remove"), true)) { take_out(f, on); changed = true; }
         else {
             double o = (double)(p->color >> 24) / 2.55;
+            cut_right(&row, dp(2));
+            if (icon_button(ui_id("mix", i), cut_right(&row, dp(ROW_H)), "mix", tr("halo.mix"), p->mix != 0)) {
+                p->mix = !p->mix;
+                halo_mix(f);
+                pick_point(f, on);
+                changed = true;
+            }
             cut_right(&row, dp(ROW_GAP));
             if (value_field(ui_id("strength", i), cut_left(&row, fmin2(rect_w(row), dp(118))), tr("halo.opacity"), &o, 0, 100, false, " %")) { p->color = (p->color & 0xFFFFFF) | (u32)(o * 2.55 + .5) << 24; changed = *dragged = true; }
         }
         cut_top(c, dp(ROW_GAP));
     } else cut_top(c, draw_paragraph(*c, TEXT_SMALL, theme.muted, tr(relief ? "halo.turn.hint" : "halo.hint"), true) + dp(ROW_GAP));
+
+    if (halo_shelf(c, f, i, layer)) { if (ours) forget_all(); changed = true; }
 
     if (section(c, "halo.reach")) {
         Even even = (Even)f->v[HALO_SYMMETRY];
@@ -474,6 +424,7 @@ bool halo_editor(Rect *c, Fx *f, int i, u32 layer, bool *dragged)
         if (value_next(&lit, ui_id("light", i * 16 + k), tr(key), &d, v->lo, v->hi, v->curve > 1, v->unit)) { f->v[k] = (float)d; changed = *dragged = true; }
     }
 
+    if (changed) halo_mix(f);
     if (!section(c, "halo.joins")) return changed;
     const char *modes[BLEND_COUNT];
     u8 groups[BLEND_COUNT];

@@ -1,5 +1,6 @@
 #include "doc/blend.h"
 #include "doc/effects.h"
+#include "doc/fill.h"
 #include "doc/halo.h"
 #include "platform/win.h"
 
@@ -12,7 +13,21 @@ const FxInfo fx_info[FX_KINDS] = {
         { "inside", 0, 0, 0, 0, "" }, { "islands", 0, 0, 0, 0, "" }, { "tips", 0, 100, 0, 1, " %" }, { "hollows", 0, 100, 0, 1, " %" }, { "light", 100, 400, 100, 1, " %" } } },
     { "color", 5, { { "warmth", -100, 100, 0, 1, "" }, { "tint", -100, 100, 0, 1, "" }, { "exposure", -5, 5, 0, 1, " EV" }, { "contrast", -100, 100, 0, 1, "" }, { "saturation", -100, 100, 0, 1, "" } } },
     { "levels", 5, { { "black", 0, 254, 0, 1, "" }, { "middle", .1f, 10, 1, 3, "" }, { "white", 1, 255, 255, 1, "" }, { "darkest", 0, 255, 0, 1, "" }, { "lightest", 0, 255, 255, 1, "" } } },
+    { "fill", 8, { { "shape", 0, FILL_SHAPES - 1, FILL_SOLID, 1, "" }, { "relative", 0, FILL_FRAMES - 1, FILL_CONTENT, 1, "" }, { "blend", 0, BLEND_COUNT - 1, BLEND_NORMAL, 1, "" }, { "opacity", 0, 100, 100, 1, " %" },
+        { "angle", -360, 360, 90, 1, "\xC2\xB0" }, { "scale", 1, 1000, 100, 3, " %" }, { "x", -200, 200, 0, 1, " %" }, { "y", -200, 200, 0, 1, " %" } } },
 };
+
+const char *const *fx_words(FxKind kind, int value, int *n)
+{
+    *n = BLEND_COUNT;
+    if (kind == FX_HALO ? value == HALO_BLEND : kind == FX_FILL && value == FILL_BLEND) return blend_ids;
+    *n = EVEN_COUNT;
+    if (kind == FX_HALO && value == HALO_SYMMETRY) return even_ids;
+    *n = FILL_SHAPES;
+    if (kind == FX_FILL && value == FILL_SHAPE) return fill_shape_ids;
+    *n = FILL_FRAMES;
+    return kind == FX_FILL && value == FILL_FRAME ? fill_frame_ids : NULL;
+}
 
 Fx fx_usual(FxKind kind)
 {
@@ -21,6 +36,7 @@ Fx fx_usual(FxKind kind)
     memset(&f, 0, sizeof f);
     f.kind = kind;
     for (int i = 0; i < fx_info[kind].values; i++) f.v[i] = fx_info[kind].value[i].usual;
+    if (kind == FX_FILL) { f.points = 2; f.point[0].color = 0xFF000000u; f.point[1] = (HaloPoint){ 1, 0, 0xFFFFFFFFu, 0 }; }
     return f;
 }
 
@@ -32,9 +48,11 @@ void fx_tidy(Fx *f)
         else if (v->lo == v->hi) f->v[i] = f->v[i] != 0;
         else f->v[i] = f->v[i] >= v->lo ? fmin2(f->v[i], v->hi) : v->lo;
     }
-    f->points = f->kind == FX_HALO ? iclamp(f->points, 0, HALO_POINTS) : 0;
+    f->points = f->kind == FX_HALO || f->kind == FX_FILL ? iclamp(f->points, 0, HALO_POINTS) : 0;
+    if (f->kind == FX_FILL) { fill_tidy(f); return; }
     if (f->kind == FX_HALO) { f->v[HALO_BLEND] = floorf(f->v[HALO_BLEND]); f->v[HALO_SYMMETRY] = floorf(f->v[HALO_SYMMETRY]); }
-    for (int i = 0; i < f->points; i++) halo_keep(f, &f->point[i]);
+    for (int i = 0; i < f->points; i++) { f->point[i].mix = f->point[i].mix != 0; halo_keep(f, &f->point[i]); }
+    if (f->kind == FX_HALO) halo_mix(f);
 }
 
 Effects *effects_new(const Effects *like)

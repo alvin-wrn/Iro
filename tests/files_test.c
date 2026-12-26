@@ -208,6 +208,8 @@ static void projects(const Project *p)
     char *data = fs_read(file("a.iro"), &n);
     CHECK(data != NULL);
     int opened = 0;
+    double look[4] = { 0 };                         /* the small picture of it: only that is let be wrong */
+    for (size_t i = n / 2; i + 100 < n; i++) if (!memcmp(data + i, "\"preview\"", 9)) { CHECK(sscanf(data + i + 9, ": [ %lf , %lf , %lf , %lf", &look[0], &look[1], &look[2], &look[3]) == 4); break; }
     u32 seed = 7;
     for (int i = 0; i < 60; i++) {
         seed = seed * 1664525 + 1013904223;
@@ -215,11 +217,11 @@ static void projects(const Project *p)
         data[at] ^= 0x15;
         fs_write(file("b.iro"), data, n);
         q = project_load(file("b.iro"), &why);
-        opened += q != NULL;
+        opened += q && ((double)at < look[2] || (double)at >= look[2] + look[3]);
         project_free(q);
         data[at] ^= 0x15;
     }
-    CHECK(opened <= 6);                             /* the few bytes nobody looks at */
+    CHECK(look[3] > 0 && !opened);
     fs_write(file("b.iro"), data, n / 2);
     CHECK(!project_load(file("b.iro"), &why) && !strcmp(why, "file.error.broken"));
     CHECK(!project_load(file("none.iro"), &why) && !strcmp(why, "file.error.read"));
