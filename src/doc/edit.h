@@ -73,6 +73,7 @@ typedef enum {
     EDIT_RELATION_ADD,      /* relation, with its id if it has it already; b, c: for the ends that are layers, which spot of what they have (0 to 8 by rows, 4 the middle), when they do not say it */
     EDIT_RELATION_VALUE,    /* a: its id; v: how much from now on; less than 0, on the other side */
     EDIT_RELATION_DELETE,   /* a: its id, or 0 for all */
+    EDIT_RELATION_PLACE,    /* a: its id; v: its `away`, where its number is seen */
     /* how layers, guides and groups are arranged; node: the id of which one, or ids: of several */
     EDIT_NODE_MOVE,         /* up: the group it goes in, the layer a guide goes with, or 0; before: which one it goes over, or 0, under all */
     EDIT_NODE_NAME,         /* text */

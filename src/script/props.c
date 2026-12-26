@@ -747,6 +747,7 @@ static bool get_relation(Script *s, const Spot *o, const char *name, Value *out)
     const Relation *r = o->r;
     if (IS("kind")) WORDS(relation_ids[r->kind]);
     if (IS("value")) NUMBER(r->value);
+    if (IS("offset")) NUMBER(r->away);
     if (IS("from") || IS("to")) {
         const End *e = *name == 'f' ? &r->a : &r->b;
         if (e->kind == END_ORIGIN) WORDS("origin");
@@ -805,7 +806,8 @@ bool prop_set(Script *s, Thing t, const char *name, const Value *v)
     case T_EFFECT: return set_effect(s, &o, name, v);
     case T_LETTER: return set_letter(s, &o, name, v);
     case T_NODE: return set_form_node(s, &o, name, v);
-    case T_RELATION: return IS("value") && script_number(s, v, name, &n) && host_edit(s, (Edit){ .kind = EDIT_RELATION_VALUE, .canvas = o.c->id, .a = (int)o.r->id, .v = n }, false);
+    case T_RELATION: if (IS("offset")) return script_number(s, v, name, &n) && host_edit(s, (Edit){ .kind = EDIT_RELATION_PLACE, .canvas = o.c->id, .a = (int)o.r->id, .v = n }, false);
+        return IS("value") && script_number(s, v, name, &n) && host_edit(s, (Edit){ .kind = EDIT_RELATION_VALUE, .canvas = o.c->id, .a = (int)o.r->id, .v = n }, false);
     default: return false;
     }
 }
@@ -824,7 +826,7 @@ const char *host_properties(const Project *p, u32 id)
         return o.l->origin && o.l->origin->kind == ORIGIN_TEXT ? "x y text size color width height opacity leading tracking wrap align font style visible name blend" : "x y width height opacity visible name blend";
     case T_GUIDE: return o.g->shape == GUIDE_LINE ? o.g->length ? "x y x2 y2 length angle color visible name" : "x y angle length color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
     case T_GROUP: return "visible locked name";
-    case T_RELATION: return "value";
+    case T_RELATION: return "value offset";
     case T_LETTER: return "advance path name";
     case T_NODE: return "x y in_x in_y out_x out_y";
     case T_EFFECT:

@@ -13,7 +13,7 @@ static Aim of_spot(const RefFrame *f, double aspect, End end, int spot)
     a.end.x = a.x;
     a.end.y = a.y;
     a.end.angle = angle;
-    if (a.line) a.g = guide_line(a.x, a.y, angle);
+    if (a.line) { a.g = guide_line(a.x, a.y, angle); refs_ends(f, spot, a.ends); }
     return a;
 }
 
@@ -44,23 +44,62 @@ const Aims *aims_of(const Canvas *c, double aspect, bool guides, bool refs)
     return &list;
 }
 
+/* Something of the layer may be under the pointer. */
+static bool near_layer(const Layer *l, float reach)
+{
+    for (int i = 0; i < 4; i++) {
+        float sx = in.x + (i & 1 ? reach : -reach), sy = in.y + (i & 2 ? reach : -reach);
+        if (store_get(l->store, (int)floorf(view_back_x(sx, sy) / TILE), (int)floorf(view_back_y(sx, sy) / TILE))) return true;
+    }
+    return false;
+}
+
+/* What can be clicked although it is not drawn: sides, corners and the middle. */
+static void add_edges(const Canvas *c, double aspect, float reach)
+{
+    const int plain = REFS_CORNERS | REFS_SIDES | REFS_CENTER;
+    RefFrame f;
+    refs_canvas(c, &f);
+    add_refs(&f, aspect, plain & ~c->marks, 0);
+    for (int i = 0; i < c->layer.n; i++) {
+        const Layer *l = &c->layer.v[i];
+        if (layer_unseen(l) || (c->layer.n > 64 && !near_layer(l, reach))) continue;
+        if (refs_known(c, l, &f)) add_refs(&f, aspect, plain & ~l->marks, l->id);
+    }
+}
+
 static float away(double x, double y) { return hypotf(view_x(x, y) - in.x, view_y(x, y) - in.y); }
+
+/* As it is seen, and only as long as it is. */
+static float away_side(double (*e)[2])
+{
+    float x = view_x(e[0][0], e[0][1]), y = view_y(e[0][0], e[0][1]), dx = view_x(e[1][0], e[1][1]) - x, dy = view_y(e[1][0], e[1][1]) - y;
+    float n = dx * dx + dy * dy, t = n > 0 ? fclamp(((in.x - x) * dx + (in.y - y) * dy) / n, 0, 1) : 0;
+    return hypotf(x + t * dx - in.x, y + t * dy - in.y);
+}
+
+/* In the middle of something long it is the line what is looked for: that point only from near. */
+static bool is_middle(const Aim *a) { return a->ref ? a->group == 1 : a->end.kind == END_GUIDE && a->end.part == KEY_MIDDLE && a->g.shape == GUIDE_LINE; }
 
 bool aims_at(const Canvas *c, double aspect, float reach, bool (*good)(const Canvas *c, const Aim *a), Aim *out)
 {
     const Aims *all = aims_of(c, aspect, true, true);
+    add_edges(c, aspect, reach);
     float best = reach * 1.4f;
     int found = -1;
     double x, y, mx = view_back_x(in.x, in.y), my = view_back_y(in.x, in.y);
     for (int i = 0; i < all->n; i++) {
         float d = all->v[i].line ? best : away(all->v[i].x, all->v[i].y);
+        if (is_middle(&all->v[i]) && d > reach * .5f) continue;
         if (d < best && (!good || good(c, &all->v[i]))) { best = d; found = i; }
     }
     if (found < 0) best = reach;
     for (int i = 0, was = found; was < 0 && i < all->n; i++) {
         if (!all->v[i].line) continue;
-        guide_closest(&all->v[i].g, aspect, mx, my, &x, &y);
-        float d = away(x, y);
+        if (!all->v[i].ref) guide_closest(&all->v[i].g, aspect, mx, my, &x, &y);
+        double e[2][2];
+        memcpy(e, all->v[i].ends, sizeof e);
+        float d = all->v[i].ref ? away_side(e) : away(x, y);
         if (d < best && (!good || good(c, &all->v[i]))) { best = d; found = i; }
     }
     if (found >= 0) *out = all->v[found];
@@ -117,5 +156,9 @@ void aims_draw(const Canvas *c, double aspect)
 
 void aims_mark(const Aim *a, double aspect, u32 color)
 {
-    if (a->line) guides_shape(&a->g, aspect, color); else guides_dot(a->x, a->y, 5, color);
+    if (a->line && a->ref) {
+        float x0 = view_x(a->ends[0][0], a->ends[0][1]), y0 = view_y(a->ends[0][0], a->ends[0][1]), x1 = view_x(a->ends[1][0], a->ends[1][1]), y1 = view_y(a->ends[1][0], a->ends[1][1]);
+        draw_line(x0, y0, x1, y1, 3.5f, 0x50000000);
+        draw_line(x0, y0, x1, y1, 2, color);
+    } else if (a->line) guides_shape(&a->g, aspect, color); else guides_dot(a->x, a->y, 5, color);
 }

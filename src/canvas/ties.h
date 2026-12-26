@@ -10,10 +10,11 @@ typedef struct {
     int n;
     int way;                    /* between two points: how the distance is taken */
 
+    bool placing;               /* one is being put with the mouse: the others do not take it */
     bool relating;              /* that tool is in use: everything that ties is seen */
     u32 chosen;                 /* the relation */
 } Ties;
-enum { TIE_BOTH, TIE_X, TIE_Y, TIE_STRAIGHT, TIE_WAYS };         /* both: one distance sideways and one downwards, at once */
+enum { TIE_POINTER, TIE_BOTH, TIE_X, TIE_Y, TIE_STRAIGHT, TIE_WAYS };         /* pointer: where it is put says it; both: one distance sideways and one downwards, at once */
 extern Ties ties;
 
 typedef enum { ANGLE_DEGREES, ANGLE_RADIANS, ANGLE_GRADS, ANGLE_TURNS, ANGLE_UNITS } AngleUnit;
@@ -26,6 +27,13 @@ bool ties_pair(const Canvas *c, End *a, End *b);         /* the two that were ch
 bool ties_join(const Project *p, const Canvas *c, RelationKind kind, End a, End b);      /* it makes sense between those two */
 bool ties_can(const Project *p, const Canvas *c, RelationKind kind);
 void ties_add(const Project *p, const Canvas *c, RelationKind kind);     /* and its value is written on the canvas as soon as it is there */
+
+/* One that is not there yet, as the pointer would leave it: which angle of the four, whether it is measured
+   sideways, downwards or along itself, and where its number is seen. False when it cannot be. */
+bool ties_aim(const Project *p, const Canvas *c, RelationKind kind, const End *a, const End *b, Relation *out);     /* b: NULL, how long a is */
+void ties_preview(const Project *p, const Canvas *c, const Relation *r);
+/* Adds it, and its value is written there; typed: what was written for it already, or "". */
+void ties_put(const Relation *r, const char *typed);
 
 void ties_remove(void);                 /* the chosen relation */
 void ties_edit(void);                   /* writes its value on the canvas */

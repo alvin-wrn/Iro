@@ -846,8 +846,6 @@
   "relate.second": "Choose the second one",
   "relate.both": "X and Y",
   "relate.straight": "Straight",
-  "relate.hint": "Click both things on the canvas: guides, their ends or the references that are seen. Only what can be related this way lights up.",
-  "relate.hint.distance": "Click two things on the canvas and type how far apart they are. The same line twice measures its length. Two lines that are not parallel are measured by their angle.",
   "spot.0": "top left corner",
   "spot.1": "middle of the top side",
   "spot.2": "top right corner",
@@ -969,5 +967,9 @@
   "export.picked": "What is chosen",
   "export.trim": "Trim to what it takes up",
   "export.each": "A file for each layer or group",
-  "export.error.empty": "There is nothing to export in what is chosen"
+  "export.error.empty": "There is nothing to export in what is chosen",
+  "relate.pointer": "Pointer",
+  "relate.hint": "Click both things on the canvas: guides, their ends, or the sides and corners of layers and of the canvas. Only what can be tied like that lights up.",
+  "relate.hint.distance": "Click a line and the dimension of its length follows the pointer: over or under it measures in X, beside it in Y, and near it, straight. A click leaves it there; Enter accepts it and a number changes it. Click another thing to measure what is between them. Fixing a side of a layer stretches it.",
+  "relate.hint.angle": "Click two lines: guides, or sides of layers or of the canvas. The arc follows the pointer through the four angles they make. A click leaves it there; Enter accepts it and a number changes it."
 }

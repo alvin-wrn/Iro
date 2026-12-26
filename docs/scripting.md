@@ -115,7 +115,7 @@ print(doc.pixel(10, 10), t.color.hue)
 | Copy or mirror, besides | `axis mirror angle scale dx dy`, *`of`* |
 | Guide | `name x y angle color visible locked parent layer`, *`kind`*; a line, `length` (0: it has no ends) and, when it has ends, `x2 y2`; an arc, `radius sweep`; a curve, `points closed curve` |
 | Group | `name visible locked parent` |
-| Relation | `value`, *`kind from to from_point to_point`* |
+| Relation | `value offset` (how far from what it measures its number is seen; 0, wherever it fits), *`kind from to from_point to_point`* |
 | Effect | `on index`, *`kind layer`*, and its own |
 
 `index` counts layers from the bottom, and `doc.layers` goes in that order. `paper` is a colour or `none`.
@@ -230,7 +230,7 @@ margin.value = doc.width / 2
 
 ### Places to tie things by
 
-The places of the canvas are written as they are: `doc.relate("distance", guide, "bottom left", 50, along = "x")`. Those of a layer, or of a guide, go in `from` and `to`.
+The places of the canvas are written as they are: `doc.relate("distance", guide, "bottom left", 50, along = "x")`. Those of a layer, or of a guide, go in `from` and `to`. Between two places of the same layer it is how big the layer is, and stretches it: `doc.relate("distance", a, a, 300, from = "top left", to = "top right")`.
 
 - Of the canvas and of layers: `top left` (in the canvas it is `origin`), `top`, `top right`, `left`, `center`, `right`, `bottom left`, `bottom`, `bottom right`; and these lines: `left side`, `top side`, `right side`, `bottom side`, `vertical middle`, `horizontal middle`, `diagonal down`, `diagonal up`
 - Of a line with ends or an arc: `start end middle`; of a circle: `center right top left bottom`; of a curve, the number of its point, from 0

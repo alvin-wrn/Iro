@@ -311,6 +311,7 @@ static void index_relations(JsonOut *w, const Canvas *c)
         index_end(w, "to", c, &r->b);
         if (r->kind == REL_DISTANCE || r->kind == REL_ANGLE) jw_num(w, "value", r->value);
         if (r->inside) jw_bool(w, "inside", true);
+        if (r->away) jw_num(w, "away", r->away);
         jw_end(w, '}');
     }
     jw_end(w, ']');
@@ -820,6 +821,8 @@ static void read_ties(const Json *cj, Canvas *c, double aspect)
         RelationKind kind = r.kind;
         if (!relation_tidy(c, aspect, &r) || r.kind != kind) continue;
         r.inside = json_bool(j, "inside", r.inside);
+        r.away = json_num(j, "away", 0);
+        if (!isfinite(r.away) || fabs(r.away) > 1e6) r.away = 0;
         if (isfinite(value) && (!relation_measure(c, aspect, &r, &now) || fabs(now - value) > .01)) continue;
         vec_push(&c->relation, r);
     }

@@ -3,7 +3,8 @@
 
    Between lines, circles and points. A guide is a line, a circle or a curve, or one of its key places, that is a
    point; the origin and the points of the canvas are points, and for angles the horizontal, and its sides are lines; a layer has the same places as the canvas, and they
-   move with it and with what is painted on it. Layers never change size, nor circles. */
+   move with it and with what is painted on it. Circles never change size, and layers
+   only when how long one of their sides is was said. */
 #ifndef IRO_DOC_RELATION_H
 #define IRO_DOC_RELATION_H
 
@@ -43,6 +44,8 @@ typedef struct {
     End a, b;
     double value;                       /* pixels, never negative; or degrees from a to b, 0 to 180 */
     bool inside;                        /* of two circles that touch: one is in the other; of an angle: it is from b to a */
+    double away;                        /* where its number is seen, in pixels: from what is measured, on that side; of an angle, how far
+                                           the arc is from where they cross, and less than 0 on the other side of it. 0: wherever it fits */
 } Relation;
 
 struct Canvas;
@@ -61,6 +64,11 @@ bool relation_place(const struct Canvas *c, double aspect, const Relation *r, do
 /* The dimension that says how long that line is, or NULL. */
 const Relation *relation_length(const struct Canvas *c, u32 guide);
 
+/* The two corners that say how long a side of a layer is, or the ends of a guide. False when that has no length. */
+bool relation_ends(const struct Canvas *c, double aspect, const End *line, End *a, End *b);
+/* Between two places of the same layer: it is as big as that says. */
+static inline bool relation_sizes(const Relation *r) { return r->a.kind == END_LAYER && r->b.kind == END_LAYER && r->a.id == r->b.id; }
+
 /* The layer whose place decides that of this one: itself, or the one it goes with. */
 u32 relation_root(const struct Canvas *c, u32 layer);
 
@@ -75,7 +83,7 @@ bool relations_solve(struct Canvas *c, const struct Canvas *was, double aspect, 
 /* Those layers, one bool for each, went there: so do their guides and their points. */
 void relations_carry(struct Canvas *c, const bool *which, const double m[6], double aspect);
 /* Those that cannot be true together with this one. Returns how many. */
-int relations_against(const struct Canvas *c, const struct Canvas *was, double aspect, u32 id, u32 *out, int most);
+int relations_against(struct Canvas *c, const struct Canvas *was, double aspect, u32 id, u32 *out, int most);
 /* All of the canvas went somewhere else, and with it the values. */
 void relations_measure(struct Canvas *c, double aspect);
 

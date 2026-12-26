@@ -846,8 +846,6 @@
   "relate.second": "Escolha o segundo",
   "relate.both": "X e Y",
   "relate.straight": "Reta",
-  "relate.hint": "Clique nas duas coisas na tela: guias, seus extremos ou as referências visíveis. Só se ilumina o que pode ser relacionado assim.",
-  "relate.hint.distance": "Clique em duas coisas na tela e escreva a distância entre elas. A mesma reta duas vezes mede seu comprimento. Duas retas que não são paralelas se medem pelo ângulo.",
   "spot.0": "canto superior esquerdo",
   "spot.1": "centro do lado superior",
   "spot.2": "canto superior direito",
@@ -969,5 +967,9 @@
   "export.picked": "O escolhido",
   "export.trim": "Recortar ao que ocupa",
   "export.each": "Um arquivo por camada ou grupo",
-  "export.error.empty": "Não há nada para exportar no escolhido"
+  "export.error.empty": "Não há nada para exportar no escolhido",
+  "relate.pointer": "Cursor",
+  "relate.hint": "Clique nas duas coisas na tela: guias, suas pontas, ou as bordas e os cantos das camadas e da tela. Só acende o que pode ser relacionado assim.",
+  "relate.hint.distance": "Clique em uma reta e a cota do seu comprimento segue o cursor: acima ou abaixo mede em X, dos lados em Y, e perto dela, reta. Um clique a deixa ali; Enter aceita e um número muda. Clique em outra coisa para medir o que as separa. Fixar uma borda de uma camada a estica.",
+  "relate.hint.angle": "Clique em duas retas: guias ou bordas de camadas ou da tela. O arco segue o cursor pelos quatro ângulos que elas formam. Um clique o deixa ali; Enter aceita e um número muda."
 }

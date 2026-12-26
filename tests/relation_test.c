@@ -575,6 +575,63 @@ static void references(void)
     CHECK(good && !why_not);
 }
 
+/* The side of a layer is as long as somebody said, and the layer with it. */
+static void sizes(void)
+{
+    int box[4], was[4];
+    open_new(1200, 900);
+    stroke(300, 300, 500, 400, 0xFFFF0000);
+    store_bounds(l_(0)->store, was);
+    double w = was[2] - was[0], h = was[3] - was[1];
+    tie(REL_DISTANCE, ref(0, 0), ref(0, 2), NAN, 0);
+    CHECK(!why_not && now()->relation.n == 1 && near_(r_(0)->value, w, 1e-6) && all_true());
+    value(0, 400);
+    CHECK(!why_not && all_true() && store_bounds(l_(0)->store, box) && near_(box[2] - box[0], 400, 2) && near_(box[3] - box[1], h, 2) && near_(box[0], was[0], 1));
+    tie(REL_DISTANCE, ref(0, 0), ref(0, 6), NAN, ALONG_Y);
+    value(1, 50);
+    CHECK(!why_not && all_true() && store_bounds(l_(0)->store, box) && near_(box[2] - box[0], 400, 2) && near_(box[3] - box[1], 50, 2));
+    /* it is moved as it is, and somebody who makes it bigger does not */
+    edit_do((Edit){ .kind = EDIT_LAYER_SHIFT, .layer = l_(0)->id, .a = 40, .b = 30 });
+    CHECK(all_true() && store_bounds(l_(0)->store, box) && near_(box[0], was[0] + 40, 3) && near_(box[2] - box[0], 400, 2));
+    edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .layer = l_(0)->id, .m = { 0, 2, 2 }, .b = 1 });
+    CHECK(all_true() && store_bounds(l_(0)->store, box) && near_(box[2] - box[0], 400, 3) && near_(box[3] - box[1], 50, 3));
+    /* turned, its sides are as long */
+    edit_do((Edit){ .kind = EDIT_RELATION_DELETE, .a = (int)r_(1)->id });
+    edit_do((Edit){ .kind = EDIT_LAYER_SCALE, .layer = l_(0)->id, .m = { 30, 1, 1 }, .b = 1 });
+    CHECK(all_true() && near_(r_(0)->value, 400, 1e-9));
+    value(0, 200);
+    RefFrame f;
+    refs_layer(now(), l_(0), &f);
+    CHECK(!why_not && all_true() && near_(f.x1 - f.x0, 200, 3) && near_(refs_angle(now(), l_(0)), 30, 1e-6));
+    /* with one side tied to a guide it grows to the other one */
+    open_new(1200, 900);
+    stroke(300, 300, 500, 400, 0xFFFF0000);
+    store_bounds(l_(0)->store, was);
+    guide(guide_line(was[2], 0, 90));
+    tie(REL_JOIN, gu(0), ref(0, SPOT_RIGHT), 0, 0);
+    tie(REL_DISTANCE, ref(0, 0), ref(0, 2), NAN, 0);
+    edit_do((Edit){ .kind = EDIT_NODE_LOCKED, .node = g_(0)->id, .a = 1 });
+    value(1, 300);
+    CHECK(!why_not && all_true() && store_bounds(l_(0)->store, box) && near_(box[2] - box[0], 300, 2) && near_(box[2], was[2], 2));
+    /* one that is locked is not stretched, and nothing changes */
+    edit_do((Edit){ .kind = EDIT_LAYER_LOCKED, .layer = l_(0)->id, .a = 1 });
+    value(1, 100);
+    CHECK(said("relation.against") && all_true() && near_(r_(1)->value, 300, 1e-9) && store_bounds(l_(0)->store, was) && !memcmp(was, box, sizeof box));
+    /* only as wide as that, whatever its angle; and where the number is seen is kept */
+    open_new(1200, 900);
+    guide((Guide){ .shape = GUIDE_LINE, .x = 100, .y = 500, .angle = 45, .length = 200 });
+    tie(REL_DISTANCE, key(0, KEY_START), key(0, KEY_END), NAN, ALONG_X);
+    value(0, 300);
+    double x0, y0, x1, y1;
+    place(0, KEY_START, &x0, &y0);
+    place(0, KEY_END, &x1, &y1);
+    CHECK(!why_not && all_true() && near_(fabs(x1 - x0), 300, 1e-5) && near_(x0, 100, 1e-5) && near_(y0, 500, 1e-5));
+    edit_do((Edit){ .kind = EDIT_RELATION_PLACE, .a = (int)r_(0)->id, .v = -35 });
+    CHECK(near_(r_(0)->away, -35, 1e-12));
+    paint_undo();
+    CHECK(near_(r_(0)->away, 0, 1e-12));
+}
+
 static void lives(void)
 {
     open_new(900, 700);
@@ -677,6 +734,7 @@ int main(void)
     layers();
     references();
     lives();
+    sizes();
     paint_stop();
     project_set_current(NULL);
     jobs_stop();

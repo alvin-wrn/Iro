@@ -109,6 +109,15 @@ static Picture part_of(const char *how, const char *name)
 
 static u32 dot(const Picture *q, int x, int y) { return q->px && x < q->w && y < q->h ? q->px[(size_t)y * (size_t)q->w + (size_t)x] : 0x12345678; }
 
+/* How big a layer is, said as a relation. */
+static void as_long(void)
+{
+    open_new();
+    CHECK(gives("a = Shape(\"rectangle\", 100, 100, 200, 100, color = #ff0000)\nd = doc.relate(\"distance\", a, a, 300, from = \"top left\", to = \"top right\")\nd.offset = -20\nprint(a.x, a.width, a.height, d.value, d.offset)", "100 300 100 300 -20"));
+    CHECK(at(395, 150) == 0xFF0000 && at(405, 150) == 0xFFFFFF);
+    CHECK(gives("side = 150\nd.value = side\na.width", "150") && gives("side = 250\na.width", "250"));
+}
+
 static void parts(void)
 {
     open_new();
@@ -452,6 +461,7 @@ static void files(void)
     /* a template, without opening it */
     drawings();
     parts();
+    as_long();
     paint_stop();
     session_end();
     static const char *const set[] = { "title = \"By itself\"", "doc.width = 320" };

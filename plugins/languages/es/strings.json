@@ -846,8 +846,6 @@
   "relate.second": "Elige lo segundo",
   "relate.both": "X e Y",
   "relate.straight": "Recta",
-  "relate.hint": "Pulsa en el lienzo las dos cosas: guías, sus extremos o las referencias que se ven. Solo se ilumina lo que se puede relacionar así.",
-  "relate.hint.distance": "Pulsa en el lienzo dos cosas y escribe cuánto las separa. La misma recta dos veces mide su longitud. Dos rectas que no son paralelas se miden por su ángulo.",
   "spot.0": "esquina superior izquierda",
   "spot.1": "centro del lado superior",
   "spot.2": "esquina superior derecha",
@@ -969,5 +967,9 @@
   "export.picked": "Lo elegido",
   "export.trim": "Recortar a lo que ocupa",
   "export.each": "Un archivo por cada capa o grupo",
-  "export.error.empty": "No hay nada que exportar en lo elegido"
+  "export.error.empty": "No hay nada que exportar en lo elegido",
+  "relate.pointer": "Cursor",
+  "relate.hint": "Pulsa en el lienzo las dos cosas: guías, sus extremos, o los bordes y las esquinas de las capas y del lienzo. Solo se ilumina lo que se puede relacionar así.",
+  "relate.hint.distance": "Pulsa una recta y la cota de su longitud sigue al cursor: encima o debajo mide en X, a los lados en Y, y cerca de ella, recta. Un clic la deja ahí; Intro la acepta y un número la cambia. Si pulsas otra cosa, mide lo que las separa. Fijar un borde de una capa la estira.",
+  "relate.hint.angle": "Pulsa dos rectas: guías o bordes de capas o del lienzo. El arco sigue al cursor por los cuatro ángulos que forman. Un clic lo deja ahí; Intro lo acepta y un número lo cambia."
 }

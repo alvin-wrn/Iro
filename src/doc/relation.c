@@ -209,7 +209,8 @@ static bool makes_sense(const Relation *r, Geo a, Geo b)
 {
     bool still_a = r->a.kind == END_ORIGIN || r->a.kind == END_CANVAS, still_b = r->b.kind == END_ORIGIN || r->b.kind == END_CANVAS;
     if (!a.kind || !b.kind || (still_a && still_b)) return false;
-    /* of the same guide, only how long it is */
+    /* of the same layer, how big it is; of the same guide, only how long */
+    if (relation_sizes(r)) return r->kind == REL_DISTANCE && r->a.part != r->b.part && r->a.part >= 1 && r->b.part >= 1 && r->a.part <= SPOT_LEFT && r->b.part <= SPOT_LEFT;
     if (r->a.kind == r->b.kind && r->a.id == r->b.id) return r->a.kind == END_GUIDE && r->kind == REL_DISTANCE && r->a.part && r->b.part && r->a.part != r->b.part && r->a.part <= KEY_END && r->b.part <= KEY_END;
     if (r->kind == REL_EQUAL) return a.kind == GEO_LINE && b.kind == GEO_LINE && a.length > 0 && b.length > 0;
     if (a.kind == GEO_CURVE || b.kind == GEO_CURVE) {
@@ -297,6 +298,27 @@ bool relation_place(const Canvas *c, double aspect, const Relation *r, double at
     }
     at[0][0] = a.x / aspect; at[0][1] = -a.y;
     at[1][0] = b.x / aspect; at[1][1] = -b.y;
+    return true;
+}
+
+bool relation_ends(const Canvas *c, double aspect, const End *line, End *a, End *b)
+{
+    static const int corner[SPOTS - SPOT_LEFT][2] = { { 0, 6 }, { 0, 2 }, { 2, 8 }, { 6, 8 }, { 1, 7 }, { 3, 5 }, { 0, 8 }, { 6, 2 } };
+    *a = *b = *line;
+    if (line->kind == END_GUIDE) {
+        int i = canvas_find_guide(c, line->id);
+        a->part = KEY_START;
+        b->part = KEY_END;
+        return i >= 0 && !line->part && c->guide.v[i].shape == GUIDE_LINE && c->guide.v[i].length > 0;
+    }
+    if (line->kind != END_LAYER || line->part <= SPOT_LEFT || line->part > SPOTS) return false;
+    int l = canvas_find_layer(c, line->id);
+    RefFrame f;
+    if (l < 0 || !refs_known(c, &c->layer.v[l], &f)) return false;
+    a->part = 1 + corner[line->part - 1 - SPOT_LEFT][0];
+    b->part = 1 + corner[line->part - 1 - SPOT_LEFT][1];
+    refs_place(&f, aspect, a->part - 1, &a->x, &a->y, &a->angle);
+    refs_place(&f, aspect, b->part - 1, &b->x, &b->y, &b->angle);
     return true;
 }
 
@@ -582,7 +604,7 @@ static void write_down(Canvas *c, const Knot *k, LayerMoves *moves)
 }
 
 /* without: a relation that is not looked at, or 0. pin: one more, that lasts only now, or NULL. */
-static bool work_out(const Canvas *c, const Canvas *was, double aspect, const End *held, int n, const Relation *pin, u32 without, Knot *k)
+static bool fit(const Canvas *c, const Canvas *was, double aspect, const End *held, int n, const Relation *pin, u32 without, Knot *k)
 {
     Tie *tie = mem_alloc((size_t)(c->relation.n + 1) * sizeof *tie);
     int ties = 0, used = 0;
@@ -597,7 +619,7 @@ static bool work_out(const Canvas *c, const Canvas *was, double aspect, const En
     }
     for (int i = 0; i < c->relation.n; i++) {
         const Relation *r = &c->relation.v[i];
-        if (r->id == without || !makes_sense(r, end_geo(c, aspect, &r->a), end_geo(c, aspect, &r->b))) continue;
+        if (r->id == without || relation_sizes(r) || !makes_sense(r, end_geo(c, aspect, &r->a), end_geo(c, aspect, &r->b))) continue;
         Relation before = *r;
         bool known = false;
         for (int q = 0; q < was->relation.n; q++) if (was->relation.v[q].id == r->id) { before = was->relation.v[q]; known = true; }
@@ -648,6 +670,84 @@ static bool work_out(const Canvas *c, const Canvas *was, double aspect, const En
 
 static void leave(Knot *k) { mem_free(k->body); mem_free(k->turned); }
 
+/* ---- layers that are as big as somebody said ---- */
+
+/* How a layer has to be stretched for that to be true, around its first place: along the side
+   that is measured, or all of it when what is measured goes across. */
+static bool stretch_of(const Relation *r, double aspect, double k, double m[9])
+{
+    int a = r->a.part - 1, b = r->b.part - 1;
+    double x = (r->b.x - r->a.x) * aspect, y = r->b.y - r->a.y, d = hypot(x, y), s = k - 1;
+    if (!(d > .01) || !isfinite(k) || !(k > 1e-4) || k > 1e4) return false;
+    x /= d;
+    y /= d;
+    bool side = a / 3 == b / 3 || a % 3 == b % 3;
+    memset(m, 0, 9 * sizeof *m);
+    m[0] = side ? 1 + s * x * x : k;
+    m[4] = side ? 1 + s * y * y : k;
+    m[1] = side ? s * x * y / aspect : 0;
+    m[3] = side ? s * x * y * aspect : 0;
+    m[2] = r->a.x - m[0] * r->a.x - m[1] * r->a.y;
+    m[5] = r->a.y - m[3] * r->a.x - m[4] * r->a.y;
+    return true;
+}
+
+static bool layer_goes(const Canvas *c, u32 root)
+{
+    const Layer *l = &c->layer.v[canvas_find_layer(c, root)];
+    return !layer_still(l) && !(l->live.of && l->live.axis);
+}
+
+static bool stretch(Canvas *c, double aspect, u32 without, LayerMoves *moves)
+{
+    bool *which = NULL, good = false, fail = false;
+    for (int turn = 0; turn < 24 && !good && !fail; turn++) {   /* one across another changes it a little */
+        good = true;
+        for (int i = 0; i < c->relation.n && !fail; i++) {
+            const Relation *r = &c->relation.v[i];
+            LayerMove mv = { .turns = true };
+            double now;
+            if (r->id == without || !relation_sizes(r) || r->kind != REL_DISTANCE || !relation_measure(c, aspect, r, &now) || fabs(now - r->value) < 1e-4) continue;
+            mv.layer = relation_root(c, r->a.id);
+            if (r->value < .5 || !mv.layer || !layer_goes(c, mv.layer) || !stretch_of(r, aspect, r->value / now, mv.m)) { fail = true; break; }
+            if (!which) which = mem_alloc((size_t)c->layer.n);
+            for (int q = 0; q < c->layer.n; q++) which[q] = relation_root(c, c->layer.v[q].id) == mv.layer;
+            relations_carry(c, which, mv.m, aspect);
+            vec_push(moves, mv);
+            good = false;
+        }
+    }
+    mem_free(which);
+    return good && !fail;
+}
+
+/* What stretching changes besides the layers, to leave it as it was. */
+typedef struct { Relation *r; Guide *g; bool any; } Before;
+
+static Before keep(const Canvas *c)
+{
+    Before b = { 0 };
+    for (int i = 0; i < c->relation.n; i++) b.any |= relation_sizes(&c->relation.v[i]);
+    if (!b.any) return b;
+    b.r = mem_alloc((size_t)c->relation.n * sizeof *b.r);
+    memcpy(b.r, c->relation.v, (size_t)c->relation.n * sizeof *b.r);
+    b.g = mem_alloc((size_t)(c->guide.n + 1) * sizeof *b.g);
+    for (int i = 0; i < c->guide.n; i++) { b.g[i] = c->guide.v[i]; guide_hold(&b.g[i]); }
+    return b;
+}
+
+static void back(Canvas *c, Before *b, bool again)
+{
+    if (!b->any) return;
+    if (again) memcpy(c->relation.v, b->r, (size_t)c->relation.n * sizeof *b->r);
+    for (int i = 0; i < c->guide.n; i++) {
+        if (again) { Guide g = c->guide.v[i]; c->guide.v[i] = b->g[i]; b->g[i] = g; }
+        guide_leave(&b->g[i]);
+    }
+    mem_free(b->r);
+    mem_free(b->g);
+}
+
 bool relations_solve(Canvas *c, const Canvas *was, double aspect, const End *held, int n, const End *pin, LayerMoves *moves)
 {
     Knot k;
@@ -656,32 +756,42 @@ bool relations_solve(Canvas *c, const Canvas *was, double aspect, const End *hel
         at.a = at.b = *pin;
         at.b.kind = END_KINDS;
     }
-    bool done = work_out(c, was, aspect, held, n, pin ? &at : NULL, 0, &k);
+    Before before = keep(c);
+    int moved_ = moves->n;
+    if (before.any && !stretch(c, aspect, 0, moves)) { back(c, &before, true); moves->n = moved_; return false; }
+    bool done = fit(c, was, aspect, held, n, pin ? &at : NULL, 0, &k);
     if (!done && pin) {                 /* as near as it can go one way or the other */
         double best = 1e300;
         for (int i = ALONG_X; i <= ALONG_Y; i++) {
             Knot one;
             at.along = (Along)i;
-            bool good = work_out(c, was, aspect, held, n, &at, 0, &one);
+            bool good = fit(c, was, aspect, held, n, &at, 0, &one);
             Geo now = good ? moved(&one, &at.a, body_of(&one, &at.a)) : (Geo){ 0 };
             double off = hypot(now.x - at.b.x * aspect, now.y + at.b.y);
             bool better = good && off < best;
             if (better) { leave(&k); k = one; best = off; done = true; } else leave(&one);
         }
     }
-    if (done) write_down(c, &k, moves);
+    if (done) write_down(c, &k, moves); else moves->n = moved_;
+    back(c, &before, !done);
     leave(&k);
     return done;
 }
 
-int relations_against(const Canvas *c, const Canvas *was, double aspect, u32 id, u32 *out, int most)
+int relations_against(Canvas *c, const Canvas *was, double aspect, u32 id, u32 *out, int most)
 {
     int n = 0;
     for (int i = 0; i < c->relation.n && n < most; i++) {
         Knot k;
         if (c->relation.v[i].id == id) continue;
-        if (work_out(c, was, aspect, NULL, 0, NULL, c->relation.v[i].id, &k)) out[n++] = c->relation.v[i].id;
-        leave(&k);
+        LayerMoves moves = { 0 };
+        Before before = keep(c);
+        if (!before.any || stretch(c, aspect, c->relation.v[i].id, &moves)) {
+            if (fit(c, was, aspect, NULL, 0, NULL, c->relation.v[i].id, &k)) out[n++] = c->relation.v[i].id;
+            leave(&k);
+        }
+        back(c, &before, true);
+        vec_free(&moves);
     }
     return n;
 }

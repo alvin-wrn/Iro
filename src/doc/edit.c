@@ -615,7 +615,7 @@ int edit_blamed(u32 id[BLAMED_MOST], u32 *when)
     return n;
 }
 
-static bool cannot(const Canvas *c, const Canvas *was, double aspect, u32 id, const char **refused)
+static bool cannot(Canvas *c, const Canvas *was, double aspect, u32 id, const char **refused)
 {
     u32 v[BLAMED_MOST];
     int n = relations_against(c, was, aspect, id, v, BLAMED_MOST);
@@ -671,6 +671,12 @@ static void refit(Project *p, Canvas *c, const Canvas *was)
     if (c->relation.n && !settle(p, c, was, (End){ .kind = END_ORIGIN }, 0, NULL, NULL)) relations_measure(c, p->aspect);
 }
 
+static bool sized(const Canvas *c, u32 layer)
+{
+    for (int i = 0; i < c->relation.n; i++) if (relation_sizes(&c->relation.v[i]) && c->relation.v[i].a.id == layer) return true;
+    return false;
+}
+
 /* The references of layers are where what is painted is now, and what is tied to them goes with them. */
 static bool follow_refs(Project *p, int i, bool *moved)
 {
@@ -685,6 +691,8 @@ static bool follow_refs(Project *p, int i, bool *moved)
         if (l < 0 || !refs_layer(old, &old->layer.v[l], &f)) continue;
         const double x = e.x, y = e.y, angle = e.angle;
         refs_place(&f, p->aspect, e.part - 1, &e.x, &e.y, &e.angle);
+        /* the pixels of one that is as big as somebody said end where a whole one does */
+        if (sized(old, e.id) && fabs(e.x - x) < 2 && fabs(e.y - y) < 2 && fabs(remainder(e.angle - angle, 180)) < .5) continue;
         if (fabs(e.x - x) < 1e-5 && fabs(e.y - y) < 1e-5 && (e.part <= SPOT_LEFT || fabs(remainder(e.angle - angle, 180)) < 1e-7)) continue;
         if (!c) { was = canvas_ref(p->canvas.v[i]); c = project_edit(p, i); old = was; held = e; }
         if (q) c->relation.v[k].b = e; else c->relation.v[k].a = e;
@@ -1103,6 +1111,11 @@ static bool on_relations(Project *p, int i, const Edit *e, const char **refused)
         if (e->a ? k == old->relation.n : !old->relation.n) return false;
         Canvas *c = project_edit(p, i);
         if (e->a) vec_remove(&c->relation, k); else c->relation.n = 0;
+        return true;
+    }
+    if (k < old->relation.n && e->kind == EDIT_RELATION_PLACE) {
+        if (!isfinite(e->v) || fabs(e->v) > 1e6 || old->relation.v[k].away == e->v) return false;
+        project_edit(p, i)->relation.v[k].away = e->v;
         return true;
     }
     if (k == old->relation.n || !isfinite(e->v) || fabs(e->v) > 1e6 || old->relation.v[k].value == e->v) return false;
