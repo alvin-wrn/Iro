@@ -6,6 +6,7 @@
 #include "doc/dress.h"
 #include "doc/live.h"
 #include "doc/refs.h"
+#include "doc/shape.h"
 #include "files/effects_json.h"
 #include "files/rules_json.h"
 #include "files/resources.h"
@@ -100,6 +101,35 @@ static void hex(JsonOut *w, const char *key, u32 c)
     jw_str(w, key, s);
 }
 
+/* How many nodes each curve has, and then six numbers each: what pulls from before, itself, and what pulls to the next. */
+static void index_nodes(JsonOut *w, const Form *f)
+{
+    jw_begin(w, "curves", '[');
+    for (int k = 0; k < f->loops; k++) jw_num(w, NULL, f->loop[k].n);
+    jw_end(w, ']');
+    jw_begin(w, "nodes", '[');
+    for (int k = 0; k < f->nodes; k++) for (int q = 0; q < 6; q++) jw_num(w, NULL, f->node[k].p[q / 2][q & 1]);
+    jw_end(w, ']');
+}
+
+static void index_shape(JsonOut *w, const Origin *o)
+{
+    const Form *f = origin_shape(o);
+    if (o->color >> 24) hex(w, "fill", o->color);
+    if (o->line > 0) {
+        hex(w, "stroke", o->ink);
+        jw_num(w, "strokeWidth", o->line);
+        jw_str(w, "cap", cap_ids[o->cap]);
+        jw_str(w, "join", join_ids[o->join]);
+    }
+    if (o->round > 0) jw_num(w, "round", o->round);
+    if (!f) return;
+    index_nodes(w, f);
+    jw_begin(w, "open", '[');                   /* which ones do not come back to their first node, from 0 */
+    for (int k = 0; k < f->loops; k++) if (f->loop[k].open) jw_num(w, NULL, k);
+    jw_end(w, ']');
+}
+
 static void index_forms(JsonOut *w, const Origin *o)
 {
     jw_begin(w, "letters", '[');
@@ -112,12 +142,7 @@ static void index_forms(JsonOut *w, const Origin *o)
         jw_str(w, "name", f->name);
         jw_bool(w, "all", o->form[i].all);
         jw_num(w, "advance", f->advance);
-        jw_begin(w, "curves", '[');               /* how many nodes each one has */
-        for (int k = 0; k < f->loops; k++) jw_num(w, NULL, f->loop[k].n);
-        jw_end(w, ']');
-        jw_begin(w, "nodes", '[');                /* six numbers each: what pulls from before, itself, and what pulls to the next */
-        for (int k = 0; k < f->nodes; k++) for (int q = 0; q < 6; q++) jw_num(w, NULL, f->node[k].p[q / 2][q & 1]);
-        jw_end(w, ']');
+        index_nodes(w, f);
         jw_end(w, '}');
     }
     jw_end(w, ']');
@@ -163,12 +188,13 @@ static void index_touches(JsonOut *w, const Origin *o)
 static void index_origin(JsonOut *w, const Origin *o)
 {
     jw_begin(w, "origin", '{');
-    jw_str(w, "kind", o->kind == ORIGIN_TEXT ? "text" : "image");
-    jw_str(w, "resource", o->res);
+    jw_str(w, "kind", o->kind == ORIGIN_TEXT ? "text" : o->kind == ORIGIN_SHAPE ? "shape" : "image");
+    if (o->kind != ORIGIN_SHAPE) jw_str(w, "resource", o->res);
     jw_begin(w, "matrix", '[');
     for (int i = 0; i < (affine_bends(o->m) ? 9 : 6); i++) jw_num(w, NULL, o->m[i]);
     jw_end(w, ']');
     if (o->kind == ORIGIN_IMAGE) { jw_num(w, "width", o->w); jw_num(w, "height", o->h); }
+    else if (o->kind == ORIGIN_SHAPE) index_shape(w, o);
     else {
         jw_str(w, "text", o->text ? o->text : "");
         jw_str(w, "family", o->family);
@@ -585,7 +611,7 @@ static Origin *read_touches(const Json *j, Origin *o)
 static void read_nodes(const Json *j, Form *f)
 {
     int n = 0, loops = 0, k = 0;
-    json_each(v, json_get(j, "nodes")) { if (v->type != JSON_NUM || !isfinite(v->num) || fabs(v->num) > 1000) return; n++; }
+    json_each(v, json_get(j, "nodes")) { if (v->type != JSON_NUM || !isfinite(v->num) || fabs(v->num) > (f->plane ? 1e6 : 1000)) return; n++; }
     if (!n || n % 6 || n > 6 * 100000) return;
     n /= 6;
     json_each(v, json_get(j, "curves")) { if (v->type != JSON_NUM || !(v->num >= 2 && v->num <= n)) return; loops++; k += (int)v->num; if (k > n) return; }
@@ -597,7 +623,25 @@ static void read_nodes(const Json *j, Form *f)
     json_each(v, json_get(j, "nodes")) { f->node[k / 6].p[k % 6 / 2][k & 1] = v->num; k++; }
     for (k = 0; k < n; k++) f->node[k].id = doc_new_id();
     k = 0;
-    json_each(v, json_get(j, "curves")) { f->loop[f->loops++] = (FormLoop){ k, (int)v->num }; k += (int)v->num; }
+    json_each(v, json_get(j, "curves")) { f->loop[f->loops++] = (FormLoop){ k, (int)v->num, false }; k += (int)v->num; }
+    if (f->plane) json_each(v, json_get(j, "open")) if (v->type == JSON_NUM && v->num >= 0 && v->num < f->loops) f->loop[(int)v->num].open = true;
+}
+
+static Origin *read_shape(const Json *j, Origin *o)
+{
+    const char *cap = json_str(j, "cap", ""), *join = json_str(j, "join", "");
+    if (!parse_hex_color(json_str(j, "fill", ""), &o->color)) o->color = 0;
+    if (!parse_hex_color(json_str(j, "stroke", ""), &o->ink)) o->ink = 0xFF000000;
+    double line = json_num(j, "strokeWidth", 0), corner = json_num(j, "round", 0);
+    o->line = isfinite(line) ? fmin(1e6, fmax(0, line)) : 0;
+    o->round = isfinite(corner) ? fmin(1e6, fmax(0, corner)) : 0;
+    for (int i = 0; i < CAPS; i++) if (!strcmp(cap, cap_ids[i])) o->cap = (LineCap)i;
+    for (int i = 0; i < JOINS; i++) if (!strcmp(join, join_ids[i])) o->join = (LineJoin)i;
+    Form *f = shape_empty();
+    read_nodes(j, f);
+    Origin *made = f->loops ? shape_origin(o, f, NULL) : NULL;
+    form_free(f);
+    return made;
 }
 
 static Origin *read_forms(const Json *letters, const Json *picks, Origin *o)
@@ -635,12 +679,14 @@ static Origin *read_forms(const Json *letters, const Json *picks, Origin *o)
 /* NULL when it makes no sense: then the layer is a painted one. */
 static Origin *read_origin(const Json *j)
 {
-    Origin o = { .kind = !strcmp(json_str(j, "kind", ""), "text") ? ORIGIN_TEXT : ORIGIN_IMAGE };
+    const char *kind = json_str(j, "kind", "");
+    Origin o = { .kind = !strcmp(kind, "text") ? ORIGIN_TEXT : !strcmp(kind, "shape") ? ORIGIN_SHAPE : ORIGIN_IMAGE };
     Affine a, back;
     if (!j || (o.kind == ORIGIN_IMAGE && strcmp(json_str(j, "kind", ""), "image"))) return NULL;
     if (!matrix(json_get(j, "matrix"), o.m) || fabs(o.m[0] * o.m[4] - o.m[1] * o.m[3]) < 1e-12) return NULL;
     memcpy(a.m, o.m, sizeof a.m);
     if (!affine_invert(&a, &back)) return NULL;
+    if (o.kind == ORIGIN_SHAPE) return read_shape(j, &o);
     str_copy(o.res, sizeof o.res, json_str(j, "resource", ""));
     o.w = number(j, "width", 0, CANVAS_MOST, 0);
     o.h = number(j, "height", 0, CANVAS_MOST, 0);

@@ -5,14 +5,15 @@
 #include "jobs/jobs.h"
 #include "platform/fs.h"
 
-const char *const format_ids[FORMAT_COUNT] = { "png", "jpg", "tif", "bmp" };
+const char *const format_ids[FORMAT_COUNT] = { "png", "jpg", "tif", "bmp", "svg" };
 const char *const out_ids[OUT_COUNT] = { "srgb", "p3", "adobe", "cmyk.coated", "cmyk.web", "gray", "bitmap" };
-static const Encoder *const encoders[FORMAT_COUNT] = { &encoder_png, &encoder_jpeg, &encoder_tiff, &encoder_bmp };
+static const Encoder *const encoders[FORMAT_COUNT] = { &encoder_png, &encoder_jpeg, &encoder_tiff, &encoder_bmp, NULL };
 
 static bool inks(OutColor c) { return c == OUT_CMYK_COATED || c == OUT_CMYK_WEB; }
 
 bool export_can(Format f, OutColor c)
 {
+    if (f == FORMAT_SVG) return c == OUT_SRGB;
     if (inks(c)) return f == FORMAT_JPEG || f == FORMAT_TIFF;
     if (c == OUT_P3 || c == OUT_ADOBE) return f != FORMAT_BMP;
     return c != OUT_BITMAP || f != FORMAT_JPEG;
@@ -27,7 +28,7 @@ bool export_can_alpha(Format f, OutColor c)
 OutColor export_best(Format f, ColorMode mode, Print print)
 {
     OutColor c = mode == CM_GRAY ? OUT_GRAY : mode == CM_BITMAP ? OUT_BITMAP : mode == CM_CMYK ? (print == PRINT_WEB ? OUT_CMYK_WEB : OUT_CMYK_COATED) : OUT_SRGB;
-    return export_can(f, c) ? c : c == OUT_BITMAP ? OUT_GRAY : OUT_SRGB;
+    return export_can(f, c) ? c : f == FORMAT_SVG ? OUT_SRGB : c == OUT_BITMAP ? OUT_GRAY : OUT_SRGB;
 }
 
 /* ---- the pixels ---- */
@@ -38,6 +39,7 @@ typedef struct {
     const ExportOptions *o;
     const Encoder *e;
     Image im;
+    int at[2];                  /* where it begins in the canvas */
     int first;                  /* the band of the first result of this round */
     BandOut *out;
     volatile LONG bad;
@@ -49,7 +51,7 @@ static u32 over_white(u32 c)
     return 0xFF000000u | ((c & 0xFFFFFF) + k * 0x10101u);
 }
 
-static u32 divide(u32 c)
+u32 export_divide(u32 c)
 {
     u32 a = c >> 24, v = c & 0xFF000000u;
     if (a == 255 || !a) return a ? c : 0;
@@ -61,7 +63,7 @@ static void samples(const Work *w, u32 *px, int n, u8 *out)
 {
     const Image *im = &w->im;
     Print print = w->o->color == OUT_CMYK_WEB ? PRINT_WEB : PRINT_COATED;
-    for (int i = 0; i < n; i++) px[i] = im->alpha ? divide(px[i]) : over_white(px[i]);
+    for (int i = 0; i < n; i++) px[i] = im->alpha ? export_divide(px[i]) : over_white(px[i]);
     if (w->o->color == OUT_P3 || w->o->color == OUT_ADOBE) rgb_convert(px, n, w->o->color == OUT_P3 ? RGB_P3 : RGB_ADOBE);
     if (im->bits) {
         memset(out, 0, (size_t)im->stride);
@@ -81,18 +83,25 @@ static void do_band(int k, void *ctx)
 {
     Work *w = ctx;
     const Canvas *c = w->c;
-    int i = w->e->from_below ? w->im.bands - 1 - (w->first + k) : w->first + k, rows = imin(BAND, c->h - i * BAND);
+    int i = w->e->from_below ? w->im.bands - 1 - (w->first + k) : w->first + k, rows = imin(BAND, w->im.h - i * BAND);
+    int left = w->at[0], top = w->at[1] + i * BAND, wide = w->im.w, first = left / TILE, cols = (left + wide - 1) / TILE - first + 1;
     /* inks are worked out from the colours themselves, and not from how the screen shows inks */
     ColorMode mode = inks(w->o->color) && w->p->mode == CM_CMYK ? CM_RGB : w->p->mode;
-    u32 *tiles = malloc((size_t)c->tw * TILE * TILE * sizeof *tiles);
-    u32 *row = malloc((size_t)c->w * sizeof *row);
+    u32 *tiles = malloc((size_t)cols * TILE * TILE * sizeof *tiles);
+    u32 *row = malloc((size_t)wide * sizeof *row);
     u8 *px = malloc((size_t)w->im.stride * (size_t)rows);
     if (tiles && row && px) {
-        for (int x = 0; x < c->tw; x++) compose_box(c, x, i, (int[4]){ 0, 0, TILE, rows }, tiles + (size_t)x * TILE * TILE, true, mode, w->p->print);
-        for (int y = 0; y < rows; y++) {
-            for (int x = 0; x < c->tw; x++)
-                memcpy(row + x * TILE, tiles + (size_t)x * TILE * TILE + y * TILE, (size_t)imin(TILE, c->w - x * TILE) * sizeof *row);
-            samples(w, row, c->w, px + (size_t)y * (size_t)w->im.stride);
+        for (int y = 0; y < rows;) {    /* a band is in one row of tiles, or in two when it is only a part of the canvas */
+            int ty = (top + y) / TILE, from = (top + y) % TILE, n = imin(TILE - from, rows - y);
+            for (int x = 0; x < cols; x++) compose_box(c, first + x, ty, (int[4]){ 0, from, TILE, from + n }, tiles + (size_t)x * TILE * TILE, true, mode, w->p->print);
+            for (int q = 0; q < n; q++) {
+                for (int x = 0; x < cols; x++) {
+                    int a = imax(left, (first + x) * TILE), b = imin(left + wide, (first + x + 1) * TILE);
+                    memcpy(row + a - left, tiles + (size_t)x * TILE * TILE + (from + q) * TILE + a - (first + x) * TILE, (size_t)(b - a) * sizeof *row);
+                }
+                samples(w, row, wide, px + (size_t)(y + q) * (size_t)w->im.stride);
+            }
+            y += n;
         }
         w->e->band(&w->im, i, px, rows, &w->out[k]);
     } else InterlockedIncrement(&w->bad);
@@ -105,8 +114,12 @@ static void describe(Work *w)
 {
     Image *im = &w->im;
     OutColor c = w->o->color;
-    im->w = w->c->w;
-    im->h = w->c->h;
+    const int *b = w->o->box;
+    bool part = b[2] > b[0] && b[3] > b[1];
+    w->at[0] = part ? b[0] : 0;
+    w->at[1] = part ? b[1] : 0;
+    im->w = part ? b[2] - b[0] : w->c->w;
+    im->h = part ? b[3] - b[1] : w->c->h;
     im->bands = (im->h + BAND - 1) / BAND;
     im->alpha = w->o->alpha && w->c->paper >> 24 != 255 && export_can_alpha(w->o->format, c);
     im->cmyk = inks(c);
@@ -127,6 +140,7 @@ const char *export_canvas(const Project *p, int canvas, const ExportOptions *o, 
 {
     Work w = { .p = p, .c = p->canvas.v[canvas], .o = o, .e = encoders[o->format] };
     if (!export_can(o->format, o->color)) return "export.error.color";
+    if (o->format == FORMAT_SVG) return export_svg(p, w.c, o, path);
     FsOut *f = fs_out_open(path);
     if (!f) return "export.error.write";
     if (p->mode == CM_CMYK) print_prepare(p->print);

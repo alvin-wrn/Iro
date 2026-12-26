@@ -36,6 +36,9 @@ typedef struct {
 
 extern const Encoder encoder_png, encoder_jpeg, encoder_tiff, encoder_bmp;
 
+u32 export_divide(u32 c);       /* no longer premultiplied */
+const char *export_svg(const Project *p, const Canvas *c, const ExportOptions *o, const char *path);      /* svg_out.c */
+
 static inline void put8(StrBuf *b, int v) { char c = (char)v; sb_add(b, &c, 1); }
 static inline void put_be16(StrBuf *b, u32 v) { put8(b, (int)(v >> 8)); put8(b, (int)v); }
 static inline void put_be32(StrBuf *b, u32 v) { put_be16(b, v >> 16); put_be16(b, v & 0xFFFF); }

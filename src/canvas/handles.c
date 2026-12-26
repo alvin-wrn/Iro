@@ -214,7 +214,7 @@ bool handles_mouse(const Canvas *c, bool idle)
         if (!drag.on) { snap_release(); asked.layer = 0; found.known = false; dock_dirty("canvas"); }
         return true;
     }
-    if (chosen && !moves && (draft_on() || text_is_open())) chosen = 0;
+    if (chosen && !moves && (draft_on() || text_is_open() || pen_is_open() || !strcmp(tool, "nodes"))) chosen = 0;
     /* while something is done in another panel, nothing is in the way of seeing it */
     shown = (moves || chosen == l->id) && idle && !draft_on() && !text_is_open() && !layer_unseen(l);
     if (!shown) return false;

@@ -186,3 +186,44 @@ Form *letters_form(const Project *p, const Origin *o, u32 cp)
     typeface_free(face);
     return f;
 }
+
+bool letters_outline(const Project *p, const Origin *o, const double m[9], Path *out)
+{
+    Typeface *face = letters_face(p, o);
+    if (!face) return false;
+    const Font *font = typeface_font(face);
+    bool bends = affine_bends(m);
+    double unit = o->size / font_units(font);
+    Typeset t;
+    typeset(font, o, &t);
+    Path one = { .keep = true };
+    for (int i = 0; i < t.letter.n; i++) {
+        const Letter *l = &t.letter.v[i];
+        double k = l->form ? o->size : unit, up = l->form ? k : -k, x, y;
+        float box[4];
+        path_reset(&one, (float)(.02 / fmax(k * fmax(hypot(m[0], m[3]), hypot(m[1], m[4])), 1e-9)));
+        if (l->form) form_outline(l->form, &one);
+        else if (!font_outline(font, l->glyph, &one, box)) continue;
+        #define TO(q) (affine_at(m, l->x + (q).x * k, l->y + (q).y * up, &x, &y) ? (Pt){ (float)x, (float)y } : (Pt){ 0, 0 })
+        for (int q = 0; bends && q < one.sub.n; q++) {
+            for (int j = 0; j < one.sub.v[q].n; j++) {
+                Pt a = TO(one.pt.v[one.sub.v[q].first + j]);
+                if (j) path_line(out, a.x, a.y); else path_move(out, a.x, a.y);
+            }
+            path_close(out);
+        }
+        for (int q = 0; !bends && q < one.piece.n; q++) {
+            const PathPiece *s = &one.piece.v[q];
+            Pt a = TO(s->p[0]), b = TO(s->p[1]), c = TO(s->p[2]);
+            if (s->kind == 'M') path_move(out, c.x, c.y);
+            else if (s->kind == 'L') path_line(out, c.x, c.y);
+            else if (s->kind == 'C') path_cubic(out, a.x, a.y, b.x, b.y, c.x, c.y);
+            else path_close(out);
+        }
+        #undef TO
+    }
+    path_free(&one);
+    typeset_free(&t);
+    typeface_free(face);
+    return true;
+}

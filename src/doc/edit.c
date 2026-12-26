@@ -466,7 +466,7 @@ static bool on_letter(Project *p, int i, const Edit *e, const char **refused)
     const Canvas *was = p->canvas.v[i];
     int k = e->layer ? canvas_find_layer(was, e->layer) : was->active;
     const Origin *o = k < 0 ? NULL : was->layer.v[k].origin;
-    if (!o || o->kind != ORIGIN_TEXT) return false;
+    if (!o || !(o->kind == ORIGIN_TEXT || (origin_shape(o) && e->kind == EDIT_LETTER_PUT))) return false;       /* the drawing of a layer is changed as a letter is */
     if (was->layer.v[k].locked) { *refused = "layer.is.locked"; return false; }
     u32 cp = (u32)e->a, goes = e->node;
     const Form *like = origin_variant(o, e->kind == EDIT_LETTER_NEW ? e->up : e->kind == EDIT_LETTER_PUT && e->form ? e->form->id : e->node);
@@ -825,7 +825,7 @@ static bool on_layers(Project *p, int i, const Edit *e, const Project *base, con
     case EDIT_LAYER_UNTOUCH: if (!was->origin || !was->origin->touches) return false; break;
     case EDIT_LAYER_CLEAR:
         if (!store_bytes(was->store)) return false;
-        if (old->selected && was->origin) { *refused = was->origin->kind == ORIGIN_TEXT ? "layer.is.text" : "layer.is.image"; return false; }
+        if (old->selected && was->origin) { *refused = was->origin->kind == ORIGIN_TEXT ? "layer.is.text" : was->origin->kind == ORIGIN_SHAPE ? "layer.is.shape" : "layer.is.image"; return false; }
         break;
     case EDIT_LAYER_MASK: if (e->a < 0 || e->a > 3 || (!was->mask && (!e->a || e->a == 3))) return false; break;
     case EDIT_LAYER_MASK_BAKE: if (!was->mask) return false; break;

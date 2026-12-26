@@ -11,7 +11,7 @@ enum { NODE_IN, NODE_AT, NODE_OUT };
 /* What pulls from before, the node, and what pulls to the next, all of them in the plane of the letter. Its id
    is of nobody else in the project, as that of a layer: a formula may give any of these. */
 typedef struct { double p[3][2]; u32 id; } FormNode;
-typedef struct { int first, n; } FormLoop;
+typedef struct { int first, n; bool open; } FormLoop;      /* open: it does not come back to its first node */
 
 typedef struct Form {
     volatile long refs;
@@ -19,6 +19,7 @@ typedef struct Form {
     u32 cp;                             /* the letter it is for */
     char name[48];                      /* of the letter itself, if nobody gave it another */
     double advance;                     /* how much it takes up, up to the next letter */
+    bool plane;                         /* the drawing of a vector layer: in pixels, as far as it wants, and with curves that may be open */
     FormNode *node;
     FormLoop *loop;
     int nodes, loops;
@@ -38,6 +39,7 @@ void form_take(Form *f, const Path *p, double sx, double sy, double dx, double d
 /* As the "d" of an SVG path. form_read takes that, or a whole SVG file with one or more; NULL when there is nothing. */
 void form_write(const Form *f, StrBuf *out);
 Form *form_read(const char *d);
+Form *form_read_as(const char *d, bool plane);          /* plane: for a vector layer */
 
 /* ---- changing one that is of nobody ---- */
 

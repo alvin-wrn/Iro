@@ -44,7 +44,8 @@ ACT(new_project, project_dialog_new())
 ACT(open_project, files_open(NULL))
 ACT(save, files_save(false))
 ACT(save_as, files_save(true))
-ACT(export_, export_dialog())
+ACT(export_, export_dialog(false))
+ACT(export_picked, export_dialog(true))
 ACT(place, bring_place())
 ACT(paste, bring_paste())
 ACT(copy, bring_copy())
@@ -247,6 +248,7 @@ void commands_register(void)
         { .id = "fx.delete", .label = "fx.delete", .icon = "trash", .menu = "fx", .group = 3, .run = fx_delete, .enabled = has },
         { .id = "layer.merge", .label = "layer.merge", .icon = "merge", .menu = "layer", .group = 2, .key = 'E', .ctrl = true, .run = layer_merge, .enabled = above },
         { .id = "layer.flatten", .label = "layer.flatten", .icon = "layers", .menu = "layer", .group = 2, .run = layer_flatten, .enabled = many },
+        { .id = "layer.export", .label = "layer.export", .icon = "export", .menu = "layer group", .group = 2, .run = export_picked, .enabled = has },
         { .id = "layer.raster", .label = "layer.raster", .icon = "pixel", .menu = "layer", .group = 2, .run = raster, .enabled = has_origin },
         { .id = "layer.bake", .label = "layer.bake", .icon = "effects", .menu = "layer fx", .group = 2, .run = layer_bake, .enabled = has_effects },
         { .id = "layer.letters", .label = "letters.open", .icon = "letters", .menu = "layer", .group = 1, .run = letters, .enabled = is_text },

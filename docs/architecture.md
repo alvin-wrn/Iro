@@ -59,7 +59,7 @@ Pixels stay in sRGB in every color mode: the mode changes how the mix is shown, 
 
 Saving works on a frozen copy that shares its tiles with the project, so painting can go on meanwhile. The file takes the place of the old one only when it is complete.
 
-A layer may have an origin: a picture or some text. Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. A picture cannot be painted on until it is turned into a layer of pixels. A text can: when a stroke ends, `src/media/retouch.c` gives each pixel of it to the letter it is on, and those retouches are part of the origin.
+A layer may have an origin: a picture, some text or a drawing of curves (`src/doc/shape.c`, drawn by `src/media/shapes.c`; a line is widened into an outline by `src/gfx/widen.c`). Its pixels are made from there by a worker, again each time it is moved, scaled or written in, and until they come the layer shows the last ones. `src/files/svg_out.c` writes them as curves again. A picture or a drawing cannot be painted on until it is turned into a layer of pixels. A text can: when a stroke ends, `src/media/retouch.c` gives each pixel of it to the letter it is on, and those retouches are part of the origin.
 
 While something is dragged, the layers over the active one are kept in each tile as what they multiply and what they add (`compose_gather`), so that a step does not go through all of them. That rounds a little differently, so once nothing has happened for a moment those tiles are made again exactly (`view_settle`).
 

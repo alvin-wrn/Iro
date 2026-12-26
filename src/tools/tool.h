@@ -15,7 +15,7 @@ typedef struct {
 } ToolEvent;
 
 /* What a tool is for. What the guides' do is never in the finished picture. */
-typedef enum { TOOLS_IMAGE, TOOLS_CHOOSE, TOOLS_GUIDES, TOOLS_VIEW, TOOL_FAMILIES } ToolFamily;
+typedef enum { TOOLS_IMAGE, TOOLS_VECTORS, TOOLS_CHOOSE, TOOLS_GUIDES, TOOLS_VIEW, TOOL_FAMILIES } ToolFamily;
 extern const char *const tool_families[TOOL_FAMILIES];      /* keys of the language file */
 
 typedef struct {
@@ -51,6 +51,8 @@ void tool_rest(void);           /* there is no canvas in sight */
 bool tool_key(int vk);          /* a tool was chosen, or its size changed with [ ] */
 
 bool text_is_open(void);        /* a text is being written on the canvas */
+bool pen_is_open(void);         /* and a curve is being drawn, node by node */
+void pen_end(bool keep);
 void tools_register(void);      /* those of Iro */
 void tool_move_register(void);
 void tool_select_register(void);
@@ -61,6 +63,9 @@ void tool_guide_register(void);
 void tool_relate_register(void);
 void tool_relate(int kind);     /* takes the one of that kind of relation, with what is chosen already */
 void tool_text_register(void);
+void tool_shape_register(void);
+void tool_pen_register(void);
+void tool_node_register(void);
 void tool_white_register(void);
 void tool_view_register(void);
 void tool_pick_color(float x, float y);         /* what is seen in that place of the picture becomes the colour in use */

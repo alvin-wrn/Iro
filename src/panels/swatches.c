@@ -174,7 +174,7 @@ static void link_to(u32 id, const char *prop)
     sb_free(&s);
 }
 
-static bool is_text(const Layer *l) { return l->origin && l->origin->kind == ORIGIN_TEXT; }
+static bool is_text(const Layer *l) { return l->origin && l->origin->kind != ORIGIN_IMAGE; }
 static void menu_text(void *u) { (void)u; const Canvas *c = project_canvas(); if (c && is_text(canvas_layer(c))) link_to(canvas_layer(c)->id, "color"); }
 static void menu_guide(void *u) { (void)u; const Canvas *c = project_canvas(); int g = c ? guides_chosen(c) : -1; if (g >= 0) link_to(c->guide.v[g].id, "color"); }
 static void menu_paper(void *u) { (void)u; const Canvas *c = project_canvas(); if (c) link_to(c->id, "paper"); }

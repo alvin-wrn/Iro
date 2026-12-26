@@ -1,4 +1,5 @@
 #include "script/host.h"
+#include "doc/shape.h"
 #include "i18n/lang.h"
 #include "platform/win.h"
 
@@ -90,7 +91,7 @@ static bool work_out(Script *s, int i)
 }
 
 /* The size of a layer comes from what it says and how. */
-static bool of_text(const char *p) { return !strcmp(p, "text") || !strcmp(p, "size") || !strcmp(p, "font") || !strcmp(p, "style") || !strcmp(p, "leading") || !strcmp(p, "tracking") || !strcmp(p, "wrap"); }
+static bool of_text(const char *p) { return !strcmp(p, "text") || !strcmp(p, "size") || !strcmp(p, "font") || !strcmp(p, "style") || !strcmp(p, "leading") || !strcmp(p, "tracking") || !strcmp(p, "wrap") || !strcmp(p, "stroke_width") || !strcmp(p, "path"); }
 static bool of_place(const char *p) { return !strcmp(p, "x") || !strcmp(p, "y") || !strcmp(p, "width") || !strcmp(p, "height"); }
 
 bool host_first(Script *s, u32 id, const char *prop)
@@ -239,7 +240,12 @@ static int nth(const Spot *o, ThingKind list, int at, u32 *id)
     case T_GROUPS: n = c->group.n; if (at >= 0 && at < n) *id = c->group.v[at].id; return n;
     case T_EFFECTS: n = o->l->fx ? o->l->fx->n : 0; if (at >= 0 && at < n) *id = o->l->fx->v[at].id; return n;
     case T_LETTERS: n = o->l->origin ? o->l->origin->forms : 0; if (at >= 0 && at < n) *id = o->l->origin->form[at].f->id; return n;
-    case T_NODES: n = o->form->nodes; if (at >= 0 && at < n) *id = o->form->node[at].id; return n;
+    case T_NODES: {              /* of a letter, or of a layer that is a drawing */
+        const Form *f = o->form ? o->form : o->l ? origin_shape(o->l->origin) : NULL;
+        n = f ? f->nodes : 0;
+        if (at >= 0 && at < n) *id = f->node[at].id;
+        return n;
+    }
     case T_GUIDES:              /* as they are seen in the list, from the top */
         for (int i = 0; i < c->tree.n; i++) {
             if (c->tree.v[i].kind != NEST_GUIDE || (o->kind == T_LAYER && c->tree.v[i].up != o->l->id)) continue;
@@ -409,7 +415,7 @@ bool host_name(const Project *p, u32 id, StrBuf *o)
     if (w.kind == T_CANVAS && w.canvas == p->active) { sb_puts(o, "doc"); return true; }
     ThingKind list = (ThingKind)(w.kind - T_CANVAS + T_CANVASES);
     static const char *const names[] = { "canvases", "layers", "guides", "groups", "relations", "effects", "letters", "nodes" };
-    u32 of = w.kind == T_NODE ? w.form->id : w.kind == T_EFFECT || w.kind == T_LETTER ? w.l->id : w.kind == T_CANVAS ? p->canvas.v[p->active]->id : w.c->id;
+    u32 of = w.kind == T_NODE ? origin_shape(w.l->origin) ? w.l->id : w.form->id : w.kind == T_EFFECT || w.kind == T_LETTER ? w.l->id : w.kind == T_CANVAS ? p->canvas.v[p->active]->id : w.c->id;
     if (!host_name(p, of, o) || !host_find(p, of, &e)) return false;
     sb_printf(o, ".%s[", names[list - T_CANVASES]);
     /* by its name when it is the first one with it */

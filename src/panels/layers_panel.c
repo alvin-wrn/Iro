@@ -273,7 +273,7 @@ static void layer_row(const Canvas *c, const Nested *n, const Layer *l, Rect r)
     if (c->relation.n && ties_of(c, l->id)) draw_icon(cut_right(&t, dp(16)), "relations", 12, theme.muted);
     if (l->follow || l->twins) draw_icon(cut_right(&t, dp(16)), "link", 12, theme.muted);
     if (l->live.of) draw_icon(cut_right(&t, dp(16)), "live", 12, theme.muted);
-    if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : "picture", 12, theme.muted);
+    if (l->origin) draw_icon(cut_right(&t, dp(16)), l->origin->kind == ORIGIN_TEXT ? "font" : l->origin->kind == ORIGIN_SHAPE ? "pen" : "picture", 12, theme.muted);
     if (l->keep_alpha) draw_icon(cut_right(&t, dp(16)), "keep-alpha", 12, theme.muted);
     char detail[96], key[40];
     u32 color = layer_unseen(l) ? theme.muted : theme.text;

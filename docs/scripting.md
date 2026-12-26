@@ -109,6 +109,7 @@ print(doc.pixel(10, 10), t.color.hue)
 | Layer | `name x y width height index opacity blend visible locked parent keep_alpha follow mask_off on_mask references`, *`kind masked guides effects canvas palette`* |
 | Picture, besides | `path`: another one goes in the same place, as high as it was |
 | Text, besides | `text size color font style align leading tracking wrap`, *`letters`* |
+| Shape, besides | `color stroke stroke_width round cap join path`, *`nodes`* |
 | Letter (`text.letters`) | `name advance path all`, *`letter index layer nodes`* |
 | Node (`letter.nodes`) | `x y in_x in_y out_x out_y smooth`, *`index letter`* |
 | Copy or mirror, besides | `axis mirror angle scale dx dy`, *`of`* |
@@ -122,6 +123,15 @@ print(doc.pixel(10, 10), t.color.hue)
 The effects and their values: `blur`: `radius`. `halo`: `right up left down x y blend symmetry inside islands tips hollows light points`, where each point is `[x, y, colour, opacity]`; `tips` and `hollows`, from 0 to 100, are how much the light that goes around the shape clears what is behind its tips and leaves its hollows darker, and `light`, from 100 to 400, how big that light is. `color`: `warmth tint exposure contrast saturation`. `levels`: `black middle white darkest lightest`.
 
 `weight`, `lines` and `colors` are what the composition measures as it is seen, without guides. All goes from 0 to 100 but for `x` and `y`, that are the centre of gravity, and `lean_x` and `lean_y`, that go from -100 to 100: how far it is from the middle. `main` has the directions there are most of, each as `[degrees, part]`, clockwise from the horizontal; `meet` is the place where many lines aim, `[x, y]`, or `none`. `calm`, `firm` and `dynamic` are what lies, what stands and the rest. The lists of `colors` are in the same order, from what there is most of: `areas` is what each one takes, `pulls` how much of the weight is its own, `roles` one of `neutral fits accent contrast faint stray rival`, and `better` the nearest one that goes with the others. `harmony` is one of `complement split triad square tetrad analogous one`, or `none` when all are greys. They are measures, and not marks: a composition may lean on purpose.
+
+A shape is a layer made of curves, that is sharp at any size. `color` is what fills it and `stroke` its line, and either can be `none`; `round` is the radius of its corners between straight sides, and the nodes stay where they were. `cap` is `butt`, `round` or `square`, and `join`, `miter`, `round` or `bevel`. Its nodes, and a path that is given, are in square pixels, those of the canvas unless the project says that they are not square: what moves, turns or scales the layer does not change them. Each of their six numbers can follow anything:
+
+```iro
+doc.param("progress", 40)
+r = Shape("rectangle", 100, 100, 300, 80, color = #d9c6b0, round = 12)
+r.nodes[1].x = 100 + progress * 3
+r.nodes[2].x = 100 + progress * 3
+```
 
 `letters` are those of a text that are drawn by hand, and not as the font has them. `all`: every letter that is the same looks so. A node is a point of its outline, with what pulls from before (`in_x`, `in_y`) and to the next one (`out_x`, `out_y`): six numbers that can follow anything, as all the others. They are in the plane of the letter, in sizes of the text from where the letter stands, with y going down: they do not change when the text is moved, turned or made bigger. Moving a node takes along what pulls from it. `path` is all of it as the `d` of an SVG path; a whole SVG can be given.
 
@@ -149,6 +159,9 @@ Any property can be given when something is made, as `name = value`, and it foll
 |---|---|
 | `Layer(name)` | An empty layer over the active one |
 | `Text(text)` | |
+| `Shape(path)` | A vector layer, from the `d` of an SVG path or a whole SVG |
+| `Shape("rectangle", x, y, width, height)`, `Shape("ellipse", x, y, width, height)`, `Shape("line", x, y, x2, y2)` | |
+| `Shape("star", x, y, radius, points, inner)`, `Shape("polygon", x, y, radius, sides)` | `inner`, from 0 to 1 of the radius |
 | `Image(path)` | A picture, as big as it fits |
 | `Guide(name)` | A straight line: vertical in the middle, if nothing else is said |
 | `Arc(x, y, radius, from, sweep)` | A circle, without the last two |
@@ -168,7 +181,8 @@ On the canvas:
 | `doc.relate(kind, a, b, value)` | `"distance"`, `"angle"`, `"parallel"`, `"perpendicular"`, `"tangent"`, `"coincident"` or `"equal"`, between guides, layers and the places of the canvas, below. The first one stays. And `along = "x"` or `"y"`, `inside =`, and `from =` and `to =`: by which of its places |
 | `doc.resize(width, height, x, y)` | Cuts or widens; the old corner goes to `x, y` |
 | `doc.turn(how)` | `"right"`, `"left"`, `"half"`, `"flip_x"`, `"flip_y"` |
-| `doc.export(path, quality =, alpha =)` | PNG, JPEG, TIFF or BMP, by its extension |
+| `layer.export(path)`, `group.export(path)`, `doc.export(path, only = [a, b])` | Only that, on nothing: what is under it is not there, and what was hidden is seen if it is asked for by itself. With `trim = false`, as big as the canvas; with `trim = true`, only the part with something, as it is for a layer or a group |
+| `doc.export(path, quality =, alpha =)` | PNG, JPEG, TIFF, BMP or SVG, by its extension. In an SVG vector layers and texts are curves, and the rest pictures |
 | `doc.pixel(x, y)` | Its colour, or `none` |
 | `doc.flatten()`, `doc.copy()`, `doc.delete()` | |
 
@@ -192,6 +206,7 @@ On a layer:
 | `letter("O")` | Of a text: a letter to be drawn by hand, that begins as the font has it. The first one for an O is for all of them |
 | `wear(place, letter)` | Only the letter in that place, or in those of a list or a range, looks like that one; `none`, as the font says |
 | `letter.split(node, t)`, `letter.circle(x, y, radius)` | One more node after that one, from 0 to 1 of the way; one more curve. A letter and a node have `delete()` too |
+| `split(node, t)` | Of a shape: one more node after that one |
 | `merge()`, `clear()`, `rasterize()`, `bake()`, `untouch()`, `delete()` | With the one under it; its pixels; as pixels; its effects as pixels; without what was painted on a text |
 
 Guides, groups, relations and effects have `delete()`, and groups `ungroup()`. `command(id)` runs any command of the menus once the program ends.

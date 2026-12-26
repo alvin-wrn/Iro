@@ -19,4 +19,10 @@ Store *letters_draw(const Project *p, const Origin *o, int tw, int th);
 Form *letters_form(const Project *p, const Origin *o, u32 cp);      /* that letter as its font has it, to be changed; NULL without the font */
 Store *letters_part(const Project *p, const Origin *o, const int box[4]);      /* only the tiles that box touches */
 
+/* The edges of all of it on the canvas, with its curves (in the pieces of the path) unless it is seen in perspective. False without its font. */
+bool letters_outline(const Project *p, const Origin *o, const double m[9], Path *out);
+
+/* shapes.c. only: nothing out of that box is wanted; or NULL. */
+Store *shapes_draw(const Origin *o, int tw, int th, const int *only);
+
 #endif

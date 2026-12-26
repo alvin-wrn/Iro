@@ -16,8 +16,16 @@ static void edge(float *acc, int w, int h, Pt a, Pt b)
         float dy = fmin2((float)(y + 1), b.y) - fmax2((float)y, a.y);
         if (dy <= 0) continue;
         float next = x + slope * dy, d = dy * dir;
-        float l = fclamp(fmin2(x, next), 0, (float)w), r = fclamp(fmax2(x, next), 0, (float)w);
+        float l = fmin2(x, next), r = fmax2(x, next);
         x = next;
+        if (l < 0 || r > (float)w) {    /* what is out at the left covers all of the row, and only the rest is in its pixels */
+            float all = r - l, out = r <= 0 ? 1 : l < 0 ? -l / all : 0, in_ = l >= (float)w ? 0 : (fmin2(r, (float)w) - fmax2(l, 0)) / fmax2(all, 1e-20f);
+            row[0] += d * out;
+            if (r <= 0 || in_ <= 0) continue;
+            d *= in_;
+            l = fmax2(l, 0);
+            r = fmin2(r, (float)w);
+        }
         float lf = floorf(l);
         int li = (int)lf, ri = (int)ceilf(r);
         if (ri <= li + 1) {

@@ -22,7 +22,7 @@ static void draw_options(Rect r, void *user)
     static u32 seen;
     const Canvas *cv = project_canvas();
     /* to take another tool is to be done with the effect, but for the one that sets its white */
-    if (t != was) { if (was && cv && strcmp(t->id, "white")) fx_pick(cv, 0, -1); if (was) { ties.chosen = 0; if (t->family == TOOLS_IMAGE) ties.n = 0; } was = t; }
+    if (t != was) { if (was && cv && strcmp(t->id, "white")) fx_pick(cv, 0, -1); if (was) { ties.chosen = 0; if (t->family == TOOLS_IMAGE || t->family == TOOLS_VECTORS) ties.n = 0; } was = t; }
     int fx = fx_picked(cv), guide = guides_chosen(cv);
     const Relation *tie = tie_chosen(cv);
     u32 now = fx >= 0 ? canvas_layer(cv)->id * FX_MOST + (u32)fx + 1 : 0;

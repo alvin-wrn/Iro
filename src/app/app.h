@@ -34,7 +34,7 @@ void project_dialog_from(const char *template_id);
 void project_dialog_edit(void);
 void canvas_dialog_add(void);
 void canvas_dialog_size(void);
-void export_dialog(void);
+void export_dialog(bool picked);          /* picked: what is chosen in the list of layers, and not all */
 void transform_dialog(void);
 
 void monitor_sampled(void);             /* panels/monitor.c */

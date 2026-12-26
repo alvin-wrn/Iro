@@ -2,6 +2,7 @@
    formulas that go on after it, are undone with it, and come back from the file. */
 #include "doc/compose.h"
 #include "doc/refs.h"
+#include "files/picture.h"
 #include "files/project_file.h"
 #include "jobs/jobs.h"
 #include "media/media.h"
@@ -64,6 +65,73 @@ static u32 at(int x, int y)
     u32 c = 0;
     paint_wait();
     return compose_pick(project_canvas(), x, y, &c) ? c & 0xFFFFFF : 0x12345678;
+}
+
+static void drawings(void)
+{
+    open_new();
+    CHECK(gives("r = Shape(\"rectangle\", 100, 100, 200, 100, color = #ff0000, stroke = #0000ff, stroke_width = 10, name = \"Box\")\nprint(r.kind, r.color, r.stroke, r.stroke_width, r.x, r.width, r.name)", "shape #ff0000 #0000ff 10 95 210 Box"));
+    CHECK(at(200, 150) == 0xFF0000 && at(100, 150) == 0x0000FF);
+    CHECK(gives("r.path", "M100 100L300 100L300 200L100 200Z"));
+    CHECK(gives("print(r.nodes.length, r.nodes[1].x, r.nodes[1].layer == r)", "4 300 true"));
+    /* a node follows a number of the project, and is moved with it */
+    CHECK(gives("far = 400\ndoc.layers[\"Box\"].nodes[1].x = far\nr.nodes[1].x", "400"));
+    CHECK(at(300, 110) == 0xFF0000);
+    CHECK(gives("far = 300\nr.nodes[1].x", "300"));
+    CHECK(gives("r.color = none\nr.color == none", "true") && at(200, 150) == 0xFFFFFF && at(100, 150) == 0x0000FF);
+    CHECK(gives("r.stroke = none\nr.color = #00ff00\nr.round = 20\nprint(r.round, r.stroke_width)", "20 0") && at(200, 150) == 0x00FF00 && at(101, 101) == 0xFFFFFF);
+    undo();
+    CHECK(at(200, 150) == 0xFFFFFF);
+    CHECK(gives("p = Shape(\"M10 10L110 10C110 60 60 60 60 110\", color = none, stroke = #000000, stroke_width = 4, cap = \"round\", join = \"bevel\")\nprint(p.cap, p.join, p.path, p.nodes.length)", "round bevel M10 10L110 10C110 60 60 60 60 110 3"));
+    CHECK(at(60, 10) == 0 && at(40, 60) == 0xFFFFFF);
+    CHECK(gives("p.split(0, .5)\nprint(p.nodes.length, p.nodes[1].x)", "4 60"));
+    CHECK(gives("p.nodes[1].delete()\np.nodes.length", "3"));
+    CHECK(gives("s = Shape(\"star\", 300, 200, 100, 5, .5, color = #112233)\nprint(s.nodes.length, s.nodes[0].x, s.nodes[0].y, Shape(\"polygon\", 100, 100, 50, 6).nodes.length, Shape(\"ellipse\", 0, 0, 50, 40).height, Shape(\"line\", 0, 0, 50, 0, stroke = #ff0000).stroke)", "10 300 100 6 40 #ff0000"));
+    CHECK(fails("Shape(\"star\", 1, 2, 3, 2)", "script.arguments", 1));
+    CHECK(fails("Shape(\"nothing\")", "script.arguments", 1));
+    CHECK(fails("s.cap = \"sharp\"", "script.one.of", 1));
+}
+
+/* Only a part of it goes to the file, on nothing. */
+static Picture part_of(const char *how, const char *name)
+{
+    char folder[MAX_PATH], path[MAX_PATH + 32], text[600];
+    const char *why = NULL;
+    Picture q = { 0 };
+    GetTempPathA(sizeof folder, folder);
+    for (char *s = folder; *s; s++) if (*s == '\\') *s = '/';
+    snprintf(path, sizeof path, "%s%s", folder, name);
+    snprintf(text, sizeof text, how, path);
+    if (gives(text, "")) CHECK(picture_read_file(path, &q, &why));
+    DeleteFileA(path);
+    return q;
+}
+
+static u32 dot(const Picture *q, int x, int y) { return q->px && x < q->w && y < q->h ? q->px[(size_t)y * (size_t)q->w + (size_t)x] : 0x12345678; }
+
+static void parts(void)
+{
+    open_new();
+    CHECK(gives("a = Shape(\"rectangle\", 100, 90, 60, 200, color = #ff0000, name = \"A\")\nb = Shape(\"rectangle\", 130, 150, 300, 50, color = #0000ff, name = \"B\")\ng = Group(\"G\", [a, b])\nh = Shape(\"rectangle\", 10, 10, 20, 20, color = #00ff00, name = \"H\")\nh.visible = false", ""));
+    Picture q = part_of("a.export(\"%s\")", "iro_part.png");
+    CHECK(q.w == 60 && q.h == 200 && dot(&q, 0, 0) == 0xFFFF0000 && dot(&q, 50, 80) == 0xFFFF0000);     /* what covers it is not there */
+    picture_free(&q);
+    q = part_of("g.export(\"%s\")", "iro_part.png");
+    CHECK(q.w == 330 && q.h == 200 && dot(&q, 50, 80) == 0xFF0000FF && !(dot(&q, 200, 10) >> 24));
+    picture_free(&q);
+    q = part_of("doc.export(\"%s\", only = [b, h])", "iro_part.png");
+    CHECK(q.w == 600 && q.h == 400 && dot(&q, 15, 15) == 0xFF00FF00 && dot(&q, 300, 170) == 0xFF0000FF && !(dot(&q, 110, 100) >> 24) && !(dot(&q, 500, 300) >> 24));
+    picture_free(&q);
+    q = part_of("doc.export(\"%s\", only = [b, h], trim = true)", "iro_part.png");
+    CHECK(q.w == 420 && q.h == 190);
+    picture_free(&q);
+    CHECK(gives("b.visible = false", ""));
+    q = part_of("g.export(\"%s\")", "iro_part.png");            /* what is hidden inside of it stays so */
+    CHECK(q.w == 60 && q.h == 200);
+    picture_free(&q);
+    CHECK(gives("print(doc.layers[\"A\"].visible, doc.layers[\"H\"].visible)", "true false") && at(500, 300) == 0xFFFFFF);
+    CHECK(gives("n = Layer(\"N\")", "") && fails("n.export(\"C:/iro_nothing.png\")", "export.error.empty", 1));
+    CHECK(fails("doc.export(\"C:/iro_nothing.png\", only = 3)", "script.need.thing", 1));
 }
 
 static void example(void)
@@ -382,6 +450,8 @@ static void files(void)
     CHECK(o.n && !strcmp(o.s, "title"));
     sb_free(&o);
     /* a template, without opening it */
+    drawings();
+    parts();
     paint_stop();
     session_end();
     static const char *const set[] = { "title = \"By itself\"", "doc.width = 320" };
@@ -419,7 +489,7 @@ static void documented(void)
         s = to + 3;
         found++;
     }
-    CHECK(found == 8);
+    CHECK(found == 9);
     mem_free(all);
 }
 

@@ -3,6 +3,7 @@
 #include "platform/win.h"
 
 #define FURTHEST 100.                /* sizes: nothing goes further */
+#define PLANE 1e6                    /* and pixels, in the drawing of a layer */
 #define NODES 20000
 
 Form *form_new(const Form *like)
@@ -37,7 +38,7 @@ bool form_same(const Form *a, const Form *b)
 {
     if (a->nodes != b->nodes || a->loops != b->loops || a->advance != b->advance) return false;
     for (int i = 0; i < a->nodes; i++) if (memcmp(a->node[i].p, b->node[i].p, sizeof a->node[i].p)) return false;
-    for (int i = 0; i < a->loops; i++) if (a->loop[i].first != b->loop[i].first || a->loop[i].n != b->loop[i].n) return false;
+    for (int i = 0; i < a->loops; i++) if (a->loop[i].first != b->loop[i].first || a->loop[i].n != b->loop[i].n || a->loop[i].open != b->loop[i].open) return false;
     return true;
 }
 
@@ -52,12 +53,12 @@ void form_outline(const Form *f, Path *out)
         const FormLoop l = f->loop[i];
         const FormNode *v = f->node + l.first;
         path_move(out, (float)v->p[NODE_AT][0], (float)v->p[NODE_AT][1]);
-        for (int k = 0; k < l.n; k++) {
+        for (int k = 0; k < l.n - l.open; k++) {
             const FormNode *a = &v[k], *b = &v[(k + 1) % l.n];
             if (!straight(a, b)) path_cubic(out, (float)a->p[NODE_OUT][0], (float)a->p[NODE_OUT][1], (float)b->p[NODE_IN][0], (float)b->p[NODE_IN][1], (float)b->p[NODE_AT][0], (float)b->p[NODE_AT][1]);
             else if (k + 1 < l.n) path_line(out, (float)b->p[NODE_AT][0], (float)b->p[NODE_AT][1]);
         }
-        path_close(out);
+        if (!l.open) path_close(out);
     }
 }
 
@@ -80,21 +81,22 @@ bool form_box(const Form *f, double box[4])
 
 /* ---- from a path ---- */
 
-static double kept(double v) { return isfinite(v) ? fmin(FURTHEST, fmax(-FURTHEST, v)) : 0; }
+static double kept(const Form *f, double v) { const double most = f->plane ? PLANE : FURTHEST; return isfinite(v) ? fmin(most, fmax(-most, v)) : 0; }
 
-static void end_loop(Form *f, int first)
+static void end_loop(Form *f, int first, bool closed)
 {
     int n = f->nodes - first;
     FormNode *v = f->node + first;
     /* the last one is often again the first */
-    if (n > 1 && fabs(v[n - 1].p[NODE_AT][0] - v->p[NODE_AT][0]) < 1e-6 && fabs(v[n - 1].p[NODE_AT][1] - v->p[NODE_AT][1]) < 1e-6) {
+    bool open = f->plane && !closed;
+    if (!open && n > 1 && fabs(v[n - 1].p[NODE_AT][0] - v->p[NODE_AT][0]) < 1e-6 && fabs(v[n - 1].p[NODE_AT][1] - v->p[NODE_AT][1]) < 1e-6) {
         memcpy(v->p[NODE_IN], v[n - 1].p[NODE_IN], sizeof v->p[NODE_IN]);
         n--;
     }
     if (n < 2) { f->nodes = first; return; }
     f->nodes = first + n;
     f->loop = mem_realloc(f->loop, (size_t)(f->loops + 1) * sizeof *f->loop);
-    f->loop[f->loops++] = (FormLoop){ first, n };
+    f->loop[f->loops++] = (FormLoop){ first, n, open };
 }
 
 void form_take(Form *f, const Path *p, double sx, double sy, double dx, double dy)
@@ -102,14 +104,14 @@ void form_take(Form *f, const Path *p, double sx, double sy, double dx, double d
     int first = f->nodes;
     bool closed = false;
     f->node = mem_realloc(f->node, (size_t)(f->nodes + 2 * p->piece.n + 1) * sizeof *f->node);
-    for (int i = 0; i < p->piece.n && f->nodes < NODES; i++) {
+    for (int i = 0; i < p->piece.n && (f->plane || f->nodes < NODES); i++) {
         const PathPiece *s = &p->piece.v[i];
         double q[3][2];
-        for (int k = 0; k < 3; k++) { q[k][0] = kept(sx * s->p[k].x + dx); q[k][1] = kept(sy * s->p[k].y + dy); }
+        for (int k = 0; k < 3; k++) { q[k][0] = kept(f, sx * s->p[k].x + dx); q[k][1] = kept(f, sy * s->p[k].y + dy); }
         if (s->kind == 'Z') { closed = true; continue; }
         if (s->kind == 'M' || closed) {
             FormNode again = f->nodes > first ? f->node[first] : (FormNode){ .id = 0 };
-            end_loop(f, first);
+            end_loop(f, first, closed);
             first = f->nodes;
             closed = false;
             FormNode *n = &f->node[f->nodes++];
@@ -124,7 +126,7 @@ void form_take(Form *f, const Path *p, double sx, double sy, double dx, double d
         memcpy(n->p[NODE_AT], q[2], sizeof q[2]);
         memcpy(n->p[NODE_OUT], q[2], sizeof q[2]);
     }
-    end_loop(f, first);
+    end_loop(f, first, closed);
 }
 
 void form_write(const Form *f, StrBuf *out)
@@ -134,19 +136,22 @@ void form_write(const Form *f, StrBuf *out)
         const FormLoop l = f->loop[i];
         const FormNode *v = f->node + l.first;
         sb_printf(out, "%sM%.7g %.7g", i ? " " : "", XY(v->p[NODE_AT]));
-        for (int k = 0; k < l.n; k++) {
+        for (int k = 0; k < l.n - l.open; k++) {
             const FormNode *a = &v[k], *b = &v[(k + 1) % l.n];
             if (!straight(a, b)) sb_printf(out, "C%.7g %.7g %.7g %.7g %.7g %.7g", XY(a->p[NODE_OUT]), XY(b->p[NODE_IN]), XY(b->p[NODE_AT]));
             else if (k + 1 < l.n) sb_printf(out, "L%.7g %.7g", XY(b->p[NODE_AT]));
         }
-        sb_puts(out, "Z");
+        if (!l.open) sb_puts(out, "Z");
     }
     #undef XY
 }
 
-Form *form_read(const char *d)
+Form *form_read(const char *d) { return form_read_as(d, false); }
+
+Form *form_read_as(const char *d, bool plane)
 {
     Form *f = form_new(NULL);
+    f->plane = plane;
     Path p = { .keep = true };
     path_reset(&p, .01f);
     if (!strchr(d, '<')) path_svg(&p, d);
@@ -197,7 +202,9 @@ void form_set_smooth(Form *f, int node, bool on)
     FormNode *n = &f->node[node];
     if (!on) { for (int k = 0; k < 2; k++) n->p[NODE_IN][k] = n->p[NODE_OUT][k] = n->p[NODE_AT][k]; return; }
     /* along the line between those at its sides, a third of the way to each one */
-    const double *a = f->node[form_prev(f, node)].p[NODE_AT], *b = f->node[form_next(f, node)].p[NODE_AT], *o = n->p[NODE_AT];
+    const FormLoop l_ = f->loop[form_loop_of(f, node)];
+    bool head = l_.open && node == l_.first, tail = l_.open && node == l_.first + l_.n - 1;
+    const double *o = n->p[NODE_AT], *a = head ? o : f->node[form_prev(f, node)].p[NODE_AT], *b = tail ? o : f->node[form_next(f, node)].p[NODE_AT];
     double x = b[0] - a[0], y = b[1] - a[1], l = hypot(x, y);
     if (l < 1e-9) { x = 1; y = 0; } else { x /= l; y /= l; }
     double la = hypot(a[0] - o[0], a[1] - o[1]) / 3, lb = hypot(b[0] - o[0], b[1] - o[1]) / 3;
@@ -209,11 +216,11 @@ void form_drag(Form *f, int node, int part, double x, double y, bool alone)
 {
     FormNode *n = &f->node[node];
     bool smooth = !alone && form_smooth(f, node);
-    x = kept(x);
-    y = kept(y);
+    x = kept(f, x);
+    y = kept(f, y);
     if (part == NODE_AT) {
         double dx = x - n->p[NODE_AT][0], dy = y - n->p[NODE_AT][1];
-        for (int k = 0; k < 3; k++) { n->p[k][0] = kept(n->p[k][0] + dx); n->p[k][1] = kept(n->p[k][1] + dy); }
+        for (int k = 0; k < 3; k++) { n->p[k][0] = kept(f, n->p[k][0] + dx); n->p[k][1] = kept(f, n->p[k][1] + dy); }
         return;
     }
     double *other = n->p[NODE_IN + NODE_OUT - part], far_ = hypot(other[0] - n->p[NODE_AT][0], other[1] - n->p[NODE_AT][1]);
@@ -265,7 +272,7 @@ void form_drop(Form *f, const u8 *gone)
         int first = to, left = 0;
         for (int k = 0; k < l.n; k++) left += !gone[l.first + k];
         for (int k = 0; left > 1 && k < l.n; k++) if (!gone[l.first + k]) f->node[to++] = f->node[l.first + k];
-        if (to > first) f->loop[loops++] = (FormLoop){ first, to - first };
+        if (to > first) f->loop[loops++] = (FormLoop){ first, to - first, l.open };
     }
     f->nodes = to;
     f->loops = loops;
@@ -296,6 +303,8 @@ double form_closest(const Form *f, double x, double y, int *node, double *t)
     double best = 1e300, o[2];
     *node = -1;
     for (int i = 0; i < f->nodes; i++) {
+        const FormLoop l = f->loop[form_loop_of(f, i)];
+        if (l.open && i == l.first + l.n - 1) continue;
         const FormNode *a = &f->node[i], *b = &f->node[form_next(f, i)];
         bool line = straight(a, b);
         FormNode p = *a, q = *b;

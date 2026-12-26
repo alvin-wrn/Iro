@@ -75,7 +75,7 @@ static bool can_paint(bool letters)
     if (layer_still(l)) { work_refuse("layer.is.locked"); return false; }
     bool on_mask = letters && l->mask && l->on_mask, text = !on_mask && l->origin && l->origin->kind == ORIGIN_TEXT;
     mask = NULL;
-    if (l->origin && !text && !on_mask) { work_refuse("layer.is.image"); return false; }
+    if (l->origin && !text && !on_mask) { work_refuse(l->origin->kind == ORIGIN_SHAPE ? "layer.is.shape" : "layer.is.image"); return false; }
     if (text && !(letters && retouch_can(work, l->origin))) { work_refuse(letters ? "layer.text.lost" : "layer.is.text"); return false; }
     if (layer_unseen(l)) { work_refuse("layer.is.hidden"); return false; }
     if (text || (work_quiet() && !on_mask)) {          /* among many changes, the pixels of before are of the project before */

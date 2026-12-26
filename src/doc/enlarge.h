@@ -18,4 +18,9 @@ bool enlarge_has(const Enlarged *e, int tx, int ty);
 /* TILE * TILE pixels, premultiplied and as the mode shows them. Several threads can do it at once. */
 void enlarge_tile(const Enlarged *e, int tx, int ty, u32 *out);
 
+/* All of one layer with its effects, that many times bigger: *x, *y is where the corner of its first tile is, in pixels of
+   the big one. NULL: it is not one that can be drawn at any size. origin and m: what it is drawn from, and from there to the canvas. */
+const Origin *enlarge_origin(const Canvas *c, const Layer *l, double m[9]);
+Store *enlarge_layer(const Project *p, const Canvas *c, const Layer *l, double k, int *x, int *y);
+
 #endif

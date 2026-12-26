@@ -4,13 +4,14 @@
 #include "doc/part.h"
 #include "doc/rig.h"
 #include "doc/shade.h"
+#include "doc/shape.h"
 #include "doc/transform.h"
 #include "files/export.h"
 #include "media/media.h"
 #include "platform/win.h"
 #include "script/brushes.h"
 
-static const char *const makers[] = { "Layer", "Text", "Image", "Guide", "Arc", "Curve", "Line", "Rectangle", "Polygon", "Group", "Canvas", "command" };
+static const char *const makers[] = { "Layer", "Shape", "Text", "Image", "Guide", "Arc", "Curve", "Line", "Rectangle", "Polygon", "Group", "Canvas", "command" };
 
 bool make_is(const char *name)
 {
@@ -22,10 +23,10 @@ const char *make_verbs(int kind)
 {
     switch (kind) {
     case T_CANVAS: return " select relate param forget pixel export turn resize flatten delete copy ";
-    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear skew distort silhouette outline ";
+    case T_LAYER: return " delete copy merge clear rasterize bake move rotate scale flip mask paint erase fill effect white mirror untouch say_as letter wear skew distort silhouette outline split export ";
     case T_LETTER: return " delete split circle ";
     case T_GUIDE: case T_EFFECT: case T_RELATION: case T_NODE: return " delete ";
-    case T_GROUP: return " delete ungroup ";
+    case T_GROUP: return " delete ungroup export ";
     default: return "";
     }
 }
@@ -106,6 +107,40 @@ static bool make_text(Script *s, const Value *arg, int n, int plain, Value *out)
             v.label = NULL;
             if (place == (pass == 1) && !script_set(s, out->as.thing, arg[i].label, v)) return false;
         }
+    return true;
+}
+
+/* Shape("M0 0L..."), or a whole SVG; or the name of one and its numbers, in pixels of the canvas. */
+static bool make_shape(Script *s, const Value *arg, int n, int plain, Value *out)
+{
+    static const struct { const char *name; int least, most; } kinds[] = { { "rectangle", 4, 4 }, { "ellipse", 4, 4 }, { "star", 3, 5 }, { "polygon", 3, 4 }, { "line", 4, 4 } };
+    const char *what;
+    double k = run_project()->aspect, v[5] = { 0, 0, 0, 5, .45 };
+    int i = 0;
+    Form *f = NULL;
+    if (plain < 1 || !script_text(s, arg, "Shape", &what)) return false;
+    while (i < COUNT(kinds) && strcmp(kinds[i].name, what)) i++;
+    if (i < COUNT(kinds)) {
+        if (plain - 1 < kinds[i].least || plain - 1 > kinds[i].most || !numbers(s, arg + 1, plain - 1, what, v)) return false;
+        double x = v[0] * k, y = v[1];
+        bool round_ = i == 2 || i == 3;
+        if (round_ ? !(v[2] > 0 && v[3] >= 3 && v[3] <= 1e4 && v[4] > 0 && v[4] <= 1) : i < 2 && !(v[2] > 0 && v[3] > 0)) return script_fail(s, "script.arguments", what);
+        f = i == 0 ? shape_box(x, y, x + v[2] * k, y + v[3]) : i == 1 ? shape_ellipse(x, y, x + v[2] * k, y + v[3]) : i == 4 ? shape_line(x, y, v[2] * k, v[3]) : shape_star(x, y, v[2], (int)v[3], i == 3 ? 1 : v[4], 0);
+    } else if (plain == 1) f = form_read_as(what, true);
+    if (!f) return script_fail(s, "script.arguments", "Shape");
+    Origin o = { .kind = ORIGIN_SHAPE, .color = i == 4 ? 0 : 0xFF000000u, .ink = 0xFF000000u, .line = i == 4 ? 1 : 0, .m = { 1 / k, 0, 0, 0, 1, 0 } };
+    u32 id = doc_new_id();
+    Edit e = { .kind = EDIT_LAYER_ORIGIN, .canvas = here()->id, .layer = id, .a = 1, .origin = shape_origin(&o, f, i < COUNT(kinds) ? what : "shape") };
+    form_free(f);
+    if (!host_edit(s, e, true)) return false;
+    *out = v_thing(T_LAYER, id, 0);
+    if (i == COUNT(kinds) && arg[0].live && !script_set(s, out->as.thing, "path", arg[0])) return false;
+    for (int pass = 0; pass < 2; pass++) for (int q = 0; q < n; q++) if (arg[q].label) {        /* where it is, once it is as big as it is going to be */
+        Value w = arg[q];
+        bool place = !strcmp(w.label, "x") || !strcmp(w.label, "y") || !strcmp(w.label, "width") || !strcmp(w.label, "height");
+        w.label = NULL;
+        if (place == (pass == 1) && !script_set(s, out->as.thing, arg[q].label, w)) return false;
+    }
     return true;
 }
 
@@ -302,14 +337,33 @@ static bool on_relate(Script *s, const Canvas *c, const Value *arg, int n, int p
     return plain < 4 || !arg[3].live || script_set(s, out->as.thing, "value", arg[3]);
 }
 
+/* doc.export(path): all of it, or with `only` some layers and groups; layer.export(path): that one, on nothing. */
 static bool on_export(Script *s, const Spot *o, const Value *arg, int n, int plain)
 {
+    const Value *which = script_labelled(arg, n, "only"), *cut = script_labelled(arg, n, "trim");
+    bool part = which || o->kind != T_CANVAS, trim = cut ? v_true(cut) : o->kind != T_CANVAS;
+    int canvas = o->canvas, ids = 0;
+    u32 own = o->kind == T_LAYER ? o->l->id : o->kind == T_GROUP ? o->group->id : 0, *id = &own;
+    if (which && o->kind != T_CANVAS) return script_fail(s, "script.property", "only");
+    if (own) ids = 1;
+    if (which) {
+        const Value *v = which->kind == V_LIST ? which->as.list->v : which;
+        int many = which->kind == V_LIST ? which->as.list->n : 1;
+        id = arena_alloc(script_arena(s), (size_t)(many + 1) * sizeof *id);
+        for (; ids < many; ids++) {
+            Spot in_;
+            if (v[ids].kind != V_THING || (v[ids].as.thing.kind != T_LAYER && v[ids].as.thing.kind != T_GROUP)) return script_fail(s, "script.need.thing", "only");
+            if (!host_spot(s, v[ids].as.thing, &in_)) return false;
+            if (in_.canvas != canvas) return script_fail(s, "script.need.thing", "only");
+            id[ids] = v[ids].as.thing.id;
+        }
+    }
     const Project *p = o->p;
     const char *path, *dot;
     double quality = 92;
     const Value *alpha = script_labelled(arg, n, "alpha");
     int f = 0;
-    if (plain != 1 || !only(s, arg, n, " quality alpha ") || !script_text(s, arg, "export", &path) || !option(s, arg, n, "quality", &quality)) return false;
+    if (plain != 1 || !only(s, arg, n, " quality alpha only trim ") || !script_text(s, arg, "export", &path) || !option(s, arg, n, "quality", &quality)) return false;
     dot = strrchr(path, '.');
     while (f < FORMAT_COUNT && (!dot || _stricmp(dot + 1, format_ids[f]))) f++;
     if (f == FORMAT_COUNT && dot && !_stricmp(dot + 1, "jpeg")) f = FORMAT_JPEG;
@@ -319,7 +373,9 @@ static bool on_export(Script *s, const Spot *o, const Value *arg, int n, int pla
     p = run_project();
     ExportOptions w = { .format = (Format)f, .color = export_best((Format)f, p->mode, p->print), .quality = iclamp((int)quality, 1, 100), .alpha = !alpha || v_true(alpha), .profile = true };
     Project *frozen = project_freeze(p);
-    const char *why = frozen ? export_canvas(frozen, o->canvas, &w, path) : "script.format";
+    const char *why = !frozen ? "script.format" : part && !export_only(frozen, canvas, id, ids) ? "export.error.empty" : NULL;
+    if (!why && trim && !export_trim(frozen, canvas, w.box)) why = "export.error.empty";
+    if (!why) why = export_canvas(frozen, canvas, &w, path);
     project_free(frozen);
     return !why || script_fail(s, why, path);
 }
@@ -611,6 +667,15 @@ static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, 
     if (!strcmp(f, "skew") || !strcmp(f, "distort")) return on_bend(s, o, *f == 's', arg, n);
     if (!strcmp(f, "silhouette")) return on_silhouette(s, o, arg, n, out);
     if (!strcmp(f, "outline")) return on_outline(s, o, arg, n, out);
+    if (!strcmp(f, "split")) {
+        double at[2];
+        const Form *was = origin_shape(o->l->origin);
+        if (!was || n != 2 || !numbers(s, arg, n, f, at)) return false;
+        if (!(at[0] >= 0 && at[0] < was->nodes && at[1] > 0 && at[1] < 1)) return script_fail(s, "script.arguments", f);
+        Form *more = form_new(was);
+        form_split(more, (int)at[0], at[1]);
+        return host_edit(s, (Edit){ .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id, .form = more }, true);
+    }
     if (!strcmp(f, "mask")) {
         static const char *const ways[] = { "remove", "show", "hide", "invert", "apply" };
         if ((k = n == 1 ? which_of(s, arg, ways, COUNT(ways), f) : -1) < 0) return false;
@@ -660,8 +725,10 @@ static bool on_layer(Script *s, const Spot *o, const char *f, const Value *arg, 
 static bool on_thing(Script *s, const Spot *o, const char *f, const Value *arg, int n, Value *out)
 {
     if (o->kind == T_CANVAS) return on_canvas(s, o, f, arg, n, out);
+    if (o->kind == T_LAYER && !strcmp(f, "export")) return on_export(s, o, arg, n, script_plain(arg, n));
     if (o->kind == T_LAYER) return on_layer(s, o, f, arg, n, out);
     if (o->kind == T_LETTER) return on_letter(s, o, f, arg, n);
+    if (!strcmp(f, "export")) return on_export(s, o, arg, n, script_plain(arg, n));
     if (n) return false;
     if (o->kind == T_EFFECT) {
         Effects *e = effects_new(o->l->fx);
@@ -675,6 +742,7 @@ static bool on_thing(Script *s, const Spot *o, const char *f, const Value *arg, 
         Form *left = form_new(o->form);
         form_drop(left, gone);
         mem_free(gone);
+        if (!left->loops && origin_shape(o->l->origin)) { form_free(left); return host_edit(s, (Edit){ .kind = EDIT_LAYER_DELETE, .canvas = o->c->id, .layer = o->l->id }, true); }
         return host_edit(s, (Edit){ .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id, .form = left }, true);
     }
     if (o->kind == T_RELATION) return host_edit(s, (Edit){ .kind = EDIT_RELATION_DELETE, .canvas = o->c->id, .a = (int)o->r->id }, false);
@@ -695,6 +763,7 @@ bool make_call(Script *s, const Thing *on, const char *f, const Value *arg, int 
     }
     if (!run_project()) return script_fail(s, "script.no.project", "");
     if (!strcmp(f, "Layer")) return make_layer(s, arg, n, plain, out);
+    if (!strcmp(f, "Shape")) return make_shape(s, arg, n, plain, out);
     if (!strcmp(f, "Text")) return make_text(s, arg, n, plain, out);
     if (!strcmp(f, "Image")) return make_image(s, arg, n, plain, out);
     if (!strcmp(f, "Rectangle") || !strcmp(f, "Polygon")) return make_rig(s, f, arg, n, plain, out);

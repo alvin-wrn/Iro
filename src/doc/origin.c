@@ -128,6 +128,7 @@ void origin_name(const Origin *o, char *out, size_t cap)
         if (dot && dot != out) *dot = 0;
         return;
     }
+    if (o->kind == ORIGIN_SHAPE) { str_copy(out, cap, o->family); return; }
     const char *s = o->text ? o->text : "";
     while (*s == '\n' || *s == ' ') s++;
     char line[160];

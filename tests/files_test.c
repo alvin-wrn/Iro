@@ -87,7 +87,7 @@ static u32 expected(const Project *p, int x, int y, OutColor c, bool alpha)
 
 static void pictures(const Project *p)
 {
-    for (int f = 0; f < FORMAT_COUNT; f++)
+    for (int f = 0; f < FORMAT_SVG; f++)          /* that one is in vector_test */
         for (int c = 0; c < OUT_COUNT; c++) {
             if (!export_can((Format)f, (OutColor)c)) continue;
             char name[64];
@@ -335,7 +335,7 @@ static void speed(void)
     CHECK(q != NULL);
     project_free(q);
     printf("files    a project of 24 Mpx: saved in %.0f ms, opened in %.0f ms;", (a - t) * 1000, (b - a) * 1000);
-    for (int f = 0; f < FORMAT_COUNT; f++) {
+    for (int f = 0; f < FORMAT_SVG; f++) {
         ExportOptions o = { (Format)f, OUT_SRGB, 90, false, true };
         t = clock_now();
         CHECK(!export_canvas(p, 0, &o, file("big")));

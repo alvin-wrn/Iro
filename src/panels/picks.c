@@ -19,6 +19,18 @@ static int find(u32 id)
 int picks_count(void) { return picks.n; }
 bool picks_has(u32 id) { return find(id) >= 0; }
 
+int picks_drawn(const Canvas *c, u32 **id)
+{
+    int n = 0, inside = -1;             /* up to where what comes is in one that was taken */
+    *id = mem_alloc((size_t)(picks.n + 1) * sizeof **id);
+    for (int i = 0; i < c->tree.n && n < picks.n; i++) {
+        if (i < inside || c->tree.v[i].kind == NEST_GUIDE || !picks_has(c->tree.v[i].id)) continue;
+        (*id)[n++] = c->tree.v[i].id;
+        inside = nest_end(c, i);
+    }
+    return n;
+}
+
 static void only(u32 id) { picks.n = 0; vec_push(&picks, id); last = id; }
 
 void picks_tidy(const Canvas *c)

@@ -8,6 +8,7 @@
 void picks_tidy(const Canvas *c);
 int picks_count(void);
 bool picks_has(u32 id);
+int picks_drawn(const Canvas *c, u32 **id);             /* layers and groups, without those inside of another one that is there too; mem_free */
 /* That one alone; with the others, or not any more if it was; or all from the last one to it, as the list shows them. */
 typedef enum { PICK_ONE, PICK_MORE, PICK_RANGE } PickHow;
 void picks_choose(const Canvas *c, u32 id, PickHow how);

@@ -237,6 +237,7 @@ static void draw(Rect r, void *user)
     if (sizing.on && !in.down[MOUSE_RIGHT]) sizing.on = false;
     if (sized) { }                      /* that was not to open the menu */
     else if (ui_over(r) && in.released[MOUSE_RIGHT] && draft_on()) draft_end(true);
+    else if (ui_over(r) && in.released[MOUSE_RIGHT] && pen_is_open()) pen_end(true);
     else if (ui_over(r) && in.released[MOUSE_RIGHT] && !guiding) command_menu("canvas", (Rect){ in.x, in.y, in.x, in.y });
 
     clip_push(r);

@@ -7,7 +7,9 @@
 #include "core/base.h"
 #include "doc/form.h"
 
-typedef enum { ORIGIN_IMAGE, ORIGIN_TEXT } OriginKind;
+typedef enum { ORIGIN_IMAGE, ORIGIN_TEXT, ORIGIN_SHAPE } OriginKind;
+typedef enum { CAP_FLAT, CAP_ROUND, CAP_SQUARE, CAPS } LineCap;
+typedef enum { JOIN_MITER, JOIN_ROUND, JOIN_BEVEL, JOINS } LineJoin;
 typedef enum { TEXT_LEFT, TEXT_CENTER, TEXT_RIGHT, TEXT_ALIGNS } TextAlign;
 
 /* What was painted on a letter. Under it what there is stays by `keep` of 255, and then `paint`
@@ -44,7 +46,13 @@ typedef struct {
     double tracking;            /* added to each letter, in thousandths of the size */
     double wide;                /* of the box where lines are cut to fit; 0: they are as long as they are */
     TextAlign align;
-    u32 color;                  /* 0xFFRRGGBB */
+    u32 color;                  /* 0xFFRRGGBB; of a drawing, what fills it, or 0: nothing does */
+    /* a drawing: its curves are the only form it has, in its own pixels; its name is in `family` */
+    u32 ink;                    /* the colour of its line */
+    double line;                /* how wide it is; 0: it has none */
+    double round;               /* the radius of its corners between straight sides */
+    LineCap cap;
+    LineJoin join;
     Touch *touch;               /* in the order they were painted */
     int touches;
     Variant *form;
@@ -59,6 +67,7 @@ void origin_bare(Origin *o);                            /* a copy by value lets 
 Origin *origin_saying(const Origin *o, const char *text);
 Origin *origin_ref(Origin *o);                          /* both accept NULL */
 void origin_free(Origin *o);
+static inline const Form *origin_shape(const Origin *o) { return o && o->kind == ORIGIN_SHAPE && o->forms ? o->form[0].f : NULL; }
 void origin_name(const Origin *o, char *out, size_t cap);       /* for the layer: the first line, or the file */
 
 /* ---- letters drawn by hand ---- */

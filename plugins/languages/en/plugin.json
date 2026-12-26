@@ -2,7 +2,7 @@
   "id": "en",
   "type": "language",
   "api": 1,
-  "version": "1.23.0",
+  "version": "1.24.0",
   "name": "English",
   "author": "Iro",
   "description": { "en": "English.", "es": "Ingl\u00e9s." },

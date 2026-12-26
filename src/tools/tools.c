@@ -1,13 +1,13 @@
 #include "tools/tool.h"
 
-const char *const tool_families[TOOL_FAMILIES] = { "tools.image", "tools.choose", "tools.guides", "tools.view" };
+const char *const tool_families[TOOL_FAMILIES] = { "tools.image", "tools.vectors", "tools.choose", "tools.guides", "tools.view" };
 
 static VEC(Tool *) all;
 static char current[64] = "brush";
 
 static int rank(const Tool *t)
 {
-    static const int at[TOOL_FAMILIES] = { [TOOLS_GUIDES] = 0, [TOOLS_CHOOSE] = 1, [TOOLS_IMAGE] = 2, [TOOLS_VIEW] = 3 };
+    static const int at[TOOL_FAMILIES] = { [TOOLS_GUIDES] = 0, [TOOLS_CHOOSE] = 1, [TOOLS_IMAGE] = 2, [TOOLS_VECTORS] = 3, [TOOLS_VIEW] = 4 };
     return at[t->family];
 }
 
@@ -64,6 +64,9 @@ void tools_register(void)
     tool_select_register();
     tool_brushes_register();
     tool_text_register();
+    tool_node_register();
+    tool_pen_register();
+    tool_shape_register();
     tool_guide_register();
     tool_relate_register();
     tool_white_register();

@@ -1,3 +1,4 @@
+#include "doc/shape.h"
 #include "script/host.h"
 #include "doc/transform.h"
 #include "doc/halo.h"
@@ -273,6 +274,65 @@ static bool set_image(Script *s, const Spot *o, const char *path)
     return host_edit(s, e, true);
 }
 
+static bool get_shape(Script *s, Thing t, const Origin *w, const char *name, Value *out)
+{
+    if (IS("color")) { *out = w->color >> 24 ? v_color(w->color) : v_none(); return true; }
+    if (IS("stroke")) { *out = w->line > 0 ? v_color(w->ink) : v_none(); return true; }
+    if (IS("stroke_width")) NUMBER(w->line);
+    if (IS("cap")) WORDS(cap_ids[w->cap]);
+    if (IS("join")) WORDS(join_ids[w->join]);
+    if (IS("round")) NUMBER(w->round);
+    if (IS("nodes")) LIST(T_NODES);
+    if (IS("path")) {
+        StrBuf d = { 0 };
+        form_write(origin_shape(w), &d);
+        *out = v_text(script_arena(s), d.n ? d.s : "");
+        sb_free(&d);
+        return true;
+    }
+    return false;
+}
+
+static bool set_shape(Script *s, const Spot *o, const char *name, const Value *v)
+{
+    Origin like = *o->l->origin;
+    double n = 0;
+    int k;
+    u32 c = 0;
+    if (IS("color")) {
+        if (v->kind != V_NONE && !is_color(s, v, name, &c)) return false;
+        if (like.color == c) return true;
+        like.color = c;
+    } else if (IS("stroke")) {
+        if (v->kind != V_NONE && !is_color(s, v, name, &c)) return false;
+        if (!c ? !(like.line > 0) : like.line > 0 && like.ink == c) return true;
+        if (!c) like.line = 0; else { like.ink = c; if (!(like.line > 0)) like.line = 1; }
+    } else if (IS("stroke_width") || IS("round")) {
+        double *to = IS("round") ? &like.round : &like.line;
+        if (!script_number(s, v, name, &n)) return false;
+        n = fmin(1e5, fmax(0, n));
+        if (*to == n) return true;
+        *to = n;
+        if (!(like.ink >> 24)) like.ink = 0xFF000000u;
+    } else if (IS("cap")) { if ((k = which_of(s, v, cap_ids, CAPS, name)) < 0) return false; if ((int)like.cap == k) return true; like.cap = (LineCap)k; }
+    else if (IS("join")) { if ((k = which_of(s, v, join_ids, JOINS, name)) < 0) return false; if ((int)like.join == k) return true; like.join = (LineJoin)k; }
+    else if (IS("path")) {
+        const char *t;
+        StrBuf now = { 0 };                             /* the same nodes stay while it says the same */
+        const Form *was = origin_shape(&like);
+        if (!script_text(s, v, name, &t)) return false;
+        form_write(was, &now);
+        bool same = !strcmp(now.n ? now.s : "", t);
+        sb_free(&now);
+        if (same) return true;
+        Form *f = form_read_as(t, true);
+        if (!f) return script_fail(s, "script.arguments", name);
+        f->id = was->id;
+        return host_edit(s, (Edit){ .kind = EDIT_LETTER_PUT, .canvas = o->c->id, .layer = o->l->id, .form = f }, true);
+    } else return false;
+    return host_edit(s, (Edit){ .kind = EDIT_LAYER_ORIGIN, .canvas = o->c->id, .layer = o->l->id, .a = 1, .origin = origin_new(&like, NULL) }, true);
+}
+
 static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value *out)
 {
     const Layer *l = o->l;
@@ -288,7 +348,7 @@ static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value
     if (IS("guides")) LIST(T_GUIDES);
     if (IS("effects")) LIST(T_EFFECTS);
     if (IS("follow")) THING(T_LAYER, l->follow);
-    if (IS("kind")) WORDS(l->live.of ? "mirror" : w ? "text" : l->origin ? "image" : "painted");
+    if (IS("kind")) WORDS(l->live.of ? "mirror" : w ? "text" : l->origin && l->origin->kind == ORIGIN_SHAPE ? "shape" : l->origin ? "image" : "painted");
     if (IS("masked")) YES(l->mask != NULL);
     if (IS("references")) return get_refs(s, l->marks, out);
     if (IS("palette")) return get_palette(s, l, out);
@@ -307,6 +367,7 @@ static bool get_layer(Script *s, Thing t, const Spot *o, const char *name, Value
         if (IS("dx")) NUMBER(l->live.x);
         if (IS("dy")) NUMBER(l->live.y);
     }
+    if (origin_shape(l->origin)) return get_shape(s, t, l->origin, name, out);
     if (!w) return false;
     if (IS("text")) WORDS(w->text ? w->text : "");
     if (IS("size")) NUMBER(w->size);
@@ -409,6 +470,7 @@ static bool set_layer(Script *s, const Spot *o, const char *name, const Value *v
         else if (IS("dx")) e.live.x = n;
         else e.live.y = n;
     }
+    else if (origin_shape(l->origin)) return set_shape(s, o, name, v);
     else return l->origin && l->origin->kind == ORIGIN_TEXT ? set_text(s, o, name, v) : false;
     return host_edit(s, e, true);
 }
@@ -651,6 +713,7 @@ static bool get_form_node(Script *s, const Spot *o, const char *name, Value *out
     for (int i = 0; i < 6; i++) if (IS(node_props[i])) NUMBER(o->node->p[i / 2][i & 1]);
     if (IS("smooth")) YES(form_smooth(o->form, o->at));
     if (IS("index")) NUMBER(o->at);
+    if (origin_shape(o->l->origin)) { if (IS("layer")) THING(T_LAYER, o->l->id); return false; }
     if (IS("letter")) THING(T_LETTER, o->form->id);
     return false;
 }
@@ -757,6 +820,7 @@ const char *host_properties(const Project *p, u32 id)
     case T_LAYER:
         if (o.l->live.of) return "x y opacity angle scale dx dy mirror visible name blend";
         if (o.l->origin && o.l->origin->kind == ORIGIN_IMAGE) return "path x y width height opacity visible name blend";
+        if (origin_shape(o.l->origin)) return "x y width height color stroke stroke_width round cap join path opacity visible name blend";
         return o.l->origin && o.l->origin->kind == ORIGIN_TEXT ? "x y text size color width height opacity leading tracking wrap align font style visible name blend" : "x y width height opacity visible name blend";
     case T_GUIDE: return o.g->shape == GUIDE_LINE ? o.g->length ? "x y x2 y2 length angle color visible name" : "x y angle length color visible name" : o.g->shape == GUIDE_ARC ? "x y radius angle sweep color visible name" : "x y points color visible name";
     case T_GROUP: return "visible locked name";

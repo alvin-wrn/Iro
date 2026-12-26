@@ -94,6 +94,7 @@ Store *placed_draw(const char *where, const Origin *o, int tw, int th)
 Store *media_draw(const Project *p, const Origin *o, int tw, int th)
 {
     if (o->kind == ORIGIN_TEXT) return letters_draw(p, o, tw, th);
+    if (o->kind == ORIGIN_SHAPE) return shapes_draw(o, tw, th, NULL);
     char where[520];
     for (int i = 0; i < p->res.n; i++) {
         if (strcmp(p->res.v[i].name, o->res)) continue;

@@ -31,7 +31,7 @@ static const Origin *drawn_from(const Canvas *c, const Layer *l, double m[static
         o = k < 0 ? NULL : c->layer.v[k].origin;
         live = l->live.m;
     }
-    if (!o || o->kind != ORIGIN_TEXT) return NULL;
+    if (!o || o->kind == ORIGIN_IMAGE) return NULL;
     Affine a;
     memcpy(a.m, live, sizeof a.m);
     a = affine_after(&a, o->m);
@@ -53,7 +53,7 @@ static Store *letters(const Enlarged *e, const Origin *o, const double m[static 
     Origin big = *o;            /* only to be read, and only here */
     const Affine a = { { sx, 0, -x, 0, sy, -y } };
     memcpy(big.m, affine_after(&a, m).m, sizeof big.m);
-    return letters_part(e->p, &big, box);
+    return o->kind == ORIGIN_SHAPE ? shapes_draw(&big, 0, 0, box) : letters_part(e->p, &big, box);
 }
 
 static Effects *grown(const Effects *from, double k)
@@ -147,6 +147,28 @@ Enlarged *enlarge_new(const Project *p, const Canvas *c, double zx, double zy, c
     }
     e->first = imin(e->first, e->n);
     return e;
+}
+
+const Origin *enlarge_origin(const Canvas *c, const Layer *l, double m[9]) { return drawn_from(c, l, m); }
+
+Store *enlarge_layer(const Project *p, const Canvas *c, const Layer *l, double k, int *x, int *y)
+{
+    double m[9];
+    int box[4], b[4];
+    bool some = false;
+    const Origin *o = drawn_from(c, l, m);
+    for (const Store *s = layer_seen(l); s; s = s->under) if (store_bounds(s, b)) {
+        for (int i = 0; i < 4; i++) box[i] = !some ? b[i] : i < 2 ? imin(box[i], b[i]) : imax(box[i], b[i]);
+        some = true;
+    }
+    if (!o || !some) return NULL;
+    Enlarged e = { .p = p, .c = c, .zx = k, .zy = k, .x = (int)floor((box[0] - 1) * k), .y = (int)floor((box[1] - 1) * k) };
+    e.w = (int)ceil((box[2] + 1) * k) - e.x;
+    e.h = (int)ceil((box[3] + 1) * k) - e.y;
+    const int all[4] = { 0, 0, e.w, e.h };
+    *x = e.x;
+    *y = e.y;
+    return l->shown && effects_work(l->fx) ? dressed(&e, l, o, m) : letters(&e, o, m, k, k, e.x, e.y, all);
 }
 
 void enlarge_free(Enlarged *e)
